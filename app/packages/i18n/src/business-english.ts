@@ -1,7 +1,7 @@
 // Generated from static platform UI copy. Existing hand-written translations in legacy.ts take precedence.
 export const businessEnglish: Record<string, string> = {
   "样地简介": "Site description",
-  "产品名称": "Product name",
+  "产品型号": "Product model",
   "沿用网关或样地": "Inherit from gateway or site",
   "海拔（米）": "Elevation (m)",
   "当前分类": "Current classification",

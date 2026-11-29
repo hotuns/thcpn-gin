@@ -445,7 +445,7 @@ function EnvironmentOverview({ environment, loading, onEdit }: { environment?: D
             <strong>{deviceTypeIcon ? <img src={deviceTypeIcon} width={14} height={14} alt="" /> : <Leaf size={14} />}{values?.ecosystem?.name_zh ?? "未分类"}</strong>
           </div>
           <div className="device-profile-taxonomy-row">
-            <span>产品名称</span><strong>{values?.product?.name_zh ?? "未设置"}</strong>
+            <span>产品型号</span><strong>{values?.product?.name_zh ?? "未设置"}</strong>
           </div>
         </>
       )}
@@ -578,7 +578,7 @@ function ProfileEditor({ section, profile, environment, terms, busy, onClose, on
                 const isEcosystem = kind === "ecosystem";
                 const direct = environment?.direct[kind];
                 const options = terms.filter(term => term.kind === kind);
-                return <label key={kind} className="field"><span className="field-label">{isEcosystem ? "生态分类" : "产品名称"}</span>
+                return <label key={kind} className="field"><span className="field-label">{isEcosystem ? "生态分类" : "产品型号"}</span>
                   <SelectInput value={isEcosystem ? ecosystem : product} onChange={event => (isEcosystem ? setEcosystem : setProduct)(event.target.value)}>
                     <option value="">{isEcosystem ? "沿用网关或样地" : "未设置"}</option>
                     {direct && !options.some(term => term.id === direct.id) && <option value={direct.id}>{direct.name_zh}</option>}

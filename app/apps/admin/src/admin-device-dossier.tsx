@@ -327,7 +327,7 @@ export function AdminDeviceScenes({deviceId}:{deviceId:string}){
    {data.error || catalog.error ? <Alert type="error" title="分类读取失败" description={formatApiError(data.error || catalog.error).message}/> :
      <Form form={form} layout="vertical" onFinish={save}>
        <Form.Item name="ecosystem_term_id" label="生态分类"><Select allowClear placeholder={data.data?.direct.ecosystem ? "沿用网关或样地" : data.data?.effective.ecosystem?.name_zh ?? "沿用网关或样地"} options={options("ecosystem")}/></Form.Item>
-       <Form.Item name="product_term_id" label="产品名称"><Select allowClear placeholder="未设置" options={options("product")}/></Form.Item>
+       <Form.Item name="product_term_id" label="产品型号"><Select allowClear placeholder="未设置" options={options("product")}/></Form.Item>
        <Button type="primary" htmlType="submit" loading={busy}>保存分类</Button>
      </Form>}
  </Card>;

@@ -69,7 +69,7 @@
 }
 .device-table {
   width: 100%;
-  min-width: 870px;
+  min-width: 990px;
   table-layout: fixed;
 }
 .device-table-sequence { width: 57px; }
@@ -77,6 +77,8 @@
 .device-table-name {
   width: auto;
 }
+.device-table-model { width: 12%; }
+.device-table .device-model-cell { overflow-wrap: anywhere; }
 .device-table-vitals { width: 14%; }
 .device-table-report { width: 14%; }
 .device-table-assignment { width: 17%; }

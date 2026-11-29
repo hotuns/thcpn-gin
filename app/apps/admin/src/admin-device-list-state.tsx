@@ -14,6 +14,7 @@ export type DeviceSort = typeof deviceSortOptions[number]["value"];
 type DeviceListView = {
   category: string;
   keyword: string;
+  productTermId: string;
   status: string;
   lifecycle: string;
   assignment: string;
@@ -45,7 +46,7 @@ type DeviceListContext = {
 export function AdminDeviceListLayout() {
   const [view, setView] = useState<DeviceListView>({
     category: "standalone",
-    keyword: "", status: "", lifecycle: "", assignment: "", sort: "created_desc",
+    keyword: "", productTermId: "", status: "", lifecycle: "", assignment: "", sort: "created_desc",
     page: 1, pageSize: 20, selectedRowKeys: [], expandedRowKeys: [],
   });
   const [nodeInventoryView, setNodeInventoryView] = useState<NodeInventoryView>();

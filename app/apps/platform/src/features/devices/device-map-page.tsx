@@ -188,7 +188,7 @@ function DeviceMapDetail({ item, onClose }: { item: DeviceMapItem; onClose: () =
       <dl>
         <div><dt>设备形态</dt><dd>{deviceTopologyRoleLabel(item.device_type)}</dd></div>
         <div><dt>生态分类</dt><dd>{deviceTypeIcon ? <img className="device-map-detail-type-icon" src={deviceTypeIcon} alt="" /> : null}{item.environment.ecosystem?.name_zh ?? "未分类"}</dd></div>
-        <div><dt>产品名称</dt><dd>{item.environment.product?.name_zh || "未设置"}</dd></div>
+        <div><dt>产品型号</dt><dd>{item.environment.product?.name_zh || "未设置"}</dd></div>
         <div><dt>坐标</dt><dd className="mono">{item.longitude !== undefined && item.latitude !== undefined ? `${item.longitude.toFixed(5)}, ${item.latitude.toFixed(5)}` : "未定位"}</dd></div>
       </dl>
       <Button onClick={() => window.location.assign(item.gateway_device_id && item.node_index ? `/devices/${item.gateway_device_id}?tab=data&node=${encodeURIComponent(`gateway:${item.gateway_device_id}:node:${item.node_index}`)}` : `/devices/${item.device_id}`)}>查看设备资料<ChevronRight size={15} /></Button>

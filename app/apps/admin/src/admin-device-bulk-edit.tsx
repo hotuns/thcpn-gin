@@ -7,7 +7,7 @@ import { adminEdition } from "./edition";
 
 const fields = [
   { key: "ecosystem", name: "ecosystem_term_id", label: "生态分类", kind: "ecosystem" },
-  { key: "product", name: "product_term_id", label: "产品名称", kind: "product" },
+  { key: "product", name: "product_term_id", label: "产品型号", kind: "product" },
 ] as const;
 
 const editLabels = {
@@ -271,7 +271,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
           {definition ? <>
             <Form.Item name="operation" label="修改方式"><Select options={[
               { value: "set", label: "设置统一值（替换该字段）" },
-              { value: "clear", label: mode === "ecosystem" ? "沿用网关或样地" : "清空产品名称" },
+              { value: "clear", label: mode === "ecosystem" ? "沿用网关或样地" : "清空产品型号" },
             ]} /></Form.Item>
             {operation === "set" && <Form.Item name="classification_value" label={definition.label} rules={[{ required: true, message: `请选择${definition.label}` }]}>
               <Select showSearch optionFilterProp="label" loading={terms.isLoading} options={(terms.data?.items ?? [])

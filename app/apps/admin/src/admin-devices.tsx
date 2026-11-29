@@ -126,7 +126,7 @@ export function AdminDevicesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { view, setView, nodeInventoryView, setNodeInventoryView, listPath } = useAdminDeviceListState();
-  const { keyword, status, lifecycle, assignment, sort, pageSize, selectedRowKeys, expandedRowKeys } = view;
+  const { keyword, productTermId, status, lifecycle, assignment, sort, pageSize, selectedRowKeys, expandedRowKeys } = view;
   const updateListView = (patch: Partial<typeof view>) => setView(current => ({ ...current, ...patch }));
   const [listParams, setListParams] = useSearchParams();
   const category = listParams.get("kind") || "standalone";
@@ -199,6 +199,16 @@ export function AdminDevicesPage() {
     }),
     [topLevelRows],
   );
+  const productOptions = useMemo(() => {
+    const models = new Map<string, string>();
+    for (const device of topLevelRows) {
+      if (typeof device.product_term_id === "string" && typeof device.product_name === "string") {
+        models.set(device.product_term_id, device.product_name);
+      }
+    }
+    return [...models].map(([value, label]) => ({ value, label }))
+      .sort((a, b) => deviceCollator.compare(a.label, b.label));
+  }, [topLevelRows]);
   const rows = useMemo(
     () =>
       topLevelRows.filter((item) => {
@@ -208,6 +218,7 @@ export function AdminDevicesPage() {
             .includes(keyword.toLowerCase());
         return (
           searchable &&
+          (!productTermId || (productTermId === "unset" ? !item.product_term_id : item.product_term_id === productTermId)) &&
           (!status || item.status === status) &&
           (!lifecycle || item.lifecycle_status === lifecycle) &&
           (!assignment ||
@@ -217,7 +228,7 @@ export function AdminDevicesPage() {
           matchesAdminDeviceCategory(item,category,categoryOf(item))
         );
       }).sort((a, b) => compareDevices(a, b, sort)),
-    [topLevelRows, keyword, status, lifecycle, assignment, category, sort],
+    [topLevelRows, keyword, productTermId, status, lifecycle, assignment, category, sort],
   );
   const id = value(selected?.id, "");
 
@@ -625,8 +636,8 @@ export function AdminDevicesPage() {
     return <><PageHeader eyebrow="System / devices / detail" title={value(device.name, "未命名设备")} description={`${value(device.asset_no)} · ${deviceModelLabel(device)}`} actions={<Space>{returnButton}<Button loading={query.isFetching} onClick={refreshDetail}>刷新</Button></Space>} />{feedback && <div className="admin-feedback section-gap">{feedback}</div>}<DeviceDetailPanel key={String(device.id)} device={device} isCamera={isCamera} isCarbon={isCarbonDetail} carbonData={detailCarbonQuery.data as unknown as JsonRecord | undefined} carbonLoading={detailCarbonQuery.isLoading} carbonError={detailCarbonQuery.error} attributes={detailAttributesQuery.data as unknown as JsonRecord | undefined} attributesLoading={detailAttributesQuery.isLoading} attributesError={detailAttributesQuery.error} lifecycleData={detailLifecycleQuery.data as JsonRecord | undefined} lifecycleLoading={detailLifecycleQuery.isLoading} lifecycleError={detailLifecycleQuery.error} configData={detailConfigQuery.data as JsonRecord | undefined} configLoading={detailConfigQuery.isLoading} configError={detailConfigQuery.error} returnListPath={returnListPath} onOpen={(next) => open(next, device)} onUnassign={() => void unassign(device)} />{managementOverlays}</>;
   }
 
-  const hasDeviceFilters = Boolean(keyword || status || lifecycle || assignment);
-  const resetDeviceFilters = () => updateListView({ keyword: "", status: "", lifecycle: "", assignment: "", page: 1 });
+  const hasDeviceFilters = Boolean(keyword || productTermId || status || lifecycle || assignment);
+  const resetDeviceFilters = () => updateListView({ keyword: "", productTermId: "", status: "", lifecycle: "", assignment: "", page: 1 });
 
   return (
     <>
@@ -646,6 +657,15 @@ export function AdminDevicesPage() {
         {categoryTabs}
         <div className="admin-device-filters admin-device-list-filters">
           <Input.Search value={keyword} onChange={event => updateListView({ keyword: event.target.value, page: 1 })} placeholder="搜索名称、资产编号、硬件 SN、采集标识或标签" allowClear />
+          <Select
+            allowClear
+            showSearch={{ optionFilterProp: "label" }}
+            aria-label="产品型号"
+            placeholder="产品型号"
+            value={productTermId || undefined}
+            onChange={item => updateListView({ productTermId: item ?? "", page: 1 })}
+            options={[{ value: "unset", label: "未设置" }, ...productOptions]}
+          />
           <Select
             allowClear
             placeholder="资产状态"
@@ -752,14 +772,14 @@ export function AdminDevicesPage() {
                 pageSize: nextPageSize,
               }),
             }}
-            scroll={{ x: 1080 }}
+            scroll={{ x: 1220 }}
           />
         ) : (
           <StateView
             type="empty"
             title="没有匹配的设备"
             description={
-              keyword || status || lifecycle || assignment || category !== "standalone"
+              hasDeviceFilters || category !== "standalone"
                 ? "请调整搜索或筛选条件。"
                 : "请先从数据源同步设备资产。"
             }
@@ -1048,7 +1068,13 @@ function columns() {
       ),
     },
     {
-      title: "产品 / 接入",
+      title: "产品型号",
+      dataIndex: "product_name",
+      width: 140,
+      render: (name: unknown) => value(name),
+    },
+    {
+      title: "设备类型 / 接入",
       width: 130,
       render: (_: unknown, row: JsonRecord) => (
         <div>

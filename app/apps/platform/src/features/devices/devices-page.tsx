@@ -370,6 +370,7 @@ function DeviceList() {
                   <colgroup>
                     <col className="device-table-sequence" />
                     <col className="device-table-name" />
+                    <col className="device-table-model" />
                     <col className="device-table-vitals" />
                     <col className="device-table-report" />
                     <col className="device-table-assignment" />
@@ -379,6 +380,7 @@ function DeviceList() {
                     <tr>
                       <th scope="col">序号</th>
                       <th scope="col">设备</th>
+                      <th scope="col">产品型号</th>
                       <th scope="col">电量 / 信号</th>
                       <th scope="col">连接 / 最近活动</th>
                       <th scope="col">项目 / 站点</th>
@@ -452,6 +454,7 @@ function DeviceRows({
   if (mobile) return <article className="device-mobile-card">
     <div className="device-mobile-card-heading"><span className="device-mobile-sequence" aria-label={`序号 ${sequence}`}>{sequence}</span><button className="device-name-link" onClick={() => onOpen()}>{device.name}</button><Badge>{deviceModelLabel(device)}</Badge></div>
     <div className="device-mobile-meta">{device.asset_no || "—"}{deviceType ? ` · ${deviceType.name_zh}` : ""}</div>
+    <div className="device-mobile-meta"><span>产品型号</span> · {device.product_name || "—"}</div>
     <div className="device-mobile-meta">{siteName} · {projectName}</div>
     <div className="device-mobile-status">{lora && gateway ? <><LoRaConnectionBadge connection={gatewayStatus.connection}/><span>{gatewayStatus.activity.error ? t("mobile.activityFailed") : gatewayStatus.activity.data?.last_received_at ? t("mobile.lastReceived", { time: formatDateTime(gatewayStatus.activity.data.last_received_at) }) : t("mobile.noReception")}</span></> : <span>{camera ? "视频设备" : runtime?.source_device.updated_at ? t("mobile.lastReported", { time: formatDateTime(runtime.source_device.updated_at) }) : t("mobile.noReport")}</span>}</div>
     {!camera && <DeviceVitalIndicators attributes={runtime?.attributes} batteryValue={lora ? gatewayInfo.data?.battery ?? null : undefined} signalValue={lora ? gatewayInfo.data?.cell ?? null : undefined} loading={lora ? gatewayInfo.isLoading : runtimeLoading} csq={deviceCategory(device) === "standalone"} signalCsq={lora || deviceCategory(device) === "standalone"} lithiumVoltage={lora || (device.source_family === "thcpn" && gateway)}/>}
@@ -506,6 +509,7 @@ function DeviceRows({
             </div>
           </div>
         </td>
+        <td className="device-model-cell">{device.product_name || "—"}</td>
         <td>
           {!camera?<DeviceVitalIndicators attributes={runtime?.attributes} batteryValue={lora ? gatewayInfo.data?.battery ?? null : undefined} signalValue={lora ? gatewayInfo.data?.cell ?? null : undefined} loading={lora ? gatewayInfo.isLoading : runtimeLoading} csq={deviceCategory(device) === "standalone"} signalCsq={lora || deviceCategory(device) === "standalone"} lithiumVoltage={device.source_family === "lorawan_v2" || (device.source_family === "thcpn" && ["gateway", "gateway_node"].includes(deviceCategory(device)))}/>:<span className="cell-sub">不适用</span>}
         </td>
@@ -531,7 +535,7 @@ function DeviceRows({
       </tr>
       {expanded && (
         <tr className="children-row">
-          <td colSpan={6}>
+          <td colSpan={7}>
             <DeviceChildren
               workspaceId={workspaceId}
               deviceId={device.id}
