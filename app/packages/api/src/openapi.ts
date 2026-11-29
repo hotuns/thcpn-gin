@@ -8139,6 +8139,8 @@ export interface components {
             features?: string[];
             product_id?: string;
             product_term_id?: components["schemas"]["UUID"];
+            product_series_id?: components["schemas"]["UUID"];
+            product_series_name?: string;
             product_name?: string;
             /**
              * @deprecated
@@ -8249,10 +8251,11 @@ export interface components {
         DeviceTaxonomyTerm: {
             id: components["schemas"]["UUID"];
             /** @enum {string} */
-            kind: "ecosystem" | "product";
+            kind: "ecosystem" | "product_series" | "product";
             code: string;
             name_zh: string;
             name_en: string;
+            /** @description Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs. */
             parent_id?: components["schemas"]["UUID"];
             /** @enum {string} */
             status: "active" | "inactive";
@@ -8265,6 +8268,7 @@ export interface components {
         };
         DeviceEnvironmentValues: {
             ecosystem?: components["schemas"]["DeviceTaxonomyTerm"];
+            product_series?: components["schemas"]["DeviceTaxonomyTerm"];
             product?: components["schemas"]["DeviceTaxonomyTerm"];
             /** Format: double */
             altitude_m?: number;

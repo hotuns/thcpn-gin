@@ -1,3 +1,5 @@
+import { deviceProductFilters, matchesDeviceProduct } from "@thcpn/api";
+import { TreeSelect } from "antd";
 import { AdminDeviceDeletion } from "./admin-device-deletion";
 import { usePlatformBaseUrl } from "./deployment-address";
 import { DeviceClaimLabelPrint } from "./device-claim-label-print";
@@ -199,16 +201,7 @@ export function AdminDevicesPage() {
     }),
     [topLevelRows],
   );
-  const productOptions = useMemo(() => {
-    const models = new Map<string, string>();
-    for (const device of topLevelRows) {
-      if (typeof device.product_term_id === "string" && typeof device.product_name === "string") {
-        models.set(device.product_term_id, device.product_name);
-      }
-    }
-    return [...models].map(([value, label]) => ({ value, label }))
-      .sort((a, b) => deviceCollator.compare(a.label, b.label));
-  }, [topLevelRows]);
+  const productOptions = useMemo(() => deviceProductFilters(topLevelRows), [topLevelRows]);
   const rows = useMemo(
     () =>
       topLevelRows.filter((item) => {
@@ -218,7 +211,7 @@ export function AdminDevicesPage() {
             .includes(keyword.toLowerCase());
         return (
           searchable &&
-          (!productTermId || (productTermId === "unset" ? !item.product_term_id : item.product_term_id === productTermId)) &&
+          matchesDeviceProduct(item, productTermId) &&
           (!status || item.status === status) &&
           (!lifecycle || item.lifecycle_status === lifecycle) &&
           (!assignment ||
@@ -657,14 +650,14 @@ export function AdminDevicesPage() {
         {categoryTabs}
         <div className="admin-device-filters admin-device-list-filters">
           <Input.Search value={keyword} onChange={event => updateListView({ keyword: event.target.value, page: 1 })} placeholder="搜索名称、资产编号、硬件 SN、采集标识或标签" allowClear />
-          <Select
-            allowClear
-            showSearch={{ optionFilterProp: "label" }}
-            aria-label="产品型号"
-            placeholder="产品型号"
+          <TreeSelect
+            allowClear showSearch treeNodeFilterProp="label"
+            fieldNames={{ label: "label", value: "value", children: "children" }}
+            aria-label="产品系列或型号"
+            placeholder="产品系列或型号"
             value={productTermId || undefined}
             onChange={item => updateListView({ productTermId: item ?? "", page: 1 })}
-            options={[{ value: "unset", label: "未设置" }, ...productOptions]}
+            treeData={[{ value: "unset", label: "未设置" }, ...productOptions]}
           />
           <Select
             allowClear

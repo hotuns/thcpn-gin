@@ -46,9 +46,10 @@ type Term struct {
 }
 
 type Values struct {
-	Ecosystem *Term    `json:"ecosystem,omitempty"`
-	Product   *Term    `json:"product,omitempty"`
-	AltitudeM *float64 `json:"altitude_m,omitempty"`
+	Ecosystem     *Term    `json:"ecosystem,omitempty"`
+	Product       *Term    `json:"product,omitempty"`
+	ProductSeries *Term    `json:"product_series,omitempty"`
+	AltitudeM     *float64 `json:"altitude_m,omitempty"`
 }
 
 type Environment struct {
@@ -129,7 +130,7 @@ func NewService(db *pgxpool.Pool, loaders ...LocationLoader) *Service {
 func (s *Service) Catalog(ctx context.Context, includeInactive bool) ([]Term, error) {
 	query := `SELECT id, kind, code, name_zh, name_en, parent_id, status, sort_order, system_defined, icon FROM device_taxonomy_terms`
 	if !includeInactive {
-		query += ` WHERE status = 'active'`
+		query += ` WHERE status = 'active' AND (kind <> 'product' OR EXISTS (SELECT 1 FROM device_taxonomy_terms s WHERE s.id=device_taxonomy_terms.parent_id AND s.kind='product_series' AND s.status='active'))`
 	}
 	query += ` ORDER BY kind, sort_order, name_zh, id`
 	rows, err := s.db.Query(ctx, query)
@@ -153,8 +154,8 @@ func (s *Service) UpsertTerm(ctx context.Context, item Term) (Term, error) {
 	if item.Kind == "" || item.Code == "" || item.NameZH == "" || item.NameEN == "" {
 		return Term{}, apperr.New(apperr.KindInvalidArgument, "kind, code, Chinese name and English name are required")
 	}
-	if item.Kind != "ecosystem" && item.Kind != "product" {
-		return Term{}, apperr.New(apperr.KindInvalidArgument, "kind must be ecosystem or product")
+	if item.Kind != "ecosystem" && item.Kind != "product" && item.Kind != "product_series" {
+		return Term{}, apperr.New(apperr.KindInvalidArgument, "invalid taxonomy kind")
 	}
 	if item.Status == "" {
 		item.Status = "active"
@@ -162,21 +163,43 @@ func (s *Service) UpsertTerm(ctx context.Context, item Term) (Term, error) {
 	if item.Kind != "ecosystem" {
 		item.Icon = nil
 	}
-	if item.ID == uuid.Nil {
-		err := s.db.QueryRow(ctx, `INSERT INTO device_taxonomy_terms (kind, code, name_zh, name_en, parent_id, status, sort_order, icon) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, system_defined`, item.Kind, item.Code, item.NameZH, item.NameEN, item.ParentID, item.Status, item.SortOrder, item.Icon).Scan(&item.ID, &item.SystemDefined)
-		if err != nil {
-			return Term{}, apperr.Wrap(apperr.KindInvalidArgument, "create taxonomy term", err)
-		}
-		return item, nil
+	if item.Kind == "product_series" && item.ParentID != nil {
+		return Term{}, apperr.New(apperr.KindInvalidArgument, "产品系列不能设置上级")
 	}
-	err := s.db.QueryRow(ctx, `UPDATE device_taxonomy_terms SET name_zh=$2,name_en=$3,parent_id=$4,status=$5,sort_order=$6,icon=COALESCE($7,icon),updated_at=now() WHERE id=$1 RETURNING kind,code,system_defined,icon`, item.ID, item.NameZH, item.NameEN, item.ParentID, item.Status, item.SortOrder, item.Icon).Scan(&item.Kind, &item.Code, &item.SystemDefined, &item.Icon)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Term{}, apperr.New(apperr.KindNotFound, "taxonomy term not found")
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return Term{}, err
+	}
+	defer tx.Rollback(ctx)
+	if item.Kind == "product" {
+		if item.ParentID == nil {
+			return Term{}, apperr.New(apperr.KindInvalidArgument, "请选择产品型号所属的系列")
+		}
+		var id uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT id FROM device_taxonomy_terms WHERE id=$1 AND kind='product_series' FOR SHARE`, item.ParentID).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Term{}, apperr.New(apperr.KindInvalidArgument, "型号的上级必须是产品系列")
+		}
+		if err != nil {
+			return Term{}, err
+		}
+	} else if item.Kind == "ecosystem" && item.ParentID != nil {
+		if err := validateTerm(ctx, tx, item.ParentID, "ecosystem"); err != nil {
+			return Term{}, err
+		}
+	}
+	if item.ID == uuid.Nil {
+		err = tx.QueryRow(ctx, `INSERT INTO device_taxonomy_terms (kind, code, name_zh, name_en, parent_id, status, sort_order, icon) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, system_defined`, item.Kind, item.Code, item.NameZH, item.NameEN, item.ParentID, item.Status, item.SortOrder, item.Icon).Scan(&item.ID, &item.SystemDefined)
+	} else {
+		err = tx.QueryRow(ctx, `UPDATE device_taxonomy_terms SET name_zh=$2,name_en=$3,parent_id=$4,status=$5,sort_order=$6,icon=COALESCE($7,icon),updated_at=now() WHERE id=$1 AND kind=$8 RETURNING code,system_defined,icon`, item.ID, item.NameZH, item.NameEN, item.ParentID, item.Status, item.SortOrder, item.Icon, item.Kind).Scan(&item.Code, &item.SystemDefined, &item.Icon)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Term{}, apperr.New(apperr.KindNotFound, "taxonomy term not found for the supplied kind")
+		}
 	}
 	if err != nil {
-		return Term{}, apperr.Wrap(apperr.KindInternal, "update taxonomy term", err)
+		return Term{}, apperr.Wrap(apperr.KindInvalidArgument, "save taxonomy term", err)
 	}
-	return item, nil
+	return item, tx.Commit(ctx)
 }
 
 func (s *Service) DeleteTerm(ctx context.Context, id uuid.UUID) error {
@@ -219,15 +242,16 @@ const classificationFrom = ` FROM devices d
  LEFT JOIN device_assignments parent_assignment ON parent_assignment.device_id=gateway.id AND parent_assignment.status='active'
  LEFT JOIN sites st ON st.id=COALESCE(own.site_id,parent_assignment.site_id)
  LEFT JOIN device_taxonomy_terms eco ON eco.id=COALESCE(d.ecosystem_term_id,gateway.ecosystem_term_id,st.ecosystem_term_id)
- LEFT JOIN device_taxonomy_terms product ON product.id=d.product_term_id`
+ LEFT JOIN device_taxonomy_terms product ON product.id=d.product_term_id
+ LEFT JOIN device_taxonomy_terms series ON series.id=product.parent_id AND series.kind='product_series'`
 
 func (s *Service) getStored(ctx context.Context, deviceID uuid.UUID) (Environment, error) {
 	result := Environment{DeviceID: deviceID, Overrides: []string{}, Sources: map[string]string{"product": "none"}}
 	var ecosystemSource string
-	err := s.db.QueryRow(ctx, `SELECT gateway.id, st.id, d.updated_at, row_to_json(eco), row_to_json(product), st.altitude_m,
+	err := s.db.QueryRow(ctx, `SELECT gateway.id, st.id, d.updated_at, row_to_json(eco), row_to_json(product), row_to_json(series), st.altitude_m,
    CASE WHEN d.ecosystem_term_id IS NOT NULL THEN 'device' WHEN gateway.ecosystem_term_id IS NOT NULL THEN 'gateway'
         WHEN st.ecosystem_term_id IS NOT NULL THEN 'site' ELSE 'none' END`+classificationFrom+` WHERE d.id=$1`, deviceID).
-		Scan(&result.ParentDeviceID, &result.SiteID, &result.UpdatedAt, &result.Effective.Ecosystem, &result.Direct.Product, &result.Effective.AltitudeM, &ecosystemSource)
+		Scan(&result.ParentDeviceID, &result.SiteID, &result.UpdatedAt, &result.Effective.Ecosystem, &result.Direct.Product, &result.Direct.ProductSeries, &result.Effective.AltitudeM, &ecosystemSource)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Environment{}, apperr.New(apperr.KindNotFound, "device not found")
 	}
@@ -240,6 +264,7 @@ func (s *Service) getStored(ctx context.Context, deviceID uuid.UUID) (Environmen
 		result.Overrides = append(result.Overrides, "ecosystem")
 	}
 	result.Effective.Product = result.Direct.Product
+	result.Effective.ProductSeries = result.Direct.ProductSeries
 	if result.Direct.Product != nil {
 		result.Sources["product"] = "device"
 	}
@@ -301,7 +326,7 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Environment, e
 		}
 	}
 	if nextProduct != nil && (currentProduct == nil || *nextProduct != *currentProduct) {
-		if err := validateTerm(ctx, tx, nextProduct, "product"); err != nil {
+		if err := ValidateProductModel(ctx, tx, *nextProduct); err != nil {
 			return Environment{}, err
 		}
 	}
@@ -344,7 +369,7 @@ const deviceMapQuery = `SELECT d.id,d.name,COALESCE(d.asset_no,''),d.device_type
  CASE WHEN dp.latitude IS NOT NULL AND dp.longitude IS NOT NULL THEN dp.longitude WHEN st.latitude IS NOT NULL THEN st.longitude END,
  CASE WHEN dp.latitude IS NOT NULL AND dp.longitude IS NOT NULL THEN 'device' WHEN st.latitude IS NOT NULL AND st.longitude IS NOT NULL THEN 'site' ELSE 'none' END,
  (SELECT count(*) FROM device_relations cr WHERE cr.parent_device_id=d.id AND cr.relation_type='gateway_node' AND cr.status='active'),
- row_to_json(eco), row_to_json(product), st.altitude_m, wt.tags` + classificationFrom + `
+ row_to_json(eco), row_to_json(product), row_to_json(series), st.altitude_m, wt.tags` + classificationFrom + `
  LEFT JOIN device_profiles dp ON dp.device_id=d.id
  LEFT JOIN device_workspace_tags wt ON wt.device_id=d.id AND wt.workspace_id=$1
  WHERE ($1::uuid IS NULL OR COALESCE(own.workspace_id,parent_assignment.workspace_id)=$1) AND ($2 OR d.device_type <> 'gateway_node')
@@ -360,7 +385,7 @@ func (s *Service) Map(ctx context.Context, workspaceID *uuid.UUID, includeChildr
 	deviceIDs := make([]uuid.UUID, 0)
 	for rows.Next() {
 		var item MapItem
-		if err := rows.Scan(&item.DeviceID, &item.Name, &item.AssetNo, &item.DeviceType, &item.Status, &item.WorkspaceID, &item.SiteID, &item.Latitude, &item.Longitude, &item.LocationSource, &item.ChildCount, &item.Environment.Ecosystem, &item.Environment.Product, &item.Environment.AltitudeM, &item.Tags); err != nil {
+		if err := rows.Scan(&item.DeviceID, &item.Name, &item.AssetNo, &item.DeviceType, &item.Status, &item.WorkspaceID, &item.SiteID, &item.Latitude, &item.Longitude, &item.LocationSource, &item.ChildCount, &item.Environment.Ecosystem, &item.Environment.Product, &item.Environment.ProductSeries, &item.Environment.AltitudeM, &item.Tags); err != nil {
 			return MapResult{}, err
 		}
 		result.Items = append(result.Items, item)
@@ -445,6 +470,7 @@ func (s *Service) appendIndexedNodeLocations(ctx context.Context, result *MapRes
 		item.LocationSource = "node"
 		item.ChildCount = 0
 		item.Environment.Product = nil
+		item.Environment.ProductSeries = nil
 		item.Tags = nil
 		result.Items = append(result.Items, item)
 	}
@@ -528,4 +554,17 @@ func validateTerm(ctx context.Context, tx pgx.Tx, id *uuid.UUID, expectedKind st
 		return apperr.New(apperr.KindInvalidArgument, "invalid taxonomy term")
 	}
 	return nil
+}
+
+// ValidateProductModel allows new assignments only to models in an active series.
+func ValidateProductModel(ctx context.Context, tx pgx.Tx, modelID uuid.UUID) error {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT m.id FROM device_taxonomy_terms m
+		JOIN device_taxonomy_terms s ON s.id=m.parent_id
+		WHERE m.id=$1 AND m.kind='product' AND s.kind='product_series'
+		  AND m.status='active' AND s.status='active' FOR SHARE OF m,s`, modelID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.New(apperr.KindInvalidArgument, "请选择启用系列下的具体产品型号")
+	}
+	return err
 }

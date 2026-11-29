@@ -16,6 +16,7 @@ import (
 
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/db/sqlc"
+	"thcpn-gin/internal/deviceclassification"
 	"thcpn-gin/internal/nodeprofile"
 )
 
@@ -42,6 +43,8 @@ type Device struct {
 	SiteID              *uuid.UUID `json:"site_id,omitempty"`
 	ProductID           *string    `json:"product_id,omitempty"`
 	ProductTermID       *uuid.UUID `json:"product_term_id,omitempty"`
+	ProductSeriesID     *uuid.UUID `json:"product_series_id,omitempty"`
+	ProductSeriesName   string     `json:"product_series_name,omitempty"`
 	ProductName         string     `json:"product_name,omitempty"`
 	SerialNo            string     `json:"serial_no"`
 	Name                string     `json:"name"`
@@ -1169,10 +1172,9 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 		}
 	}
 	if input.ProductTermIDSet || input.ProductTermID != nil {
-		if input.ProductTermID != nil {
-			var kind string
-			if err := tx.QueryRow(ctx, `SELECT kind FROM device_taxonomy_terms WHERE id=$1 AND status='active'`, *input.ProductTermID).Scan(&kind); err != nil || kind != "product" {
-				return Device{}, apperr.New(apperr.KindInvalidArgument, "invalid product_term_id")
+		if input.ProductTermID != nil && (updated.ProductTermID == nil || *updated.ProductTermID != *input.ProductTermID) {
+			if err := deviceclassification.ValidateProductModel(ctx, tx, *input.ProductTermID); err != nil {
+				return Device{}, err
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE devices SET product_term_id=$2, updated_at=now() WHERE id=$1`, input.DeviceID, input.ProductTermID); err != nil {

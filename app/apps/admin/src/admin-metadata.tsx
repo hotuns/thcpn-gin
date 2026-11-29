@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Leaf, Plus, RefreshCw, Search, Settings2, ShieldCheck } from "lucide-react";
 import { AutoComplete } from "antd";
 import {
@@ -90,18 +90,23 @@ export function AdminMetadataPage() {
   );
 }
 
-function ProfileOptions() {
+export function ProfileOptions() {
+  const client = useQueryClient();
+  const refresh = () => Promise.all(["device-taxonomy", "devices", "device-map", "device"].map(key =>
+    client.invalidateQueries({ queryKey: ["admin", key] })));
   const query = useQuery({ queryKey: ["admin", "device-taxonomy"], queryFn: api.admin.deviceTaxonomy });
-  const [kind, setKind] = useState<"ecosystem" | "product">("ecosystem");
+  const [kind, setKind] = useState<DeviceTaxonomyTerm["kind"]>("ecosystem");
   const [editing, setEditing] = useState<DeviceTaxonomyTerm | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [form] = Form.useForm();
   const selectedIcon = Form.useWatch("icon", form);
   const rows = (query.data?.items ?? []).filter((item) => item.kind === kind);
-  const open = (item: DeviceTaxonomyTerm | "new") => {
+  const series = (query.data?.items ?? []).filter(term => term.kind === "product_series");
+  const labels = { ecosystem: "生态分类", product_series: "产品系列", product: "产品型号" };
+  const open = (item: DeviceTaxonomyTerm | "new", parentId?: string) => {
     setEditing(item);
-    form.setFieldsValue(item === "new" ? { code: "", name_zh: "", name_en: "", status: "active", sort_order: 100, icon: kind === "ecosystem" ? "mdi:leaf" : undefined } : item);
+    form.setFieldsValue(item === "new" ? { parent_id: parentId, code: "", name_zh: "", name_en: "", status: "active", sort_order: 100, icon: kind === "ecosystem" ? "mdi:leaf" : undefined } : item);
   };
   const close = () => { setEditing(null); form.resetFields(); };
   const save = async () => {
@@ -110,7 +115,7 @@ function ProfileOptions() {
       const fields = await form.validateFields();
       await api.admin.upsertDeviceTaxonomy({ ...fields, kind, id: editing !== "new" ? editing?.id : undefined });
       setFeedback(editing === "new" ? "选项已新增" : "选项已更新");
-      close(); await query.refetch();
+      close(); await refresh();
     } catch (error) {
       if (!(error as any)?.errorFields) setFeedback(formatApiError(error).message);
     } finally { setBusy(false); }
@@ -118,30 +123,34 @@ function ProfileOptions() {
   const remove = async (item: DeviceTaxonomyTerm) => {
     try {
       await api.admin.deleteDeviceTaxonomy(item.id);
-      setFeedback("选项已删除"); await query.refetch();
+      setFeedback("选项已删除"); await refresh();
     } catch (error) {
-      setFeedback(error instanceof ApiError && error.status === 409 ? "该选项正在被设备或样地使用，不能删除；可以改为停用。" : formatApiError(error).message);
+      setFeedback(error instanceof ApiError && error.status === 409 ? "该选项仍有关联的型号、设备或样地，可以改为停用。" : formatApiError(error).message);
     }
   };
   return <>
     <Panel>
       <div className="admin-list-toolbar">
-        <Select value={kind} onChange={setKind} style={{ width: 180 }} options={[{ value: "ecosystem", label: "生态分类" }, { value: "product", label: "产品型号" }]} />
-        <Space><Button icon={<RefreshCw size={14} />} onClick={() => void query.refetch()}>刷新</Button><Button type="primary" icon={<Plus size={14} />} onClick={() => open("new")}>新增选项</Button></Space>
+        <Select value={kind} onChange={setKind} style={{ width: 180 }} options={Object.entries(labels).map(([value,label]) => ({value,label}))} />
+        <Space><Button icon={<RefreshCw size={14} />} onClick={() => void query.refetch()}>刷新</Button><Button type="primary" icon={<Plus size={14} />} onClick={() => open("new")}>新增{labels[kind]}</Button></Space>
       </div>
       {feedback && <div className="admin-feedback">{feedback}</div>}
       {query.isLoading ? <StateView type="loading" title="正在加载设备资料选项" description="正在读取生态分类和产品型号。" /> : query.error ? <StateView type="error" title="设备资料选项加载失败" description={formatApiError(query.error).message} /> : <Table rowKey="id" dataSource={rows} columns={[
         ...(kind === "ecosystem" ? [{ title: "图标", width: 70, render: (_: unknown, item: DeviceTaxonomyTerm) => <EcosystemIcon name={item.icon} /> }] : []),
         { title: "名称", render: (_: unknown, item: DeviceTaxonomyTerm) => <div><div className="cell-title">{item.name_zh}</div><div className="cell-sub">{item.name_en}</div></div> },
+        ...(kind === "product" ? [{ title: "所属系列", render: (_: unknown, item: DeviceTaxonomyTerm) => series.find(s => s.id === item.parent_id)?.name_zh ?? "待归类" }] : []),
         { title: "编码", dataIndex: "code", className: "mono" },
         { title: "状态", width: 90, render: (_: unknown, item: DeviceTaxonomyTerm) => <Tag color={item.status === "active" ? "green" : "default"}>{item.status === "active" ? "启用" : "停用"}</Tag> },
         { title: "排序", dataIndex: "sort_order", width: 80 },
-        { title: "操作", width: 150, render: (_: unknown, item: DeviceTaxonomyTerm) => <Space><Button type="link" onClick={() => open(item)}>编辑</Button><Popconfirm title="删除这个选项？" description="已被设备或样地使用的选项无法删除。" onConfirm={() => void remove(item)}><Button type="link" danger>删除</Button></Popconfirm></Space> },
+        { title: "操作", width: kind === "product_series" ? 220 : 150, render: (_: unknown, item: DeviceTaxonomyTerm) => <Space>{kind === "product_series" && <Button type="link" disabled={item.status !== "active"} onClick={() => {setKind("product"); open("new", item.id);}}>添加型号</Button>}<Button type="link" onClick={() => open(item)}>编辑</Button><Popconfirm title="删除这个选项？" description="已被设备或样地使用的选项无法删除。" onConfirm={() => void remove(item)}><Button type="link" danger>删除</Button></Popconfirm></Space> },
       ]} pagination={false} />}
     </Panel>
-    <Drawer title={editing === "new" ? `新增${kind === "ecosystem" ? "生态分类" : "产品型号"}` : "编辑选项"} open={Boolean(editing)} onClose={close} size={420} extra={<Space><Button onClick={close}>取消</Button><Button type="primary" loading={busy} onClick={() => void save()}>保存</Button></Space>}>
+    <Drawer title={editing === "new" ? `新增${labels[kind]}` : "编辑选项"} open={Boolean(editing)} onClose={close} size={420} extra={<Space><Button onClick={close}>取消</Button><Button type="primary" loading={busy} onClick={() => void save()}>保存</Button></Space>}>
       <Form form={form} layout="vertical">
-        <Form.Item name="code" label="稳定编码" rules={[{ required: true, message: "请输入编码" }]}><Input disabled={editing !== "new"} placeholder="例如 forest" /></Form.Item>
+        {kind === "product" && <Form.Item name="parent_id" label="所属系列" rules={[{ required: true, message: "请选择产品系列" }]}>
+          <Select showSearch optionFilterProp="label" options={series.map(s => ({ value: s.id, label: s.name_zh, disabled: s.status !== "active" }))} />
+        </Form.Item>}
+        <Form.Item name="code" label="稳定编码" rules={[{ required: true, message: "请输入编码" }]}><Input disabled={editing !== "new"} placeholder={kind === "ecosystem" ? "例如 forest" : kind === "product" ? "例如 ZC300" : "系列编码"} /></Form.Item>
         <Form.Item name="name_zh" label="中文名称" rules={[{ required: true, message: "请输入中文名称" }]}><Input /></Form.Item>
         <Form.Item name="name_en" label="英文名称" rules={[{ required: true, message: "请输入英文名称" }]}><Input /></Form.Item>
         {kind === "ecosystem" && <Form.Item name="icon" label="分类图标" rules={[{ pattern: /^[a-z0-9-]+:[a-z0-9-]+$/, message: "请输入有效的 Iconify 标识，例如 mdi:pine-tree" }]}><AutoComplete options={deviceTypeIcons.map(({ value, label }) => ({ value, label: <Space><EcosystemIcon name={value} />{label}<span className="mono">{value}</span></Space> }))}><Input prefix={<EcosystemIcon name={selectedIcon} />} placeholder="输入 Iconify 标识，例如 mdi:pine-tree" /></AutoComplete></Form.Item>}

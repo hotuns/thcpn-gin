@@ -1,3 +1,4 @@
+import { ProductModelPicker } from "./product-model-picker";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Col, DatePicker, Dropdown, Form, Input, Modal, Row, Select, Space, Table, Tag, type MenuProps } from "antd";
@@ -274,9 +275,9 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
               { value: "clear", label: mode === "ecosystem" ? "沿用网关或样地" : "清空产品型号" },
             ]} /></Form.Item>
             {operation === "set" && <Form.Item name="classification_value" label={definition.label} rules={[{ required: true, message: `请选择${definition.label}` }]}>
-              <Select showSearch optionFilterProp="label" loading={terms.isLoading} options={(terms.data?.items ?? [])
+              {mode === "product" ? <ProductModelPicker terms={terms.data?.items ?? []} /> : <Select showSearch optionFilterProp="label" loading={terms.isLoading} options={(terms.data?.items ?? [])
                 .filter(term => term.kind === definition.kind && term.status === "active")
-                .map(term => ({ value: term.id, label: term.name_zh }))} />
+                .map(term => ({ value: term.id, label: term.name_zh }))} />}
             </Form.Item>}
           </> : mode === "delivery" ? <>
             <Form.Item name="delivery_write" label="更新方式"><Select options={[

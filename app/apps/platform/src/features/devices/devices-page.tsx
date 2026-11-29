@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useNavigationSource } from "../../app/platform-navigation";
 import { platformEdition } from "../../app/edition";
 import { ChevronDown, ChevronRight, Clock3, Eye, FileText, ListFilter, RefreshCw, ScanLine, Settings2, X } from "lucide-react";
-import { api, formatApiError, type Device, type DeviceTaxonomyTerm, type THCPNLatestAttributesResponse } from "@thcpn/api";
+import { api, deviceProductFilters, matchesDeviceProduct, formatApiError, type Device, type DeviceTaxonomyTerm, type THCPNLatestAttributesResponse } from "@thcpn/api";
 import { iconifyIconUrl } from "@thcpn/device-map";
 import { useAuth } from "@thcpn/auth";
 import { useLocale } from "@thcpn/i18n";
@@ -55,8 +55,8 @@ function DeviceFilterSelect({ label, value, options, onChange }: { label: string
   );
 }
 
-type ListMemory = { keyword: string; projectId: string; siteId: string; deviceTypeId: string; category: Category; expandedId: string; scrollY: number };
-const emptyMemory: ListMemory = { keyword: "", projectId: "", siteId: "", deviceTypeId: "", category: "all", expandedId: "", scrollY: 0 };
+type ListMemory = { keyword: string; projectId: string; siteId: string; deviceTypeId: string; productFilter: string; category: Category; expandedId: string; scrollY: number };
+const emptyMemory: ListMemory = { keyword: "", projectId: "", siteId: "", deviceTypeId: "", productFilter: "", category: "all", expandedId: "", scrollY: 0 };
 const memoryKey = (workspaceId?: string | null) => `device-list:${workspaceId ?? "none"}`;
 function readListMemory(workspaceId?: string | null): ListMemory {
   try {
@@ -86,14 +86,15 @@ function DeviceList() {
   const [projectId, setProjectId] = useState(saved.projectId);
   const [siteId, setSiteId] = useState(saved.siteId);
   const [deviceTypeId, setDeviceTypeId] = useState(saved.deviceTypeId);
+  const [productFilter, setProductFilter] = useState(saved.productFilter);
   const [category, setCategory] = useState<Category>(saved.category);
   const [expandedId, setExpandedId] = useState(saved.expandedId);
   const scrollY = useRef(saved.scrollY);
   const restoredScroll = useRef(false);
   const persistList = () => {
-    try { sessionStorage.setItem(memoryKey(currentId), JSON.stringify({ keyword, projectId, siteId, deviceTypeId, category, expandedId, scrollY: scrollY.current })); } catch { /* Browsing remains available when storage is blocked. */ }
+    try { sessionStorage.setItem(memoryKey(currentId), JSON.stringify({ keyword, projectId, siteId, deviceTypeId, productFilter, category, expandedId, scrollY: scrollY.current })); } catch { /* Browsing remains available when storage is blocked. */ }
   };
-  useEffect(persistList, [currentId, keyword, projectId, siteId, deviceTypeId, category, expandedId]);
+  useEffect(persistList, [currentId, keyword, projectId, siteId, deviceTypeId, productFilter, category, expandedId]);
   const rememberScroll = () => { scrollY.current = window.scrollY; persistList(); };
   const openDevice = (id: string, tab?: string) => {
     rememberScroll();
@@ -144,6 +145,10 @@ function DeviceList() {
   );
   const all = query.data?.items ?? [];
   const topLevelDevices = useMemo(() => all.filter(isTopLevelDevice), [all]);
+  const productOptions = useMemo(() => deviceProductFilters(topLevelDevices).flatMap(group => [
+    { value: group.value, label: group.label },
+    ...(group.children ?? []).map(model => ({ value: model.value, label: group.label + " / " + model.label })),
+  ]), [topLevelDevices]);
   const runtimeDeviceIDs = useMemo(
     () =>
       topLevelDevices
@@ -187,12 +192,13 @@ function DeviceList() {
       topLevelDevices.filter(
         (item) =>
           (category === "all" || deviceCategory(item) === category) &&
+          matchesDeviceProduct(item, productFilter) &&
           matchesDeviceType(deviceTypeId, deviceTypeByDevice.get(item.id)) &&
           `${item.name} ${item.asset_no ?? ""} ${item.id} ${(item.tags??[]).join(" ")}`
             .toLowerCase()
             .includes(keyword.toLowerCase()),
       ),
-    [topLevelDevices, category, deviceTypeByDevice, deviceTypeId, keyword],
+    [topLevelDevices, category, deviceTypeByDevice, deviceTypeId, productFilter, keyword],
   );
   useEffect(() => {
     if (!query.data || restoredScroll.current) return;
@@ -222,11 +228,12 @@ function DeviceList() {
       projects.data?.items.find((item) => item.id === id)?.name,
       id ? id.slice(0, 8) : "未分配项目",
     );
-  const activeFilters = [projectId, siteId, deviceTypeId].filter(Boolean).length;
+  const activeFilters = [projectId, siteId, deviceTypeId, productFilter].filter(Boolean).length;
   const resetFilters = () => {
     setProjectId("");
     setSiteId("");
     setDeviceTypeId("");
+    setProductFilter("");
   };
   const refreshDevices = () => {
     void query.refetch();
@@ -270,6 +277,8 @@ function DeviceList() {
         ]}
         onChange={setDeviceTypeId}
       />
+      <DeviceFilterSelect label="产品系列或型号" value={productFilter} onChange={setProductFilter}
+        options={[{ value: "", label: "全部系列和型号" }, { value: "unset", label: "未设置" }, ...productOptions]} />
       {activeFilters > 0 && (
         <Button variant="ghost" className="device-filter-reset" onClick={resetFilters}>
           <X size={14} aria-hidden="true" />{t("platform:deviceList.reset")}
@@ -346,7 +355,7 @@ function DeviceList() {
               </Sheet> : filterControls}
             </div>
             {mobile && activeFilters > 0 && <div className="device-active-filters">
-              <span>{[projectId && projectName(projectId), siteId && siteName(siteId), taxonomy.data?.items.find((item) => item.id === deviceTypeId)?.name_zh].filter(Boolean).join(" · ")}</span>
+              <span>{[projectId && projectName(projectId), siteId && siteName(siteId), taxonomy.data?.items.find((item) => item.id === deviceTypeId)?.name_zh, productFilter === "unset" ? "未设置" : productOptions.find(o => o.value === productFilter)?.label].filter(Boolean).join(" · ")}</span>
               <Button variant="ghost" onClick={resetFilters}>{t("platform:deviceList.reset")}</Button>
             </div>}
           </div>
@@ -397,7 +406,7 @@ function DeviceList() {
                 type="empty"
                 title="没有匹配的设备"
                 description={
-                  keyword || category !== "all" || projectId || siteId || deviceTypeId
+                  keyword || category !== "all" || projectId || siteId || deviceTypeId || productFilter
                     ? "请调整搜索或筛选条件。"
                     : "当前组织尚未分配系统设备。"
                 }

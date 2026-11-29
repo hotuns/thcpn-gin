@@ -230,7 +230,12 @@ func (h *Handler) AdminUpsertTerm(c *gin.Context) {
 	}
 	item := Term{Kind: req.Kind, Code: req.Code, NameZH: req.NameZH, NameEN: req.NameEN, Status: req.Status, SortOrder: req.SortOrder, Icon: req.Icon}
 	if req.ID != "" {
-		item.ID, _ = uuid.Parse(req.ID)
+		id, err := uuid.Parse(req.ID)
+		if err != nil || id == uuid.Nil {
+			httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid taxonomy id"))
+			return
+		}
+		item.ID = id
 	}
 	if req.ParentID != nil && *req.ParentID != "" {
 		id, err := uuid.Parse(*req.ParentID)

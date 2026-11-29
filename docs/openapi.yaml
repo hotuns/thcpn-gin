@@ -10614,6 +10614,8 @@ components:
           type: string
         product_term_id:
           $ref: "#/components/schemas/UUID"
+        product_series_id: { $ref: "#/components/schemas/UUID" }
+        product_series_name: { type: string }
         product_name:
           type: string
         serial_no:
@@ -10766,11 +10768,13 @@ components:
       required: [id, kind, code, name_zh, name_en, status, sort_order, system_defined]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
-        kind: { type: string, enum: [ecosystem, product] }
+        kind: { type: string, enum: [ecosystem, product_series, product] }
         code: { type: string }
         name_zh: { type: string }
         name_en: { type: string }
-        parent_id: { $ref: "#/components/schemas/UUID" }
+        parent_id:
+          $ref: "#/components/schemas/UUID"
+          description: Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs.
         status: { type: string, enum: [active, inactive] }
         sort_order: { type: integer }
         system_defined: { type: boolean }
@@ -10784,6 +10788,7 @@ components:
       type: object
       properties:
         ecosystem: { $ref: "#/components/schemas/DeviceTaxonomyTerm" }
+        product_series: { $ref: "#/components/schemas/DeviceTaxonomyTerm" }
         product: { $ref: "#/components/schemas/DeviceTaxonomyTerm" }
         altitude_m: { type: number, format: double }
     DeviceEnvironment:

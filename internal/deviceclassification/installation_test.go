@@ -119,6 +119,11 @@ func TestSimplifiedClassificationMigrationAndInheritance(t *testing.T) {
 		t.Fatalf("000062 up: %v", err)
 	}
 
+	// A pre-series model may already be assigned to an asset.
+	legacyModelID := uuid.New()
+	must(`INSERT INTO device_taxonomy_terms(id,kind,code,name_zh,name_en) VALUES($1,'product','zc200_weather','ZC200气象观测站','ZC200 Weather Station')`, legacyModelID)
+	must(`UPDATE devices SET product_term_id=$1 WHERE id=$2`, legacyModelID, devID)
+	testdb.Apply(t, db, "../../migrations/000063_product_series.up.sql")
 	svc := NewService(db)
 	// Legacy device override and site default were migrated.
 	env, err := svc.Get(ctx, devID)
@@ -147,16 +152,38 @@ func TestSimplifiedClassificationMigrationAndInheritance(t *testing.T) {
 		point.Environment.Ecosystem == nil || point.Environment.Ecosystem.ID != grasslandID || len(point.Tags) != 1 || point.Tags[0] != "old-tag" {
 		t.Fatalf("site fallback and workspace tags: %+v", point)
 	}
-	// Create a product dictionary term and attach it to the device without touching ecosystem override.
-	product, err := svc.UpsertTerm(ctx, Term{Kind: "product", Code: "zc200_weather", NameZH: "ZC200气象观测站", NameEN: "ZC200 Weather Station", SortOrder: 10})
-	if err != nil {
-		t.Fatalf("upsert product term: %v", err)
+	if env.Direct.Product == nil || env.Direct.Product.ID != legacyModelID || env.Direct.ProductSeries != nil {
+		t.Fatalf("legacy product changed during migration: %#v", env.Direct)
 	}
+	series, err := svc.UpsertTerm(ctx, Term{Kind: "product_series", Code: "station", NameZH: "观测站", NameEN: "Station"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	product := *env.Direct.Product
+	product.ParentID = &series.ID
+	if _, err := svc.UpsertTerm(ctx, product); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, UpdateInput{DeviceID: devID, ProductSet: true, ProductID: &series.ID, ActorID: userID}); err == nil {
+		t.Fatal("accepted series as model")
+	}
+	if err := svc.DeleteTerm(ctx, series.ID); err == nil {
+		t.Fatal("deleted series containing a model")
+	}
+	invalid := Term{Kind: "product", Code: "invalid", NameZH: "错误型号", NameEN: "Invalid", ParentID: &product.ID}
+	if _, err := svc.UpsertTerm(ctx, invalid); err == nil {
+		t.Fatal("accepted a model as a parent")
+	}
+	invalid.ParentID = nil
+	if _, err := svc.UpsertTerm(ctx, invalid); err == nil {
+		t.Fatal("created a model without a series")
+	}
+
 	env, err = svc.Update(ctx, UpdateInput{DeviceID: devID, ProductID: &product.ID, ProductSet: true, ActorID: userID, ActorType: "system_admin"})
 	if err != nil {
 		t.Fatalf("set product: %v", err)
 	}
-	if env.Effective.Product == nil || env.Effective.Product.Code != "zc200_weather" || env.Effective.Ecosystem == nil || env.Effective.Ecosystem.ID != grasslandID {
+	if env.Effective.Product == nil || env.Effective.Product.ID != legacyModelID || env.Effective.ProductSeries == nil || env.Effective.ProductSeries.ID != series.ID || env.Effective.Ecosystem == nil || env.Effective.Ecosystem.ID != grasslandID {
 		t.Fatalf("product update unexpectedly altered ecosystem: %#v", env)
 	}
 	// Deleting an in-use product term must fail with conflict.
@@ -194,6 +221,30 @@ func TestSimplifiedClassificationMigrationAndInheritance(t *testing.T) {
 		t.Fatalf("legacy tables still present: %v", err)
 	}
 
+	second, err := svc.UpsertTerm(ctx, Term{Kind: "product", Code: "zc500", NameZH: "ZC500", NameEN: "ZC500", ParentID: &series.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grouped, err := svc.Update(ctx, UpdateInput{DeviceID: child, ProductSet: true, ProductID: &second.ID, ActorID: userID})
+	if err != nil || grouped.Direct.ProductSeries == nil || grouped.Direct.ProductSeries.ID != series.ID || grouped.Direct.Product == nil || grouped.Direct.Product.ID != second.ID {
+		t.Fatalf("assigned model did not resolve its series: %+v, %v", grouped.Direct, err)
+	}
+	series.Status = "inactive"
+	if _, err := svc.UpsertTerm(ctx, series); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ctx, UpdateInput{DeviceID: child, ProductSet: true, ProductID: &product.ID, ActorID: userID}); err == nil {
+		t.Fatal("assigned a model in an inactive series")
+	}
+	stored, err := svc.Get(ctx, devID)
+	if err != nil || stored.Direct.Product == nil || stored.Direct.Product.ID != legacyModelID {
+		t.Fatalf("lost retired series assignment: %v", err)
+	}
+	testdb.Apply(t, db, "../../migrations/000063_product_series.down.sql")
+	stored, err = svc.Get(ctx, devID)
+	if err != nil || stored.Direct.Product == nil || stored.Direct.Product.ID != legacyModelID || stored.Direct.ProductSeries != nil {
+		t.Fatalf("rollback changed legacy assignment: %v", err)
+	}
 	// Verify down -> up migration round-trip.
 	down, err := os.ReadFile("../../migrations/000062_simplify_device_classification.down.sql")
 	if err != nil {

@@ -445,6 +445,9 @@ function EnvironmentOverview({ environment, loading, onEdit }: { environment?: D
             <strong>{deviceTypeIcon ? <img src={deviceTypeIcon} width={14} height={14} alt="" /> : <Leaf size={14} />}{values?.ecosystem?.name_zh ?? "未分类"}</strong>
           </div>
           <div className="device-profile-taxonomy-row">
+            <span>产品系列</span><strong>{values?.product_series?.name_zh ?? (values?.product ? "待归类" : "未设置")}</strong>
+          </div>
+          <div className="device-profile-taxonomy-row">
             <span>产品型号</span><strong>{values?.product?.name_zh ?? "未设置"}</strong>
           </div>
         </>
@@ -544,6 +547,11 @@ function ProfileEditor({ section, profile, environment, terms, busy, onClose, on
   const [locationText, setLocationText] = useState(profile.location_text ?? "");
   const [ecosystem, setEcosystem] = useState(environment?.direct.ecosystem?.id ?? "");
   const [product, setProduct] = useState(environment?.direct.product?.id ?? "");
+  const currentModel = environment?.direct.product;
+  const currentSeries = environment?.direct.product_series;
+  const [series, setSeries] = useState(currentSeries?.id ?? (currentModel ? "legacy" : ""));
+  const seriesOptions = terms.filter(term => term.kind === "product_series");
+  const modelOptions = terms.filter(term => term.kind === "product" && term.parent_id === series);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void onSubmit({
@@ -574,21 +582,31 @@ function ProfileEditor({ section, profile, environment, terms, busy, onClose, on
               <div className="profile-editor-source-note"><MapPin size={15} /><span>经纬度由设备数据源或所属站点提供；这里维护地址和位置说明。</span></div>
             </div>}
             {section === "observation" && <div className="form-section environment-form-section">
-              {(["ecosystem", "product"] as const).map(kind => {
-                const isEcosystem = kind === "ecosystem";
-                const direct = environment?.direct[kind];
-                const options = terms.filter(term => term.kind === kind);
-                return <label key={kind} className="field"><span className="field-label">{isEcosystem ? "生态分类" : "产品型号"}</span>
-                  <SelectInput value={isEcosystem ? ecosystem : product} onChange={event => (isEcosystem ? setEcosystem : setProduct)(event.target.value)}>
-                    <option value="">{isEcosystem ? "沿用网关或样地" : "未设置"}</option>
-                    {direct && !options.some(term => term.id === direct.id) && <option value={direct.id}>{direct.name_zh}</option>}
-                    {options.map(term => <option key={term.id} value={term.id}>{term.name_zh}</option>)}
-                  </SelectInput>
-                </label>;
-              })}
+              <label className="field"><span className="field-label">生态分类</span>
+                <SelectInput value={ecosystem} onValueChange={setEcosystem}>
+                  <option value="">沿用网关或样地</option>
+                  {environment?.direct.ecosystem && !terms.some(t => t.id === environment.direct.ecosystem?.id) && <option value={environment.direct.ecosystem.id}>{environment.direct.ecosystem.name_zh}</option>}
+                  {terms.filter(t => t.kind === "ecosystem").map(t => <option key={t.id} value={t.id}>{t.name_zh}</option>)}
+                </SelectInput>
+              </label>
+              <label className="field"><span className="field-label">产品系列</span>
+                <SelectInput value={series} onValueChange={next => {setSeries(next); setProduct("");}}>
+                  <option value="">未设置</option>
+                  {series === "legacy" && <option value="legacy">待归类</option>}
+                  {currentSeries && series === currentSeries.id && !seriesOptions.some(t => t.id === series) && <option value={series}>{currentSeries.name_zh}</option>}
+                  {seriesOptions.map(t => <option key={t.id} value={t.id}>{t.name_zh}</option>)}
+                </SelectInput>
+              </label>
+              <label className="field"><span className="field-label">产品型号</span>
+                <SelectInput value={product} disabled={!series} onValueChange={setProduct}>
+                  <option value="">请选择型号</option>
+                  {currentModel && product === currentModel.id && !modelOptions.some(t => t.id === product) && <option value={product}>{currentModel.name_zh}</option>}
+                  {modelOptions.map(t => <option key={t.id} value={t.id}>{t.name_zh}</option>)}
+                </SelectInput>
+              </label>
             </div>}
             </div>
-            <div className="form-actions"><Button variant="secondary" type="button" onClick={onClose}>取消</Button><Button type="submit" disabled={busy}>{busy ? "保存中…" : "保存资料"}</Button></div>
+            <div className="form-actions"><Button variant="secondary" type="button" onClick={onClose}>取消</Button><Button type="submit" disabled={busy || (section === "observation" && !!series && !product)}>{busy ? "保存中…" : "保存资料"}</Button></div>
           </form>
         </Panel>
       </SheetContent>

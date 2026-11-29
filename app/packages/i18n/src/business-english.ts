@@ -2,6 +2,11 @@
 export const businessEnglish: Record<string, string> = {
   "样地简介": "Site description",
   "产品型号": "Product model",
+  "产品系列": "Product series",
+  "产品系列或型号": "Product series or model",
+  "全部系列和型号": "All series and models",
+  "待归类": "Unclassified",
+  "请选择型号": "Select a model",
   "沿用网关或样地": "Inherit from gateway or site",
   "海拔（米）": "Elevation (m)",
   "当前分类": "Current classification",

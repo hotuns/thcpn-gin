@@ -258,11 +258,11 @@ API 访问能力。`parent_grant_id` 记录授权委派链。
 
 ### `device_taxonomy_terms`
 
-分类字典维护生态分类（`ecosystem`）和产品型号（`product`）的中英文名称、启用状态和排序。
+分类字典维护生态分类（`ecosystem`）、产品系列（`product_series`）和产品型号（`product`）。型号通过 `parent_id` 关联所属系列。旧型号保留原 ID，等待人工归类。
 
 样地在 `sites` 中保存简介、位置描述、经纬度、海拔和可选的 `ecosystem_term_id`。地图优先使用设备安装坐标，其次使用数据源坐标，最后使用样地坐标。
 
-设备在 `devices` 中保存 `product_term_id` 和 `ecosystem_term_id`。产品型号由设备独立选择。生态分类留空时，节点沿用网关或样地的分类。工作区自定义标签由 `device_workspace_tags` 维护。
+设备在 `devices` 中保存 `product_term_id` 和 `ecosystem_term_id`。设备只保存具体型号的 ID，所属系列由型号推导。生态分类留空时，节点沿用网关或样地的分类。工作区自定义标签由 `device_workspace_tags` 维护。
 
 ## 10. 数据集与导出
 
