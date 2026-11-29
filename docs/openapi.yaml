@@ -2855,7 +2855,7 @@ paths:
       operationId: adminUpsertDeviceTaxonomy
       summary: Create or update a classification term
       security: [{ bearerAuth: [] }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/DeviceTaxonomyTerm" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaveDeviceTaxonomyTerm" } } } }
       responses:
         "200": { description: Saved term., content: { application/json: { schema: { $ref: "#/components/schemas/DeviceTaxonomyTerm" } } } }
   /api/v1/admin/metadata/device-taxonomy/{term_id}:
@@ -10763,6 +10763,21 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/DeviceProfileImage" }
+    SaveDeviceTaxonomyTerm:
+      type: object
+      required: [kind, name_zh, name_en]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        kind: { type: string, enum: [ecosystem, product_series, product] }
+        code: { type: string, description: Generated when omitted on creation. Immutable after creation. }
+        name_zh: { type: string }
+        name_en: { type: string }
+        parent_id:
+          $ref: "#/components/schemas/UUID"
+          description: Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs.
+        status: { type: string, enum: [active, inactive] }
+        sort_order: { type: integer }
+        icon: { type: string }
     DeviceTaxonomyTerm:
       type: object
       required: [id, kind, code, name_zh, name_en, status, sort_order, system_defined]

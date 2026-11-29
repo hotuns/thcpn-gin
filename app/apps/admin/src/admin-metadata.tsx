@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Leaf, Plus, RefreshCw, Search, Settings2, ShieldCheck } from "lucide-react";
-import { AutoComplete } from "antd";
+import { AutoComplete, Typography } from "antd";
 import {
   Button,
   Drawer,
@@ -106,7 +106,7 @@ export function ProfileOptions() {
   const labels = { ecosystem: "生态分类", product_series: "产品系列", product: "产品型号" };
   const open = (item: DeviceTaxonomyTerm | "new", parentId?: string) => {
     setEditing(item);
-    form.setFieldsValue(item === "new" ? { parent_id: parentId, code: "", name_zh: "", name_en: "", status: "active", sort_order: 100, icon: kind === "ecosystem" ? "mdi:leaf" : undefined } : item);
+    form.setFieldsValue(item === "new" ? { parent_id: parentId, name_zh: "", name_en: "", status: "active", sort_order: 100, icon: kind === "ecosystem" ? "mdi:leaf" : undefined } : item);
   };
   const close = () => { setEditing(null); form.resetFields(); };
   const save = async () => {
@@ -139,7 +139,6 @@ export function ProfileOptions() {
         ...(kind === "ecosystem" ? [{ title: "图标", width: 70, render: (_: unknown, item: DeviceTaxonomyTerm) => <EcosystemIcon name={item.icon} /> }] : []),
         { title: "名称", render: (_: unknown, item: DeviceTaxonomyTerm) => <div><div className="cell-title">{item.name_zh}</div><div className="cell-sub">{item.name_en}</div></div> },
         ...(kind === "product" ? [{ title: "所属系列", render: (_: unknown, item: DeviceTaxonomyTerm) => series.find(s => s.id === item.parent_id)?.name_zh ?? "待归类" }] : []),
-        { title: "编码", dataIndex: "code", className: "mono" },
         { title: "状态", width: 90, render: (_: unknown, item: DeviceTaxonomyTerm) => <Tag color={item.status === "active" ? "green" : "default"}>{item.status === "active" ? "启用" : "停用"}</Tag> },
         { title: "排序", dataIndex: "sort_order", width: 80 },
         { title: "操作", width: kind === "product_series" ? 220 : 150, render: (_: unknown, item: DeviceTaxonomyTerm) => <Space>{kind === "product_series" && <Button type="link" disabled={item.status !== "active"} onClick={() => {setKind("product"); open("new", item.id);}}>添加型号</Button>}<Button type="link" onClick={() => open(item)}>编辑</Button><Popconfirm title="删除这个选项？" description="已被设备或样地使用的选项无法删除。" onConfirm={() => void remove(item)}><Button type="link" danger>删除</Button></Popconfirm></Space> },
@@ -150,7 +149,7 @@ export function ProfileOptions() {
         {kind === "product" && <Form.Item name="parent_id" label="所属系列" rules={[{ required: true, message: "请选择产品系列" }]}>
           <Select showSearch optionFilterProp="label" options={series.map(s => ({ value: s.id, label: s.name_zh, disabled: s.status !== "active" }))} />
         </Form.Item>}
-        <Form.Item name="code" label="稳定编码" rules={[{ required: true, message: "请输入编码" }]}><Input disabled={editing !== "new"} placeholder={kind === "ecosystem" ? "例如 forest" : kind === "product" ? "例如 ZC300" : "系列编码"} /></Form.Item>
+        {editing && editing !== "new" && <Form.Item label="稳定编码"><Typography.Text code copyable>{editing.code}</Typography.Text></Form.Item>}
         <Form.Item name="name_zh" label="中文名称" rules={[{ required: true, message: "请输入中文名称" }]}><Input /></Form.Item>
         <Form.Item name="name_en" label="英文名称" rules={[{ required: true, message: "请输入英文名称" }]}><Input /></Form.Item>
         {kind === "ecosystem" && <Form.Item name="icon" label="分类图标" rules={[{ pattern: /^[a-z0-9-]+:[a-z0-9-]+$/, message: "请输入有效的 Iconify 标识，例如 mdi:pine-tree" }]}><AutoComplete options={deviceTypeIcons.map(({ value, label }) => ({ value, label: <Space><EcosystemIcon name={value} />{label}<span className="mono">{value}</span></Space> }))}><Input prefix={<EcosystemIcon name={selectedIcon} />} placeholder="输入 Iconify 标识，例如 mdi:pine-tree" /></AutoComplete></Form.Item>}

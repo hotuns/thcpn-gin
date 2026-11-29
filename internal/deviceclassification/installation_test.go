@@ -257,3 +257,32 @@ func TestSimplifiedClassificationMigrationAndInheritance(t *testing.T) {
 		t.Fatalf("000062 re-up: %v", err)
 	}
 }
+
+func TestGeneratedTaxonomyCodes(t *testing.T) {
+	s := NewService(testdb.Open(t, 0))
+	ctx := t.Context()
+	var seriesID *uuid.UUID
+	seen := map[string]bool{}
+	for _, kind := range []string{"ecosystem", "product_series", "product", "product"} {
+		input := Term{Kind: kind, NameZH: "测试", NameEN: "Test"}
+		if kind == "product" {
+			input.ParentID = seriesID
+		}
+		item, err := s.UpsertTerm(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if item.Code == "" || seen[item.Code] {
+			t.Fatalf("unexpected code %q", item.Code)
+		}
+		seen[item.Code] = true
+		if kind == "product_series" {
+			seriesID = &item.ID
+		}
+		input.ID, input.NameZH = item.ID, "改名"
+		saved, err := s.UpsertTerm(ctx, input)
+		if err != nil || saved.Code != item.Code {
+			t.Fatalf("code changed after rename: %q, %v", saved.Code, err)
+		}
+	}
+}

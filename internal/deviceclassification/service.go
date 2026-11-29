@@ -151,8 +151,8 @@ func (s *Service) Catalog(ctx context.Context, includeInactive bool) ([]Term, er
 
 func (s *Service) UpsertTerm(ctx context.Context, item Term) (Term, error) {
 	item.Kind, item.Code, item.NameZH, item.NameEN = strings.TrimSpace(item.Kind), strings.TrimSpace(item.Code), strings.TrimSpace(item.NameZH), strings.TrimSpace(item.NameEN)
-	if item.Kind == "" || item.Code == "" || item.NameZH == "" || item.NameEN == "" {
-		return Term{}, apperr.New(apperr.KindInvalidArgument, "kind, code, Chinese name and English name are required")
+	if item.Kind == "" || item.NameZH == "" || item.NameEN == "" {
+		return Term{}, apperr.New(apperr.KindInvalidArgument, "kind, Chinese name and English name are required")
 	}
 	if item.Kind != "ecosystem" && item.Kind != "product" && item.Kind != "product_series" {
 		return Term{}, apperr.New(apperr.KindInvalidArgument, "invalid taxonomy kind")
@@ -189,6 +189,9 @@ func (s *Service) UpsertTerm(ctx context.Context, item Term) (Term, error) {
 		}
 	}
 	if item.ID == uuid.Nil {
+		if item.Code == "" {
+			item.Code = item.Kind + "_" + uuid.NewString()
+		}
 		err = tx.QueryRow(ctx, `INSERT INTO device_taxonomy_terms (kind, code, name_zh, name_en, parent_id, status, sort_order, icon) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, system_defined`, item.Kind, item.Code, item.NameZH, item.NameEN, item.ParentID, item.Status, item.SortOrder, item.Icon).Scan(&item.ID, &item.SystemDefined)
 	} else {
 		err = tx.QueryRow(ctx, `UPDATE device_taxonomy_terms SET name_zh=$2,name_en=$3,parent_id=$4,status=$5,sort_order=$6,icon=COALESCE($7,icon),updated_at=now() WHERE id=$1 AND kind=$8 RETURNING code,system_defined,icon`, item.ID, item.NameZH, item.NameEN, item.ParentID, item.Status, item.SortOrder, item.Icon, item.Kind).Scan(&item.Code, &item.SystemDefined, &item.Icon)

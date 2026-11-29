@@ -8248,6 +8248,21 @@ export interface components {
         DeviceProfileImageListResponse: {
             items: components["schemas"]["DeviceProfileImage"][];
         };
+        SaveDeviceTaxonomyTerm: {
+            id?: components["schemas"]["UUID"];
+            /** @enum {string} */
+            kind: "ecosystem" | "product_series" | "product";
+            /** @description Generated when omitted on creation. Immutable after creation. */
+            code?: string;
+            name_zh: string;
+            name_en: string;
+            /** @description Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs. */
+            parent_id?: components["schemas"]["UUID"];
+            /** @enum {string} */
+            status?: "active" | "inactive";
+            sort_order?: number;
+            icon?: string;
+        };
         DeviceTaxonomyTerm: {
             id: components["schemas"]["UUID"];
             /** @enum {string} */
@@ -13517,7 +13532,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeviceTaxonomyTerm"];
+                "application/json": components["schemas"]["SaveDeviceTaxonomyTerm"];
             };
         };
         responses: {
