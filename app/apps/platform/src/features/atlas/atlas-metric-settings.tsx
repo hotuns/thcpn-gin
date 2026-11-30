@@ -1,6 +1,7 @@
+import { atlasApi as api } from "./atlas-api";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, deviceTopologyRoleLabel, formatApiError, isMeasurement, type DataStream, type DeviceMapItem } from "@thcpn/api";
+import { deviceTopologyRoleLabel, formatApiError, isMeasurement, type DataStream, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { ArrowDown, ArrowUp, Pin } from "lucide-react";
 import { Button, Input, SelectInput } from "../../shared/ui";

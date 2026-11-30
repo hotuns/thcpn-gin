@@ -1,10 +1,11 @@
+import { atlasApi as api } from "./atlas-api";
 import { policyLimit } from "../../shared/config/system-policy";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PhotoSlider } from "react-photo-view";
 import "react-photo-view/dist/react-photo-view.css";
 import { Camera, ImageOff, ZoomIn, LoaderCircle } from "lucide-react";
-import { api, formatApiError, type DataStream } from "@thcpn/api";
+import { formatApiError, type DataStream } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { useLocale } from "@thcpn/i18n";
 import { Button, SelectInput } from "../../shared/ui";
@@ -81,7 +82,7 @@ function MediaBrowser({
             page,
             page_size: Math.min(pageSize,policyLimit("media_page_size",100)),
           })
-        : api.media.dataStream(stream, {
+        : api.media.dataStream(deviceId, stream, {
             start_time: range.start,
             end_time: range.end,
             page,

@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "composite": true, "noEmit": true, "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.tsbuildinfo" },
-  "include": ["src"],
-  "references": [{ "path": "../../packages/api" }, { "path": "../../packages/auth" }, { "path": "../../packages/device-map" }, { "path": "../../packages/i18n" }, { "path": "../../packages/admin-ui" }, { "path": "../../packages/ui" }]
+  "include": ["src", "../platform/src/features/atlas/**/*", "../platform/src/shared/**/*", "../platform/src/vendor/datav/**/*", "../platform/src/features/devices/observation-icon.tsx", "../platform/src/vite-env.d.ts", "../platform/src/app/edition.ts", "../platform/src/app/platform-navigation.ts", "../platform/src/app/platform-routes.ts"],
+  "references": [{ "path": "../../packages/workspace" }, { "path": "../../packages/api" }, { "path": "../../packages/auth" }, { "path": "../../packages/device-map" }, { "path": "../../packages/i18n" }, { "path": "../../packages/admin-ui" }, { "path": "../../packages/ui" }]
 }

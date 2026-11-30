@@ -1,18 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, adminAuthClearedEvent, adminAuthStorage, authClearedEvent, authStorage, type AdminUser, type User } from "@thcpn/api";
+import { AdminAuthContext, AuthContext, type AdminAuthContextValue, type AuthContextValue } from "./contexts";
 import { useLocale } from "@thcpn/i18n";
-
-type AuthContextValue = {
-  user: User | null;
-  loading: boolean;
-  signIn: (tokens: { access_token: string; refresh_token: string; user: User }) => void;
-  refreshUser: () => Promise<void>;
-  signOut: () => Promise<void>;
-};
-
-const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -79,16 +70,6 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-type AdminAuthContextValue = {
-  admin: AdminUser | null;
-  loading: boolean;
-  signIn: (tokens: { access_token: string; refresh_token: string; admin: AdminUser }) => void;
-  signOut: () => Promise<void>;
-  refreshAdmin: () => Promise<void>;
-};
-
-const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
-
 export function AdminAuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
@@ -116,4 +97,10 @@ export function useAdminAuth() {
   const context = useContext(AdminAuthContext);
   if (!context) throw new Error("useAdminAuth must be used inside AdminAuthProvider");
   return context;
+}
+
+export function useAuthenticatedActorId() {
+  const admin = useContext(AdminAuthContext);
+  const member = useContext(AuthContext);
+  return admin?.admin?.id ?? member?.user?.id;
 }

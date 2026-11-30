@@ -1,5 +1,6 @@
+import { atlasApi as api } from "./atlas-api";
 import { useQuery } from "@tanstack/react-query";
-import { api, type THCPNDeviceRuntimeBatchResponse } from "@thcpn/api";
+import { type THCPNDeviceRuntimeBatchResponse } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { useLocale } from "@thcpn/i18n";
 import { ObservatoryPanelFrame } from "../../shared/observatory/observatory-decoration";

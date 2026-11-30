@@ -1,3 +1,4 @@
+import { adminAtlas } from "./atlas-api";
 import { useAtlasDevice } from "./use-atlas-device";
 import { Popover } from "radix-ui";
 import { AtlasMetricSelection } from "./atlas-metric-settings";
@@ -107,7 +108,7 @@ export function AtlasDevice({
           </p>
         </div>
         <Link
-          to={`/devices/${device.device_id}?tab=data`}
+          to={`${adminAtlas ? "/admin" : ""}/devices/${device.device_id}?tab=data`}
           aria-label={a("details")}
           className="atlas-icon-link"
         >

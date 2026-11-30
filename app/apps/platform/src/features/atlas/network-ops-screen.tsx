@@ -1,3 +1,4 @@
+import { adminAtlas, atlasApi as api } from "./atlas-api";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -19,7 +20,7 @@ import {
   SignalMedium,
   SlidersHorizontal,
 } from "lucide-react";
-import { api, formatApiError, type DeviceMapItem } from "@thcpn/api";
+import { formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import { ATLAS_METRIC_LIMIT } from "./atlas-metric-preferences";
@@ -63,7 +64,7 @@ export function NetworkOpsScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "FIELD TOPOLOGY & SIGNAL COMMAND");
-  const isScoped = Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
 
   const physical = useMemo(
     () => props.devices.filter((d) => !d.gateway_device_id),
@@ -128,6 +129,7 @@ export function NetworkOpsScreen(props: AtlasScreenProps) {
           )}
           <OpsClock />
           <nav className="nops-actions" aria-label="大屏操作">
+            {props.editDeviceAction}
             {props.canManage && (
               <button
                 type="button"

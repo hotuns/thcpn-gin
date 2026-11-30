@@ -24,6 +24,7 @@ export type AtlasScreenProps = {
   settings?: ReactNode;
   warning?: ReactNode;
   canManage: boolean;
+  editDeviceAction?: ReactNode;
   onEdit: () => void;
   onBack: () => void;
   backLabel: string;

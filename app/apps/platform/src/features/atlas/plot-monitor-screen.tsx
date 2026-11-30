@@ -1,3 +1,4 @@
+import { adminAtlas, atlasApi as api } from "./atlas-api";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -17,7 +18,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { api, formatApiError, isMeasurement, type DeviceMapItem } from "@thcpn/api";
+import { formatApiError, isMeasurement, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import { ATLAS_METRIC_LIMIT } from "./atlas-metric-preferences";
@@ -73,7 +74,7 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "FIELD NOTES · 样地长期生态定位观测");
-  const isScoped = Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
   const showOverview = props.config.show_overview !== false && !mapPriority;
 
   const physical = useMemo(
@@ -143,6 +144,7 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
           )}
           <PlotClock />
           <nav className="pm-actions" aria-label="大屏操作">
+            {props.editDeviceAction}
             {props.canManage && (
               <button
                 type="button"

@@ -1,3 +1,4 @@
+import { adminAtlas, atlasApi as api } from "./atlas-api";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PhotoSlider } from "react-photo-view";
@@ -23,7 +24,7 @@ import {
   Video,
   ZoomIn,
 } from "lucide-react";
-import { api, type DeviceMapItem } from "@thcpn/api";
+import { type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { policyLimit } from "../../shared/config/system-policy";
 import type { AtlasScreenProps } from "./atlas-screen-props";
@@ -68,7 +69,7 @@ export function VisualPatrolScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "PHENOCAM & FIELD IMAGERY STUDIO");
-  const isScoped = Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
 
   const physical = useMemo(
     () => props.devices.filter((d) => !d.gateway_device_id),
@@ -133,6 +134,7 @@ export function VisualPatrolScreen(props: AtlasScreenProps) {
           )}
           <PatrolClock />
           <nav className="vpat-actions" aria-label="大屏操作">
+            {props.editDeviceAction}
             {props.canManage && (
               <button
                 type="button"
@@ -432,7 +434,7 @@ function PatrolGalleryStudio(
             page: 1,
             page_size: pageSize,
           })
-        : api.media.dataStream(effectiveStream, {
+        : api.media.dataStream(model.imageDevice, effectiveStream, {
             start_time: range.start,
             end_time: range.end,
             page: 1,

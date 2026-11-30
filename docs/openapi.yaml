@@ -213,6 +213,81 @@ paths:
       summary: Archive an atlas view without deleting device data (wallboard.manage permission)
       responses:
         '204': {description: Archived}
+  /api/v1/admin/wallboards:
+    get:
+      operationId: listAdminAtlasViews
+      summary: List saved atlas views (administrator)
+      responses:
+        '200':
+          description: Shared administrator views
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, can_manage]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/AtlasView'}}
+                  can_manage: {type: boolean, description: Whether this administrator can manage views.}
+    post:
+      operationId: createAdminAtlasView
+      summary: Save an atlas view (administrator)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AtlasSaveRequest'}
+      responses:
+        '201':
+          description: Saved view
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AtlasView'}
+  /api/v1/admin/wallboards/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getAdminAtlasView
+      summary: Read an atlas view (administrator)
+      responses:
+        '200':
+          description: Saved view
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AtlasView'}
+    put:
+      operationId: updateAdminAtlasView
+      summary: Update an atlas view (administrator)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AtlasSaveRequest'}
+      responses:
+        '200':
+          description: Saved view
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AtlasView'}
+    delete:
+      operationId: archiveAdminAtlasView
+      summary: Archive an atlas view without deleting device data (administrator)
+      responses:
+        '204': {description: Archived}
+  /api/v1/admin/wallboard-options:
+    get:
+      operationId: adminAtlasScopeOptions
+      summary: List active sites and their projects across workspaces
+      responses:
+        '200':
+          description: Administrator atlas scope options
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sites, projects]
+                properties:
+                  sites: {type: array, items: {type: object, required: [id, name, project_id], properties: {id: {type: string, format: uuid}, name: {type: string}, project_id: {type: string, format: uuid}}}}
+                  projects: {type: array, items: {type: object, required: [id, name], properties: {id: {type: string, format: uuid}, name: {type: string}}}}
   /api/v1/admin/data-sources/{data_source_id}/sync:
     post:
       tags: [Admin]
@@ -8904,7 +8979,7 @@ components:
       required: [id, workspace_id, name, template_code, template_version, template_name, component_key, config, status, created_by, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
-        workspace_id: {type: string, format: uuid}
+        workspace_id: {type: string, format: uuid, nullable: true, description: Null for administrator-only views.}
         name: {type: string}
         template_code: {type: string}
         template_version: {type: integer}

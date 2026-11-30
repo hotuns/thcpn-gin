@@ -1,3 +1,4 @@
+import { adminAtlas, atlasApi as api } from "./atlas-api";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -15,7 +16,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  api,
   deviceTopologyRoleLabel,
   isMeasurement,
   type AtlasConfig,
@@ -99,10 +99,17 @@ export function AtlasEditorDrawer({
     [devices],
   );
 
+  const adminOptions = useQuery({
+    queryKey: ["admin", "atlas", "scope-options"],
+    queryFn: api.scopeOptions,
+    enabled: adminAtlas && scopeMode === "sites",
+    staleTime: 60000,
+  });
+
   const projectsQuery = useQuery({
     queryKey: workspaceQueryKey(workspaceId, "projects"),
     queryFn: () => api.projects.list(workspaceId),
-    enabled: scopeMode === "sites",
+    enabled: !adminAtlas && scopeMode === "sites",
     staleTime: 60000,
     retry: false,
   });
@@ -110,7 +117,7 @@ export function AtlasEditorDrawer({
   const sitesQuery = useQuery({
     queryKey: workspaceQueryKey(workspaceId, "sites"),
     queryFn: () => api.sites.list(workspaceId),
-    enabled: scopeMode === "sites",
+    enabled: !adminAtlas && scopeMode === "sites",
     staleTime: 60000,
     retry: false,
   });
@@ -221,7 +228,7 @@ export function AtlasEditorDrawer({
   };
 
   const sites = useMemo(() => {
-    const rawSites = (sitesQuery.data?.items ?? []) as JsonRecord[];
+    const rawSites = (adminOptions.data?.sites ?? sitesQuery.data?.items ?? []) as JsonRecord[];
     return rawSites
       .filter((item) => str(item.id))
       .map((item) => {
@@ -234,16 +241,16 @@ export function AtlasEditorDrawer({
           deviceCount: siteDeviceCount,
         };
       });
-  }, [sitesQuery.data, physicalDevices]);
+  }, [adminOptions.data, sitesQuery.data, physicalDevices]);
 
   const projectMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const item of (projectsQuery.data?.items ?? []) as JsonRecord[]) {
+    for (const item of (adminOptions.data?.projects ?? projectsQuery.data?.items ?? []) as JsonRecord[]) {
       const id = str(item.id);
       if (id) map.set(id, str(item.name) || id);
     }
     return map;
-  }, [projectsQuery.data]);
+  }, [adminOptions.data, projectsQuery.data]);
 
   const selectedSiteIds = config.site_ids ?? [];
   const selectedDeviceIds = config.device_ids ?? [];
@@ -428,12 +435,12 @@ export function AtlasEditorDrawer({
           />
 
           {scopeMode === "all" && (
-            <p className="obs-drawer-note">{a("scopeSummaryAll")}</p>
+            <p className="obs-drawer-note">{a(adminAtlas ? "scopeSummaryAdmin" : "scopeSummaryAll")}</p>
           )}
 
           {scopeMode === "sites" && (
             <div className="obs-scope-box">
-              {sitesQuery.isLoading ? (
+              {(adminAtlas ? adminOptions.isLoading : sitesQuery.isLoading) ? (
                 <p className="obs-drawer-note">{a("loading")}</p>
               ) : sites.length === 0 ? (
                 <p className="obs-drawer-note">{a("noSitesHint")}</p>

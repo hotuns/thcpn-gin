@@ -1,7 +1,8 @@
+import { atlasApi as api } from "./atlas-api";
 import { useEffect, useRef, useState } from "react";
 import { Map, LngLatBounds, ScaleControl } from "maplibre-gl";
 import { NativeDeviceLayer, tiandituImageryStyle } from "@thcpn/device-map";
-import { api, formatApiError, type DeviceMapItem } from "@thcpn/api";
+import { formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { useQuery } from "@tanstack/react-query";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { AtlasNetwork } from "./atlas-network";

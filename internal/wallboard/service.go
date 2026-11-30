@@ -41,7 +41,7 @@ type Template struct {
 
 type Wallboard struct {
 	ID              uuid.UUID       `json:"id"`
-	WorkspaceID     uuid.UUID       `json:"workspace_id"`
+	WorkspaceID     *uuid.UUID      `json:"workspace_id"`
 	Name            string          `json:"name"`
 	TemplateCode    string          `json:"template_code"`
 	TemplateVersion int             `json:"template_version"`
@@ -221,8 +221,16 @@ func (s *Service) Template(ctx context.Context, code string, publishedOnly bool)
 	return Template{}, apperr.New(apperr.KindNotFound, "wallboard template not found")
 }
 
+// A NULL workspace owns the administrator-only atlas collection.
+func boardWorkspace(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
 func (s *Service) List(ctx context.Context, workspaceID uuid.UUID) ([]Wallboard, error) {
-	rows, err := s.db.Query(ctx, wallboardSelect+` WHERE w.workspace_id=$1 ORDER BY w.updated_at DESC`, workspaceID)
+	rows, err := s.db.Query(ctx, wallboardSelect+` WHERE w.workspace_id IS NOT DISTINCT FROM $1 ORDER BY w.updated_at DESC`, boardWorkspace(workspaceID))
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list wallboards", err)
 	}
@@ -238,11 +246,11 @@ func (s *Service) List(ctx context.Context, workspaceID uuid.UUID) ([]Wallboard,
 	return items, rows.Err()
 }
 func (s *Service) Get(ctx context.Context, workspaceID, id uuid.UUID) (Wallboard, error) {
-	row := s.db.QueryRow(ctx, wallboardSelect+` WHERE w.workspace_id=$1 AND w.id=$2`, workspaceID, id)
+	row := s.db.QueryRow(ctx, wallboardSelect+` WHERE w.workspace_id IS NOT DISTINCT FROM $1 AND w.id=$2`, boardWorkspace(workspaceID), id)
 	return scanWallboard(row)
 }
 
-const wallboardSelect = `SELECT w.id,w.workspace_id,w.name,w.template_code,w.template_version,(v.manifest_json->>'name'),(v.manifest_json->>'component_key'),w.config_json,w.status,w.created_by,w.created_at,w.updated_at FROM wallboards w JOIN wallboard_template_versions v ON v.template_code=w.template_code AND v.version=w.template_version`
+const wallboardSelect = `SELECT w.id,w.workspace_id,w.name,w.template_code,w.template_version,(v.manifest_json->>'name'),(v.manifest_json->>'component_key'),w.config_json,w.status,COALESCE(w.created_by,w.created_by_admin),w.created_at,w.updated_at FROM wallboards w JOIN wallboard_template_versions v ON v.template_code=w.template_code AND v.version=w.template_version`
 
 type scanner interface{ Scan(...any) error }
 
@@ -293,9 +301,9 @@ func (s *Service) Save(ctx context.Context, workspaceID, actorID, id uuid.UUID, 
 	encoded, _ := json.Marshal(config)
 	if id == uuid.Nil {
 		id = uuid.New()
-		_, err = s.db.Exec(ctx, `INSERT INTO wallboards(id,workspace_id,name,template_code,template_version,config_json,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, workspaceID, name, template.Code, template.Version, encoded, actorID)
+		_, err = s.db.Exec(ctx, `INSERT INTO wallboards(id,workspace_id,name,template_code,template_version,config_json,created_by,created_by_admin) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $2::uuid IS NOT NULL THEN $7::uuid END,CASE WHEN $2::uuid IS NULL THEN $7::uuid END)`, id, boardWorkspace(workspaceID), name, template.Code, template.Version, encoded, actorID)
 	} else {
-		result, e := s.db.Exec(ctx, `UPDATE wallboards SET name=$3,config_json=$4,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status='active'`, workspaceID, id, name, encoded)
+		result, e := s.db.Exec(ctx, `UPDATE wallboards SET name=$3,config_json=$4,updated_at=now() WHERE workspace_id IS NOT DISTINCT FROM $1 AND id=$2 AND status='active'`, boardWorkspace(workspaceID), id, name, encoded)
 		err = e
 		if err == nil && result.RowsAffected() == 0 {
 			return Wallboard{}, apperr.New(apperr.KindNotFound, "wallboard not found")
@@ -307,7 +315,7 @@ func (s *Service) Save(ctx context.Context, workspaceID, actorID, id uuid.UUID, 
 	return s.Get(ctx, workspaceID, id)
 }
 func (s *Service) Archive(ctx context.Context, workspaceID, id uuid.UUID) error {
-	result, err := s.db.Exec(ctx, `UPDATE wallboards SET status='archived',updated_at=now() WHERE workspace_id=$1 AND id=$2`, workspaceID, id)
+	result, err := s.db.Exec(ctx, `UPDATE wallboards SET status='archived',updated_at=now() WHERE workspace_id IS NOT DISTINCT FROM $1 AND id=$2`, boardWorkspace(workspaceID), id)
 	if err != nil {
 		return apperr.Wrap(apperr.KindInternal, "archive wallboard", err)
 	}
@@ -381,7 +389,13 @@ func (s *Service) validateConfig(ctx context.Context, workspaceID uuid.UUID, sce
 		siteIDs = append(siteIDs, *c.SiteID)
 	}
 	for _, siteID := range siteIDs {
-		if err := s.requireWorkspaceRow(ctx, `SELECT 1 FROM sites WHERE id=$1 AND workspace_id=$2 AND status='active'`, siteID, workspaceID); err != nil {
+		if workspaceID == uuid.Nil {
+			if err := s.requireRow(ctx, `SELECT 1 FROM sites WHERE id=$1 AND status='active'`, siteID); err != nil {
+				return c, err
+			}
+			continue
+		}
+		if err := s.requireRow(ctx, `SELECT 1 FROM sites WHERE id=$1 AND workspace_id=$2 AND status='active'`, siteID, workspaceID); err != nil {
 			return c, err
 		}
 	}
@@ -390,7 +404,13 @@ func (s *Service) validateConfig(ctx context.Context, workspaceID uuid.UUID, sce
 		ids = append(ids, *c.DeviceID)
 	}
 	for _, id := range ids {
-		if err := s.requireWorkspaceRow(ctx, `SELECT 1 FROM devices d WHERE d.id=$1 AND (EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=d.id AND da.workspace_id=$2 AND da.status='active') OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd JOIN workspaces w ON w.owner_user_id=dsd.user_id AND w.is_demo_workspace=true AND w.status='active' WHERE w.id=$2 AND (dsd.device_id=d.id OR EXISTS (SELECT 1 FROM device_relations dr WHERE dr.parent_device_id=dsd.device_id AND dr.child_device_id=d.id AND dr.relation_type='gateway_node' AND dr.status='active'))))`, id, workspaceID); err != nil {
+		if workspaceID == uuid.Nil {
+			if err := s.requireRow(ctx, `SELECT 1 FROM devices WHERE id=$1`, id); err != nil {
+				return c, err
+			}
+			continue
+		}
+		if err := s.requireRow(ctx, `SELECT 1 FROM devices d WHERE d.id=$1 AND (EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=d.id AND da.workspace_id=$2 AND da.status='active') OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd JOIN workspaces w ON w.owner_user_id=dsd.user_id AND w.is_demo_workspace=true AND w.status='active' WHERE w.id=$2 AND (dsd.device_id=d.id OR EXISTS (SELECT 1 FROM device_relations dr WHERE dr.parent_device_id=dsd.device_id AND dr.child_device_id=d.id AND dr.relation_type='gateway_node' AND dr.status='active'))))`, id, workspaceID); err != nil {
 			return c, err
 		}
 	}
@@ -399,17 +419,23 @@ func (s *Service) validateConfig(ctx context.Context, workspaceID uuid.UUID, sce
 		streamIDs = append(streamIDs, *c.ComparisonStreamID)
 	}
 	for _, id := range streamIDs {
-		if err := s.requireWorkspaceRow(ctx, `SELECT 1 FROM data_streams ds WHERE ds.id=$1 AND ds.status='active' AND (EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=ds.device_id AND da.workspace_id=$2 AND da.status='active') OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd JOIN workspaces w ON w.owner_user_id=dsd.user_id AND w.is_demo_workspace=true AND w.status='active' WHERE w.id=$2 AND (dsd.device_id=ds.device_id OR EXISTS (SELECT 1 FROM device_relations dr WHERE dr.parent_device_id=dsd.device_id AND dr.child_device_id=ds.device_id AND dr.relation_type='gateway_node' AND dr.status='active'))))`, id, workspaceID); err != nil {
+		if workspaceID == uuid.Nil {
+			if err := s.requireRow(ctx, `SELECT 1 FROM data_streams WHERE id=$1 AND status='active'`, id); err != nil {
+				return c, err
+			}
+			continue
+		}
+		if err := s.requireRow(ctx, `SELECT 1 FROM data_streams ds WHERE ds.id=$1 AND ds.status='active' AND (EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=ds.device_id AND da.workspace_id=$2 AND da.status='active') OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd JOIN workspaces w ON w.owner_user_id=dsd.user_id AND w.is_demo_workspace=true AND w.status='active' WHERE w.id=$2 AND (dsd.device_id=ds.device_id OR EXISTS (SELECT 1 FROM device_relations dr WHERE dr.parent_device_id=dsd.device_id AND dr.child_device_id=ds.device_id AND dr.relation_type='gateway_node' AND dr.status='active'))))`, id, workspaceID); err != nil {
 			return c, err
 		}
 	}
 	return c, nil
 }
-func (s *Service) requireWorkspaceRow(ctx context.Context, q string, id, workspaceID uuid.UUID) error {
+func (s *Service) requireRow(ctx context.Context, q string, args ...any) error {
 	var one int
-	err := s.db.QueryRow(ctx, q, id, workspaceID).Scan(&one)
+	err := s.db.QueryRow(ctx, q, args...).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.New(apperr.KindInvalidArgument, "wallboard resource does not belong to workspace")
+		return apperr.New(apperr.KindInvalidArgument, "wallboard resource is unavailable in this scope")
 	}
 	if err != nil {
 		return apperr.Wrap(apperr.KindInternal, "validate wallboard resource", err)

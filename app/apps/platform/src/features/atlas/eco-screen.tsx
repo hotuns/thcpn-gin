@@ -1,3 +1,4 @@
+import { adminAtlas } from "./atlas-api";
 import { useEffect, useState } from "react";
 import {
   Activity,
@@ -58,7 +59,7 @@ export function EcoScreen(props: Props) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "CANOPY SPATIAL OBSERVATORY");
-  const isScoped = Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
   const isShown = revealed || !props.motion.enabled;
 
   return (
@@ -109,6 +110,7 @@ export function EcoScreen(props: Props) {
           <EcoClock />
           <div className="obs-divider" aria-hidden="true" />
           <nav className="eco-maintenance" aria-label="大屏操作">
+            {props.editDeviceAction}
             {props.canManage && (
               <button
                 type="button"

@@ -441,6 +441,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/wallboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved atlas views (administrator) */
+        get: operations["listAdminAtlasViews"];
+        put?: never;
+        /** Save an atlas view (administrator) */
+        post: operations["createAdminAtlasView"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wallboards/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read an atlas view (administrator) */
+        get: operations["getAdminAtlasView"];
+        /** Update an atlas view (administrator) */
+        put: operations["updateAdminAtlasView"];
+        post?: never;
+        /** Archive an atlas view without deleting device data (administrator) */
+        delete: operations["archiveAdminAtlasView"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wallboard-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active sites and their projects across workspaces */
+        get: operations["adminAtlasScopeOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/data-sources/{data_source_id}/sync": {
         parameters: {
             query?: never;
@@ -7182,8 +7238,11 @@ export interface components {
         AtlasView: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            workspace_id: string;
+            /**
+             * Format: uuid
+             * @description Null for administrator-only views.
+             */
+            workspace_id: string | null;
             name: string;
             template_code: string;
             template_version: number;
@@ -10403,6 +10462,155 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listAdminAtlasViews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shared administrator views */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AtlasView"][];
+                        /** @description Whether this administrator can manage views. */
+                        can_manage: boolean;
+                    };
+                };
+            };
+        };
+    };
+    createAdminAtlasView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AtlasSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved view */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtlasView"];
+                };
+            };
+        };
+    };
+    getAdminAtlasView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtlasView"];
+                };
+            };
+        };
+    };
+    updateAdminAtlasView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AtlasSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtlasView"];
+                };
+            };
+        };
+    };
+    archiveAdminAtlasView: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archived */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminAtlasScopeOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Administrator atlas scope options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sites: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            /** Format: uuid */
+                            project_id: string;
+                        }[];
+                        projects: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                        }[];
+                    };
+                };
             };
         };
     };

@@ -1138,15 +1138,16 @@ type UserNotification struct {
 
 type Wallboard struct {
 	ID              uuid.UUID          `json:"id"`
-	WorkspaceID     uuid.UUID          `json:"workspace_id"`
+	WorkspaceID     *uuid.UUID         `json:"workspace_id"`
 	Name            string             `json:"name"`
 	TemplateCode    string             `json:"template_code"`
 	TemplateVersion int32              `json:"template_version"`
 	ConfigJson      []byte             `json:"config_json"`
 	Status          string             `json:"status"`
-	CreatedBy       uuid.UUID          `json:"created_by"`
+	CreatedBy       *uuid.UUID         `json:"created_by"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	CreatedByAdmin  *uuid.UUID         `json:"created_by_admin"`
 }
 
 type WallboardTemplate struct {

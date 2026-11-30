@@ -1,6 +1,7 @@
+import { atlasApi as api } from "./atlas-api";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, formatApiError, type DeviceMapItem } from "@thcpn/api";
+import { formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import {
   Activity,

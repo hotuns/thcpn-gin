@@ -735,6 +735,14 @@ export const api = {
     update: (workspaceId: string, id: string, payload: AtlasSaveRequest) => jsonRequest<AtlasView>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/wallboards/${encodeURIComponent(id)}`, "PUT", payload),
     archive: (workspaceId: string, id: string) => request<void>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/wallboards/${encodeURIComponent(id)}`, { method: "DELETE" }),
   },
+  adminAtlas: {
+    options: () => request<{sites: JsonRecord[]; projects: JsonRecord[]}>("/api/v1/admin/wallboard-options"),
+    list: (_scope: string) => request<ListResponse<AtlasView> & { can_manage: boolean }>(`/api/v1/admin/wallboards`),
+    get: (_scope: string, id: string) => request<AtlasView>(`/api/v1/admin/wallboards/${encodeURIComponent(id)}`),
+    create: (_scope: string, payload: AtlasSaveRequest) => jsonRequest<AtlasView>(`/api/v1/admin/wallboards`, "POST", payload),
+    update: (_scope: string, id: string, payload: AtlasSaveRequest) => jsonRequest<AtlasView>(`/api/v1/admin/wallboards/${encodeURIComponent(id)}`, "PUT", payload),
+    archive: (_scope: string, id: string) => request<void>(`/api/v1/admin/wallboards/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
   wallboards: {
     templates: () => request<ListResponse<WallboardTemplate>>("/api/v1/wallboard-templates"),
     preview: (code: string) => request<{ template: WallboardTemplate; snapshot: WallboardSnapshot }>(`/api/v1/wallboard-templates/${encodeURIComponent(code)}/preview`),

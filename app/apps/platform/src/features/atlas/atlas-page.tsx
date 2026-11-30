@@ -1,3 +1,4 @@
+import { adminAtlas, atlasApi as api } from "./atlas-api";
 import {
   Component,
   lazy,
@@ -10,7 +11,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { api, formatApiError, formatApiErrorText, type AtlasView } from "@thcpn/api";
+import { formatApiError, formatApiErrorText, type AtlasView } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
 import { useLocale } from "@thcpn/i18n";
 import { useObservatoryMotion } from "../../shared/observatory/observatory-motion";
@@ -67,6 +68,7 @@ export function AtlasPage() {
   const { t } = useLocale();
   const navigate = useNavigate();
   const location = useLocation();
+  const source = useNavigationSource();
 
   const exitToConsole = useCallback(() => {
     const origin = (location.state as { navigationSource?: { to?: string } } | null)?.navigationSource?.to;
@@ -95,25 +97,35 @@ export function AtlasPage() {
       key={`${currentId}:${id ?? "auto"}`}
       workspaceId={currentId}
       requestedId={id}
+      onOpenDigitalPlot={() => navigate("/atlas/topics/digital-plot", { state: source })}
       onExit={exitToConsole}
     />
   );
 }
 
+export function AdminAtlasPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  return <AtlasObservatoryController key={id ?? "auto"} workspaceId="admin-atlas" requestedId={id} onExit={() => navigate("/admin/devices")} />;
+}
+
+const atlasPath = adminAtlas ? "/admin/atlas" : "/atlas";
 function AtlasObservatoryController({
   workspaceId,
   requestedId,
   onExit,
+  onOpenDigitalPlot,
 }: {
   workspaceId: string;
   requestedId?: string;
   onExit: () => void;
+  onOpenDigitalPlot?: () => void;
 }) {
   const motion = useObservatoryMotion();
   const { t } = useLocale();
   const a = (key: string) => t(`atlas.${key}`);
   const navigate = useNavigate();
-  const source = useNavigationSource();
+
   const client = useQueryClient();
 
   const [selection, setSelection] = useState<string | null>(null);
@@ -352,7 +364,7 @@ function AtlasObservatoryController({
       });
       setDraft(null);
       if (saved.id !== requestedId) {
-        navigate(`/atlas/${saved.id}`, { replace: !requestedId });
+        navigate(`${atlasPath}/${saved.id}`, { replace: !requestedId });
       }
     } catch (e) {
       setSaveError(formatApiErrorText(e));
@@ -374,7 +386,7 @@ function AtlasObservatoryController({
       setDeleting(undefined);
       setDraft(null);
       if (deleting.id === effectiveId) {
-        navigate(remaining[0] ? `/atlas/${remaining[0].id}` : "/atlas", { replace: true });
+        navigate(remaining[0] ? `${atlasPath}/${remaining[0].id}` : atlasPath, { replace: true });
       }
     } catch (e) {
       setDeleteError(formatApiErrorText(e));
@@ -522,6 +534,9 @@ function AtlasObservatoryController({
     onSelectNode,
     onLivePinCodes: draft && canManage ? handleLiveMetricPinCodes : undefined,
     canManage,
+    editDeviceAction: adminAtlas && inspectorDevice ? (
+      <Button size="sm" variant="secondary" onClick={() => navigate(`/admin/devices/${inspectorDevice.device_id}`)}>{a("editDevice")}</Button>
+    ) : undefined,
     onEdit: openEditDrawer,
     onBack: onExit,
     backLabel: a("back"),
@@ -541,7 +556,7 @@ function AtlasObservatoryController({
         showDigitalPlot={platformEdition.showDigitalPlot}
         onSelectView={(targetId) => {
           setDraft(null);
-          navigate(`/atlas/${targetId}`);
+          navigate(`${atlasPath}/${targetId}`);
         }}
         onStartFromTemplate={startFromTemplate}
         onDuplicateView={duplicateView}
@@ -549,7 +564,7 @@ function AtlasObservatoryController({
           setDeleting(target);
           setDeleteError("");
         }}
-        onOpenDigitalPlot={() => navigate("/atlas/topics/digital-plot", { state: source })}
+        onOpenDigitalPlot={onOpenDigitalPlot}
         revealed={revealed}
       />
     ),

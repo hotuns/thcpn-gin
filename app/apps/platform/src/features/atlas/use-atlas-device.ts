@@ -1,7 +1,8 @@
-import { useAuth } from "@thcpn/auth";
+import { atlasApi as api } from "./atlas-api";
+import { useAuthenticatedActorId } from "@thcpn/auth";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { api, type DeviceMapItem } from "@thcpn/api";
+import { type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { policyLimit } from "../../shared/config/system-policy";
 import {
@@ -36,7 +37,7 @@ export function useAtlasDevice({
   onHoursChange,
   onLivePinCodes,
 }: AtlasDeviceOptions) {
-  const { user } = useAuth();
+  const actorId = useAuthenticatedActorId();
   const [tab, setTab] = useState("images");
   const [mediaAvailable, setMediaAvailable] = useState(true);
   const [nodeKey, setNodeKey] = useState(selectedNodeKey ?? "gateway");
@@ -52,7 +53,7 @@ export function useAtlasDevice({
   }, [selectedNodeKey]);
 
   const storageKey = preferenceKey(
-    user?.id ?? "anonymous",
+    actorId ?? "anonymous",
     workspaceId,
     boardId,
     device.device_id,

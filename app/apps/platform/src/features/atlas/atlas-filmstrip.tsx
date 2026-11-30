@@ -1,3 +1,4 @@
+import { atlasApi as api } from "./atlas-api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Dialog } from "radix-ui";
@@ -16,7 +17,7 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
-import { api, formatApiError, type DeviceMapItem } from "@thcpn/api";
+import { formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { useLocale } from "@thcpn/i18n";
 import { policyLimit } from "../../shared/config/system-policy";
@@ -123,7 +124,7 @@ export function AtlasFilmstrip({
             page: pageParam,
             page_size: pageSize,
           })
-        : api.media.dataStream(activeStream, {
+        : api.media.dataStream(imageDevice, activeStream, {
             start_time: range.start,
             end_time: range.end,
             page: pageParam,

@@ -14,12 +14,44 @@ import (
 )
 
 type Handler struct {
+	admin   bool
 	service *Service
 	checker *permission.Checker
 }
 
 func NewHandler(service *Service, checker *permission.Checker) *Handler {
 	return &Handler{service: service, checker: checker}
+}
+
+func NewAdminHandler(service *Service) *Handler { return &Handler{service: service, admin: true} }
+
+func (h *Handler) ScopeOptions(c *gin.Context) {
+	rows, err := h.service.db.Query(c.Request.Context(), `SELECT s.id,s.name,p.id,p.name FROM sites s JOIN projects p ON p.id=s.project_id WHERE s.status='active' ORDER BY p.name,s.name,s.id`)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	defer rows.Close()
+	sites := []gin.H{}
+	projects := []gin.H{}
+	seen := map[string]bool{}
+	for rows.Next() {
+		var id, name, project, projectName string
+		if err := rows.Scan(&id, &name, &project, &projectName); err != nil {
+			httpx.WriteAppError(c, err)
+			return
+		}
+		sites = append(sites, gin.H{"id": id, "name": name, "project_id": project})
+		if !seen[project] {
+			projects = append(projects, gin.H{"id": project, "name": projectName})
+			seen[project] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"sites": sites, "projects": projects})
 }
 
 func (h *Handler) Templates(c *gin.Context) {
@@ -51,6 +83,10 @@ func (h *Handler) List(c *gin.Context) {
 	items, err := h.service.List(c.Request.Context(), workspaceID)
 	if err != nil {
 		httpx.WriteAppError(c, err)
+		return
+	}
+	if h.admin {
+		c.JSON(http.StatusOK, gin.H{"items": items, "can_manage": true})
 		return
 	}
 	manage, err := h.checker.Can(c.Request.Context(), permission.Actor{UserID: actor.UserID}, "wallboard.manage", permission.ResourceRef{Type: "workspace", ID: workspaceID})
@@ -143,6 +179,14 @@ func (h *Handler) Snapshot(c *gin.Context) {
 }
 
 func (h *Handler) authorize(c *gin.Context, action string) (uuid.UUID, auth.Actor, bool) {
+	if h.admin {
+		actor, ok := auth.ActorFromContext(c)
+		if !ok || !actor.IsSystemAdmin {
+			httpx.WriteAppError(c, apperr.New(apperr.KindPermissionDenied, "administrator required"))
+			return uuid.Nil, auth.Actor{}, false
+		}
+		return uuid.Nil, actor, true
+	}
 	workspaceID, err := uuid.Parse(c.Param("workspace_id"))
 	if err != nil || workspaceID == uuid.Nil {
 		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid workspace_id"))
