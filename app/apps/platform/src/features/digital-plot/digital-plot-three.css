@@ -1,26 +1,140 @@
-.digital-plot .dp-three-map-host { isolation: isolate; overflow: hidden; background: radial-gradient(ellipse at 50% 58%, #10251f 0, #060c10 48%, #020609 85%); }
-.dp-three-map-host > canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
-.dp-three-label-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.digital-plot .dp-three-label {
-  pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 1px; width: 68px; height: 41px; padding: 3px 5px 10px; border: 0; border-radius: 0;
-  color: var(--map-label-text); background-color: transparent; background-image: var(--map-label-background-image);
-  background-size: 100% 100%; background-repeat: no-repeat; cursor: pointer; text-shadow: 0 0 8px var(--map-label-text-glow);
+/* Three.js + MapLibre Tianditu Satellite 3D Stage & CSS2D Labels */
+.dp-three-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 42%, #091d24 0%, #03090c 72%);
+  overflow: hidden;
 }
-.dp-three-label strong { font-size: 1em; line-height: 1.05; letter-spacing: .04em; }
-.dp-three-label small { font-size: .72em; line-height: 1.1; color: #e6f4eb; }
-.dp-three-label:hover, .dp-three-label.is-selected { filter: drop-shadow(0 0 5px var(--map-label-pointer-glow)); }
-.digital-plot .dp-three-station { pointer-events: auto; padding: 3px 5px; color: #efffdc; background: #07150dee; border: 1px solid var(--map-accent-soft); border-radius: 2px; font-size: 9px; line-height: 1; cursor: pointer; }
-.dp-three-label:focus-visible, .dp-three-station:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-.digital-plot .dp-three-container > .dp-three-controls { left: 280px; top: auto; bottom: 24px; max-width: 230px; z-index: 3; }
-.dp-three-controls small { display: block; padding: 5px 8px; color: #b6c9bf; background: #030b09d9; font-size: 10px; }
-.dp-three-container .dp-map-message { display: flex; flex-direction: column; gap: 12px; text-align: center; }
-.dp-three-container .dp-map-message code { color: #e6c1a1; font-size: 11px; overflow-wrap: anywhere; }
-.digital-plot .dp-three-container .dp-map-warning { left: 50%; right: auto; bottom: 20px; transform: translateX(-50%); z-index: 4; }
-@media (max-width: 767px) {
-  .digital-plot .dp-mobile-tools-toggle { position: absolute; top: 8px; right: 8px; z-index: 4; min-width: 44px; }
-  .digital-plot .dp-three-container > .dp-three-controls { left: auto; right: 8px; top: 56px; bottom: auto; max-width: min(260px, calc(100% - 16px)); max-height: calc(100% - 64px); overflow: auto; background: var(--panel); }
-  .digital-plot .dp-three-container .dp-map-warning { left: 8px; right: 64px; top: 8px; bottom: auto; transform: none; }
-  .digital-plot .dp-three-label { min-height: 44px; }
-  .digital-plot .dp-three-station { min-height: 44px; min-width: 44px; }
+
+.dp-three-map-host,
+.dp-maplibre-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.dp-maplibre-host .maplibregl-ctrl-bottom-right {
+  bottom: 4px;
+  right: 8px;
+  z-index: 4;
+}
+
+.dp-maplibre-host .maplibregl-ctrl-attrib {
+  background: rgba(5, 14, 18, 0.72) !important;
+  color: rgba(203, 213, 225, 0.72) !important;
+  font-size: 10px;
+  backdrop-filter: blur(8px);
+}
+
+.dp-maplibre-host .maplibregl-ctrl-attrib a {
+  color: rgba(148, 163, 184, 0.85) !important;
+}
+
+.dp-three-label-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+}
+
+.dp-three-label {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 62px;
+  padding: 3px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(6, 19, 25, 0.84);
+  backdrop-filter: blur(8px);
+  color: #e2f5ee;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.dp-three-label strong {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #f0fdf4;
+}
+
+.dp-three-label small {
+  font-size: 10px;
+  color: #6ee7b7;
+}
+
+.dp-three-label:hover,
+.dp-three-label.is-selected {
+  border-color: #34d399;
+  background: rgba(10, 42, 36, 0.94);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.4), 0 8px 22px rgba(16, 185, 129, 0.32);
+}
+
+/* Ground In-Situ Device Micro-Badges */
+.dp-three-device {
+  pointer-events: auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: rgba(6, 20, 29, 0.86);
+  color: #bae6fd;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  transition: transform 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.dp-three-device.dp-dev-weather_hub {
+  border-color: rgba(251, 191, 36, 0.68);
+  background: rgba(34, 24, 8, 0.9);
+  color: #fde68a;
+}
+
+.dp-three-device.dp-dev-dbh_sensor {
+  border-color: rgba(52, 211, 153, 0.62);
+  color: #a7f3d0;
+}
+
+.dp-three-device.dp-dev-phenocam {
+  border-color: rgba(251, 146, 60, 0.6);
+  color: #fed7aa;
+}
+
+.dp-three-device:hover,
+.dp-three-device.is-focused {
+  transform: scale(1.12);
+  border-color: #34d399;
+  background: rgba(8, 47, 41, 0.96);
+  color: #ecfdf5;
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.38), 0 6px 18px rgba(16, 185, 129, 0.4);
+}
+
+/* Aerial UAV Survey Drone Badge */
+.dp-three-uav-badge {
+  pointer-events: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.62);
+  background: rgba(7, 25, 38, 0.88);
+  backdrop-filter: blur(8px);
+  color: #e0f2fe;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.28);
 }

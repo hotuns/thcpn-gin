@@ -6,7 +6,10 @@ import { AtlasPage } from "../../apps/platform/src/features/atlas/atlas-page";
 import { atlasZh } from "../../packages/i18n/src/atlas";
 import { render, eventually } from "../render";
 
-vi.mock("@thcpn/auth", () => ({ useAuth: () => ({ user: { id: "observer" } }) }));
+vi.mock("@thcpn/auth", () => ({
+  useAuth: () => ({ user: { id: "observer" } }),
+  useAuthenticatedActorId: () => "observer",
+}));
 vi.mock("@thcpn/workspace", () => ({
   useWorkspace: () => ({ currentId: "forest", current: { name: "森林工作区" } }),
   workspaceQueryKey: (id: string, ...parts: string[]) => ["workspace", id, ...parts],

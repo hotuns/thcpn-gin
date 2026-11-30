@@ -1,120 +1,763 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useIsMobile } from "../../shared/hooks/use-mobile";
-import { Map, LngLatBounds, type StyleSpecification } from "maplibre-gl";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { Map as MapLibreMap, LngLatBounds, type StyleSpecification } from "maplibre-gl";
 import Compare from "@maplibre/maplibre-gl-compare";
 import "@maplibre/maplibre-gl-compare/style.css";
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input, SelectInput } from "../../shared/ui";
-import { hongliulin } from "./digital-plot-imagery";
-import { flights, imageBounds, orthophoto, type Plot } from "./digital-plot-model";
+import {
+  Check,
+  Download,
+  Eye,
+  EyeOff,
+  FileJson,
+  MousePointer,
+  Pentagon,
+  RotateCcw,
+  Ruler,
+  Upload,
+} from "lucide-react";
+import { useLocale } from "@thcpn/i18n";
 import { createMapDraw, type MapDraw } from "../../shared/maps/map-draw-session";
-import { comparisonCanvas, downloadBlob, exportCanvas, geometryMeasure } from "../../shared/maps/map-tools-model";
-import { validParcelRing } from "./parcel-model";
-import "../../shared/maps/map-tools.css";
+import {
+  comparisonCanvas,
+  downloadBlob,
+  exportCanvas,
+  geometryMeasure,
+} from "../../shared/maps/map-tools-model";
+import { validParcelRing, type ParcelOverrides } from "./parcel-model";
+import { createPlotSatelliteStyle } from "./digital-plot-basemap";
+import type { DigitalPlotPack, PlotFlightSpec, ResolvedParcel } from "./digital-plot-pack";
 
-function imageryStyle(flightId: string, parcels: Plot[]): StyleSpecification {
-  const flight = flights.find(f => f.id === flightId) ?? flights[2];
-  return { version: 8, sources: {
-    preview: { type: "image", url: orthophoto, coordinates: [[imageBounds[0], imageBounds[3]], [imageBounds[2], imageBounds[3]], [imageBounds[2], imageBounds[1]], [imageBounds[0], imageBounds[1]]] },
-    aerial: { type: "raster", tiles: [hongliulin.tiles], bounds: [...imageBounds], scheme: "xyz", tileSize: 256, minzoom: hongliulin.minzoom, maxzoom: hongliulin.maxzoom, attribution: hongliulin.attribution },
-    parcels: { type: "geojson", data: { type: "FeatureCollection", features: parcels.map(p => ({ type: "Feature", properties: { id: p.id }, geometry: { type: "Polygon", coordinates: [p.coordinates] } })) } },
-  }, layers: [
-    { id: "background", type: "background", paint: { "background-color": "#071b2b" } },
-    ...(["preview", "aerial"] as const).map(id => ({ id, type: "raster" as const, source: id, paint: { "raster-saturation": flight.saturation, "raster-brightness-max": flight.brightness, "raster-fade-duration": 0 } })),
-    { id: "parcel-fill", type: "fill", source: "parcels", paint: { "fill-color": "#3ec6ac", "fill-opacity": .08 } },
-    { id: "parcel-line", type: "line", source: "parcels", paint: { "line-color": "#b8f2bb", "line-width": 2 } },
-  ] };
-}
-export function DigitalPlotWorkbench({ mode, parcels, selected, onClose, onSave }: {
-  mode: "edit" | "compare"; parcels: Plot[]; selected: string; onClose: () => void; onSave: (id: string, ring: number[][]) => void;
-}) {
-  const mobile = useIsMobile();
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const host = useRef<HTMLDivElement>(null); const beforeHost = useRef<HTMLDivElement>(null); const afterHost = useRef<HTMLDivElement>(null);
-  const map = useRef<Map | null>(null); const afterMap = useRef<Map | null>(null); const draw = useRef<MapDraw | null>(null); const loaded = useRef(false);
-  const [ready, setReady] = useState(false); const [error, setError] = useState(""); const [imageryWarning, setImageryWarning] = useState(""); const [measure, setMeasure] = useState("");
-  const [tool, setTool] = useState("select"); const [before, setBefore] = useState<string>(flights[0].id); const [after, setAfter] = useState<string>(flights[2].id); const [split, setSplit] = useState(50);
-  const comparison = useRef<Compare | null>(null); const [boundaries, setBoundaries] = useState(true); const [opacity, setOpacity] = useState(100);
-  const [mounted, setMounted] = useState(false);
-  const attach = useCallback((node: HTMLDivElement | null) => { host.current = node; setMounted(Boolean(node)); }, []);
-  const current = useRef({ parcels, selected }); current.current = { parcels, selected };
-  const splitRef = useRef(split); splitRef.current = split;
-  const loadEditable = () => {
-    const session = draw.current; if (!session) return;
-    session.clear();
-    const p = current.current.parcels.find(p => p.id === current.current.selected)!;
-    const id = session.getFeatureId();
-    const result = session.addFeatures([{ type: "Feature", id, properties: { mode: "polygon" }, geometry: { type: "Polygon", coordinates: [p.coordinates.map(point => point.map(v => Number(v.toFixed(9))))] } }]);
-    if (result.some(r => !r.valid)) throw new Error(result.filter(r => !r.valid).map(r => r.reason).join("; "));
-    session.setMode("select"); session.selectFeature(id); setTool("select");
-  };
-  useEffect(() => {
-    if (!beforeHost.current || !host.current) return;
-    let disposed = false; let watchdog: ReturnType<typeof setTimeout> | undefined;
-    let readyCount = 0;
-    const markReady = () => { if (++readyCount === (mode === "compare" ? 2 : 1)) { clearTimeout(watchdog); loaded.current = true; setReady(true); } };
-    try {
-      const init = { center: [(imageBounds[0] + imageBounds[2]) / 2, (imageBounds[1] + imageBounds[3]) / 2] as [number, number], zoom: 14, attributionControl: false as const, canvasContextAttributes: { preserveDrawingBuffer: true } };
-      map.current = new Map({ ...init, container: beforeHost.current, style: imageryStyle(flights[0].id, parcels) });
-      map.current.fitBounds(new LngLatBounds([imageBounds[0], imageBounds[1]], [imageBounds[2], imageBounds[3]]), { padding: 45, duration: 0 });
-      watchdog = setTimeout(() => { if (!disposed && !loaded.current) setError("影像加载超时，请关闭后重新打开"); }, 20000);
-      map.current.on("load", () => {
-        if (disposed) return; markReady();
-        if (mode === "edit") {
-          try {
-            draw.current = createMapDraw(map.current!);
-            draw.current.on("change", () => setMeasure(draw.current?.getSnapshot().filter(f => !f.properties.midPoint && !f.properties.selectionPoint).map(f => geometryMeasure(f)).filter(Boolean).join(" / ") ?? ""));
-            loadEditable();
-          } catch (err) { setError(err instanceof Error ? err.message : "编辑器初始化失败"); }
+function buildFlightStyle(
+  pack: DigitalPlotPack,
+  flight: PlotFlightSpec,
+  parcels: ResolvedParcel[],
+): StyleSpecification {
+  const b = pack.bounds;
+  const grid = flight.grid ?? pack.baseImagery.grid;
+  const sat = flight.simulatedTone?.saturation ?? 0;
+  const bri = flight.simulatedTone?.brightness ?? 1;
+  const satBase = createPlotSatelliteStyle({ withLabels: true, dimmed: true });
+
+  const sources: StyleSpecification["sources"] = {
+    ...satBase.sources,
+    preview: {
+      type: "image",
+      url: flight.previewUrl || pack.baseImagery.previewUrl,
+      coordinates: [
+        [b[0], b[3]],
+        [b[2], b[3]],
+        [b[2], b[1]],
+        [b[0], b[1]],
+      ],
+    },
+    ...(grid
+      ? {
+          aerial: {
+            type: "raster",
+            tiles: [grid.tiles],
+            bounds: [b[0], b[1], b[2], b[3]],
+            scheme: "xyz",
+            tileSize: grid.tileSize,
+            minzoom: grid.minzoom,
+            maxzoom: grid.maxzoom,
+          },
         }
-      });
-      const failedImagery = new WeakSet<Map>();
-      const handleError = (target: Map, sourceId?: string) => {
-        if (disposed) return;
-        if (sourceId === "aerial") {
-          failedImagery.add(target);
-          if (target.getLayer("preview")) target.setLayoutProperty("preview", "visibility", "visible");
-          if (target.getLayer("aerial")) target.setLayoutProperty("aerial", "visibility", "none");
-          setImageryWarning("在线正射瓦片暂不可用，已切换同区域本地预览。");
-        } else setError("地图或本地影像加载失败，请检查网络后重试");
+      : {}),
+    parcels: {
+      type: "geojson",
+      data: {
+        type: "FeatureCollection",
+        features: parcels.map((p) => ({
+          type: "Feature",
+          properties: { id: p.id, label: `${p.id}` },
+          geometry: { type: "Polygon", coordinates: [p.coordinates] },
+        })),
+      },
+    },
+  };
+
+  const rasterIds = grid ? (["preview", "aerial"] as const) : (["preview"] as const);
+  const satImageryLayers = satBase.layers.filter((l) => l.id !== "tianditu-labels");
+  const satLabelLayers = satBase.layers.filter((l) => l.id === "tianditu-labels");
+
+  return {
+    version: 8,
+    sources,
+    layers: [
+      ...satImageryLayers,
+      ...rasterIds.map((id) => ({
+        id,
+        type: "raster" as const,
+        source: id,
+        paint: {
+          "raster-saturation": sat,
+          "raster-brightness-max": bri,
+          "raster-fade-duration": 0,
+        },
+      })),
+      ...satLabelLayers,
+      {
+        id: "parcel-fill",
+        type: "fill",
+        source: "parcels",
+        paint: { "fill-color": "#34d399", "fill-opacity": 0.1 },
+      },
+      {
+        id: "parcel-line",
+        type: "line",
+        source: "parcels",
+        paint: { "line-color": "#6ee7b7", "line-width": 2 },
+      },
+    ],
+  };
+}
+
+export type DigitalPlotWorkbenchProps = {
+  mode: "compare" | "survey";
+  pack: DigitalPlotPack;
+  parcels: ResolvedParcel[];
+  selected: string;
+  onSelectParcel: (id: string) => void;
+  hasOverrides: boolean;
+  onSaveParcel: (id: string, ring: number[][]) => void;
+  onBatchImportParcels: (next: ParcelOverrides) => void;
+  onResetOverrides: () => void;
+};
+
+export function DigitalPlotWorkbench({
+  mode,
+  pack,
+  parcels,
+  selected,
+  onSelectParcel,
+  hasOverrides,
+  onSaveParcel,
+  onBatchImportParcels,
+  onResetOverrides,
+}: DigitalPlotWorkbenchProps) {
+  const { locale, t } = useLocale();
+  const isEn = locale.startsWith("en");
+  const d = (key: string) => t(`digitalPlot.${key}`);
+
+  const host = useRef<HTMLDivElement>(null);
+  const beforeHost = useRef<HTMLDivElement>(null);
+  const afterHost = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const map = useRef<MapLibreMap | null>(null);
+  const afterMap = useRef<MapLibreMap | null>(null);
+  const draw = useRef<MapDraw | null>(null);
+  const comparison = useRef<Compare | null>(null);
+
+  const [mounted, setMounted] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [measure, setMeasure] = useState("");
+  const [tool, setTool] = useState<"select" | "polygon" | "linestring">("select");
+
+  const [beforeId, setBeforeId] = useState(() => pack.flights[0]?.id ?? "");
+  const [afterId, setAfterId] = useState(
+    () => pack.flights[pack.flights.length - 1]?.id ?? pack.flights[0]?.id ?? "",
+  );
+  const [split, setSplit] = useState(50);
+  const [showBoundaries, setShowBoundaries] = useState(true);
+
+  const splitRef = useRef(split);
+  splitRef.current = split;
+  const latestRef = useRef({ parcels, selected, pack });
+  latestRef.current = { parcels, selected, pack };
+
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    host.current = node;
+    setMounted(Boolean(node));
+  }, []);
+
+  const loadSelectedIntoDraw = useCallback(() => {
+    const session = draw.current;
+    if (!session) return;
+    session.clear();
+    const target =
+      latestRef.current.parcels.find((p) => p.id === latestRef.current.selected) ??
+      latestRef.current.parcels[0];
+    if (!target) return;
+    const id = session.getFeatureId();
+    const result = session.addFeatures([
+      {
+        type: "Feature",
+        id,
+        properties: { mode: "polygon" },
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            target.coordinates.map((pt) => pt.map((v) => Number(v.toFixed(9)))),
+          ],
+        },
+      },
+    ]);
+    if (result.some((r) => !r.valid)) {
+      throw new Error(
+        result
+          .filter((r) => !r.valid)
+          .map((r) => r.reason)
+          .join("; "),
+      );
+    }
+    session.setMode("select");
+    session.selectFeature(id);
+    setTool("select");
+  }, []);
+
+  // Reload editable polygon whenever user clicks a different subplot in Survey mode
+  useEffect(() => {
+    if (mode !== "survey" || !ready || !draw.current) return;
+    try {
+      loadSelectedIntoDraw();
+      setError("");
+    } catch {
+      setError("样方几何载入失败");
+    }
+  }, [selected, parcels, mode, ready, loadSelectedIntoDraw]);
+
+  useEffect(() => {
+    if (!mounted || !host.current || !beforeHost.current) return;
+    let disposed = false;
+    let readyCount = 0;
+    setReady(false);
+    setError("");
+    setNotice("");
+
+    const b = pack.bounds;
+    const firstFlight = pack.flights.find((f) => f.id === beforeId) ?? pack.flights[0];
+    const lastFlight =
+      pack.flights.find((f) => f.id === afterId) ??
+      pack.flights[pack.flights.length - 1] ??
+      firstFlight;
+
+    const markReady = () => {
+      readyCount += 1;
+      if (readyCount >= (mode === "compare" ? 2 : 1) && !disposed) {
+        setReady(true);
+      }
+    };
+
+    try {
+      const initOptions = {
+        center: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] as [number, number],
+        zoom: 16,
+        attributionControl: false as const,
+        canvasContextAttributes: { preserveDrawingBuffer: true },
       };
-      const hidePreviewWhenLoaded = (target: Map) => {
-        target.on("sourcedata", event => {
-          if (!disposed && !failedImagery.has(target) && event.sourceId === "aerial" && event.isSourceLoaded && target.getLayer("preview")) target.setLayoutProperty("preview", "visibility", "none");
+
+      const primary = new MapLibreMap({
+        ...initOptions,
+        container: beforeHost.current,
+        style: buildFlightStyle(
+          pack,
+          mode === "compare" ? firstFlight : lastFlight,
+          parcels,
+        ),
+      });
+      map.current = primary;
+
+      primary.fitBounds(
+        new LngLatBounds([b[0], b[1]], [b[2], b[3]]),
+        {
+          padding: mode === "survey" ? { top: 96, bottom: 96, left: 310, right: 48 } : 90,
+          duration: 0,
+        },
+      );
+
+      const attachFallback = (target: MapLibreMap) => {
+        const failed = new WeakSet<MapLibreMap>();
+        target.on("sourcedata", (ev) => {
+          if (
+            !disposed &&
+            !failed.has(target) &&
+            ev.sourceId === "aerial" &&
+            ev.isSourceLoaded &&
+            target.getLayer("preview")
+          ) {
+            target.setLayoutProperty("preview", "visibility", "none");
+          }
+        });
+        target.on("error", (ev) => {
+          if (disposed) return;
+          const sourceId = "sourceId" in ev ? String(ev.sourceId) : "";
+          if (sourceId === "aerial") {
+            failed.add(target);
+            if (target.getLayer("preview")) {
+              target.setLayoutProperty("preview", "visibility", "visible");
+            }
+            if (target.getLayer("aerial")) {
+              target.setLayoutProperty("aerial", "visibility", "none");
+            }
+            setNotice(d("aerialUnavailable"));
+          }
         });
       };
-      hidePreviewWhenLoaded(map.current);
-      map.current.on("error", event => handleError(map.current!, "sourceId" in event ? String(event.sourceId) : undefined));
+
+      attachFallback(primary);
+
+      primary.on("load", () => {
+        if (disposed) return;
+        markReady();
+        if (mode === "survey") {
+          try {
+            draw.current = createMapDraw(primary);
+            draw.current.on("change", () => {
+              const snap =
+                draw.current
+                  ?.getSnapshot()
+                  .filter((f) => !f.properties.midPoint && !f.properties.selectionPoint)
+                  .map((f) => geometryMeasure(f))
+                  .filter(Boolean)
+                  .join(" · ") ?? "";
+              setMeasure(snap);
+            });
+            loadSelectedIntoDraw();
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "矢量测绘引擎初始化失败");
+          }
+        }
+      });
+
       if (mode === "compare" && afterHost.current) {
-        afterMap.current = new Map({ ...init, container: afterHost.current, style: imageryStyle(flights[2].id, parcels) });
-        afterMap.current.on("load", () => { if (!disposed) markReady(); });
-        hidePreviewWhenLoaded(afterMap.current);
-        afterMap.current.on("error", event => handleError(afterMap.current!, "sourceId" in event ? String(event.sourceId) : undefined));
-        afterMap.current.jumpTo({ center: map.current.getCenter(), zoom: map.current.getZoom() });
-        comparison.current = new Compare(map.current, afterMap.current, host.current);
-        comparison.current.on("slideend", event => { if (!disposed && host.current) setSplit(Math.round(event.currentPosition / host.current.clientWidth * 100)); });
+        const secondary = new MapLibreMap({
+          ...initOptions,
+          container: afterHost.current,
+          style: buildFlightStyle(pack, lastFlight, parcels),
+        });
+        afterMap.current = secondary;
+        attachFallback(secondary);
+        secondary.on("load", () => {
+          if (!disposed) markReady();
+        });
+        secondary.jumpTo({ center: primary.getCenter(), zoom: primary.getZoom() });
+        comparison.current = new Compare(primary, secondary, host.current);
+        comparison.current.on("slideend", (ev) => {
+          if (!disposed && host.current) {
+            setSplit(Math.round((ev.currentPosition / host.current.clientWidth) * 100));
+          }
+        });
       }
-      const observer = new ResizeObserver(() => { map.current?.resize(); afterMap.current?.resize(); comparison.current?.setSlider(host.current!.clientWidth * splitRef.current / 100); }); observer.observe(host.current);
-      return () => { disposed = true; clearTimeout(watchdog); observer.disconnect(); draw.current?.stop(); draw.current = null; comparison.current?.remove(); comparison.current = null; map.current?.remove(); afterMap.current?.remove(); map.current = null; afterMap.current = null; loaded.current = false; };
-    } catch (err) { disposed = true; clearTimeout(watchdog); setError(err instanceof Error ? err.message : "地图无法启动"); draw.current?.stop(); draw.current = null; comparison.current?.remove(); comparison.current = null; map.current?.remove(); afterMap.current?.remove(); map.current = null; afterMap.current = null; }
-  }, [mode, mounted]);
+
+      const observer = new ResizeObserver(() => {
+        primary.resize();
+        afterMap.current?.resize();
+        if (comparison.current && host.current) {
+          comparison.current.setSlider((host.current.clientWidth * splitRef.current) / 100);
+        }
+      });
+      observer.observe(host.current);
+
+      return () => {
+        disposed = true;
+        observer.disconnect();
+        draw.current?.stop();
+        draw.current = null;
+        comparison.current?.remove();
+        comparison.current = null;
+        primary.remove();
+        afterMap.current?.remove();
+        map.current = null;
+        afterMap.current = null;
+      };
+    } catch (err) {
+      disposed = true;
+      setError(err instanceof Error ? err.message : d("mapError"));
+    }
+  }, [mode, mounted, pack.id]);
+
+  // Update flight style / tone dynamically when user switches Flight A or Flight B
   useEffect(() => {
-    if (!ready) return;
-    const apply = (target: Map | null, id: string) => { if (!target?.isStyleLoaded()) return; const flight = flights.find(f => f.id === id)!; for (const layer of ["preview", "aerial"]) { target.setPaintProperty(layer, "raster-saturation", flight.saturation); target.setPaintProperty(layer, "raster-brightness-max", flight.brightness); } };
-    apply(map.current, before); apply(afterMap.current, after);
-  }, [before, after, ready]);
-  const choose = (value: string) => { setError(""); if (value === "select") { try { loadEditable(); } catch { setError("边界载入失败"); } } else { draw.current?.clear(); draw.current?.setMode(value); setTool(value); setToolsOpen(false); } };
-  const save = () => {
-    const polygons = draw.current?.getSnapshot().filter(f => f.geometry.type === "Polygon" && !f.properties.midPoint && !f.properties.selectionPoint) ?? [];
-    const ring = polygons.length === 1 && polygons[0].geometry.type === "Polygon" ? polygons[0].geometry.coordinates[0] : null;
-    if (!validParcelRing(ring)) { setError("请保留一个有效的闭合多边形，范围须在演示区域内，面积需大于 1㎡"); return; }
-    try { onSave(selected, ring); onClose(); } catch { setError("无法保存本机演示数据，请检查浏览器存储权限"); }
+    if (!ready || mode !== "compare") return;
+    const applyFlight = (target: MapLibreMap | null, id: string) => {
+      if (!target?.isStyleLoaded()) return;
+      const flight = pack.flights.find((f) => f.id === id) ?? pack.flights[0];
+      if (!flight) return;
+      const sat = flight.simulatedTone?.saturation ?? 0;
+      const bri = flight.simulatedTone?.brightness ?? 1;
+      for (const layerId of ["preview", "aerial"]) {
+        if (target.getLayer(layerId)) {
+          target.setPaintProperty(layerId, "raster-saturation", sat);
+          target.setPaintProperty(layerId, "raster-brightness-max", bri);
+        }
+      }
+    };
+    applyFlight(map.current, beforeId);
+    applyFlight(afterMap.current, afterId);
+  }, [beforeId, afterId, ready, mode, pack.flights]);
+
+  const toggleBoundaryLayer = () => {
+    const next = !showBoundaries;
+    setShowBoundaries(next);
+    for (const m of [map.current, afterMap.current]) {
+      if (!m?.isStyleLoaded()) continue;
+      for (const layerId of ["parcel-line", "parcel-fill"]) {
+        if (m.getLayer(layerId)) {
+          m.setLayoutProperty(layerId, "visibility", next ? "visible" : "none");
+        }
+      }
+    }
   };
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent className="geo-workbench-dialog"><DialogHeader><DialogTitle>{mode === "edit" ? `${selected} · 样地边界与测量` : "无人机影像 · 地理卷帘对比"}</DialogTitle><DialogDescription>红柳林 mock 工作台：边界与设备为模拟，边界仅保存到当前浏览器；多期航次复用同一真实正射影像进行色调模拟，不代表实际变化。</DialogDescription></DialogHeader>
-    {mobile && <Button variant="secondary" aria-expanded={toolsOpen} onClick={() => setToolsOpen(value => !value)}>工具与图层</Button>}
-    <div className="geo-workbench-toolbar" hidden={mobile && !toolsOpen}>{mode === "edit" ? <><Button variant="secondary" disabled={!ready} aria-pressed={tool === "select"} onClick={() => choose("select")}>编辑当前边界</Button><Button variant="secondary" disabled={!ready} aria-pressed={tool === "polygon"} onClick={() => choose("polygon")}>重绘边界 / 测面积</Button><Button variant="secondary" disabled={!ready} aria-pressed={tool === "linestring"} onClick={() => choose("linestring")}>测距离</Button><small>拖动顶点编辑；点击加点后使用“完成绘制”</small></> : <><SelectInput aria-label="对比影像 A" value={before} onValueChange={setBefore}>{flights.map(f => <option key={f.id} value={f.id}>{f.date} · 模拟 A</option>)}</SelectInput><SelectInput aria-label="对比影像 B" value={after} onValueChange={setAfter}>{flights.map(f => <option key={f.id} value={f.id}>{f.date} · 模拟 B</option>)}</SelectInput><label>卷帘位置<Input aria-label="影像卷帘位置" type="range" min={0} max={100} value={split} onChange={e => { const next = Number(e.target.value); setSplit(next); comparison.current?.setSlider(host.current!.clientWidth * next / 100); }} /></label></>}
-    <Button variant="ghost" disabled={!ready} onClick={() => { const next = !boundaries; setBoundaries(next); for (const m of [map.current, afterMap.current]) if (m?.isStyleLoaded()) for (const id of ["parcel-line", "parcel-fill"]) m.setLayoutProperty(id, "visibility", next ? "visible" : "none"); }}>边界{boundaries ? "：开" : "：关"}</Button><label>影像透明度<Input aria-label="影像透明度" type="range" min={0} max={100} value={opacity} onChange={e => { setOpacity(Number(e.target.value)); for (const m of [map.current, afterMap.current]) if (m?.isStyleLoaded()) for (const layer of ["preview", "aerial"]) m.setPaintProperty(layer, "raster-opacity", Number(e.target.value) / 100); }} /></label></div>
-    {mode === "edit" && tool !== "select" && <div className="geo-workbench-draw-actions"><Button disabled={!ready} onClick={() => { if (draw.current?.finishDrawing()) { setTool("select"); setError(""); } else setError("请至少添加两个距离点或三个面积点后完成绘制"); }}>完成绘制</Button><Button variant="secondary" onClick={() => choose("select")}>取消绘制</Button></div>}
-    <div className="geo-workbench-map" ref={attach}><div className="geo-map" ref={beforeHost} />{mode === "compare" && <><div className="geo-map" ref={afterHost} /><span className="geo-flight-label is-before">A · {flights.find(f => f.id === before)?.date} · 模拟</span><span className="geo-flight-label is-after">B · {flights.find(f => f.id === after)?.date} · 模拟</span></>}</div>
-    {imageryWarning && <p role="status">{imageryWarning}</p>}{error && <p role="alert">{error}</p>}<footer><a href={hongliulin.catalog} target="_blank" rel="noreferrer">红柳林影像来源</a><output aria-live="polite">{ready ? measure || "影像：红柳林 · 用户提供；边界/设备/指标为 mock" : "正在加载地图…"}</output><div className="geo-workbench-toolbar"><Button variant="secondary" disabled={!ready} onClick={async () => { try { await exportCanvas(mode === "compare" && afterMap.current ? comparisonCanvas(map.current!.getCanvas(), afterMap.current.getCanvas(), split) : map.current!.getCanvas(), "digital-plot-map.png", "红柳林数字样地 · mock 数据 · 用户提供正射影像"); } catch { setError("截图失败，影像资源不可导出"); } }}>导出当前地图 PNG</Button>{mode === "edit" && <><Button variant="secondary" onClick={() => downloadBlob(new Blob([JSON.stringify({ type: "FeatureCollection", features: parcels.map(p => ({ type: "Feature", properties: { id: p.id, demo: true, region: hongliulin.id }, geometry: { type: "Polygon", coordinates: [p.coordinates] } })) }, null, 2)], { type: "application/geo+json" }), "demo-parcels.geojson")}>导出 GeoJSON</Button><Button disabled={!ready || tool !== "select"} onClick={save}>保存演示边界</Button></>}</div></footer>
-  </DialogContent></Dialog>;
+
+  const switchSurveyTool = (nextTool: "select" | "polygon" | "linestring") => {
+    setError("");
+    setNotice("");
+    if (nextTool === "select") {
+      try {
+        loadSelectedIntoDraw();
+      } catch {
+        setError("样方边界加载失败");
+      }
+    } else {
+      draw.current?.clear();
+      draw.current?.setMode(nextTool);
+      setTool(nextTool);
+    }
+  };
+
+  const handleSaveParcel = () => {
+    setError("");
+    const polygons =
+      draw.current
+        ?.getSnapshot()
+        .filter(
+          (f) =>
+            f.geometry.type === "Polygon" &&
+            !f.properties.midPoint &&
+            !f.properties.selectionPoint,
+        ) ?? [];
+    const ring =
+      polygons.length === 1 && polygons[0].geometry.type === "Polygon"
+        ? polygons[0].geometry.coordinates[0]
+        : null;
+    if (!validParcelRing(ring, pack)) {
+      setError("请保留单个不自交的闭合多边形（面积 > 1㎡ 且位于样地周边有效范围内）");
+      return;
+    }
+    try {
+      onSaveParcel(selected, ring);
+      setNotice(d("surveySavedToast"));
+    } catch {
+      setError("浏览器存储受限，无法写入本机边界缓存");
+    }
+  };
+
+  const handleExportGeoJson = () => {
+    const geojson = {
+      type: "FeatureCollection",
+      name: pack.id,
+      features: parcels.map((p) => ({
+        type: "Feature",
+        properties: {
+          id: p.id,
+          nameZh: p.nameZh,
+          nameEn: p.nameEn,
+          habitatZh: p.habitatZh,
+          habitatEn: p.habitatEn,
+          stationId: p.stationId,
+          area_ha: Number(p.area.toFixed(4)),
+        },
+        geometry: {
+          type: "Polygon",
+          coordinates: [p.coordinates],
+        },
+      })),
+    };
+    downloadBlob(
+      new Blob([JSON.stringify(geojson, null, 2)], { type: "application/geo+json" }),
+      `${pack.id}-parcels.geojson`,
+    );
+  };
+
+  const handleImportGeoJson = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setError("");
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        features?: Array<{
+          properties?: { id?: string };
+          geometry?: { type?: string; coordinates?: unknown[] };
+        }>;
+      };
+      const updates: ParcelOverrides = {};
+      for (const f of parsed.features ?? []) {
+        const id = f.properties?.id;
+        const ring = f.geometry?.type === "Polygon" ? f.geometry.coordinates?.[0] : null;
+        if (id && parcels.some((p) => p.id === id) && validParcelRing(ring, pack)) {
+          updates[id] = ring;
+        }
+      }
+      if (!Object.keys(updates).length) {
+        setError("未在 GeoJSON 中匹配到有效样方 ID（如 P01~P08）或闭合多边形");
+        return;
+      }
+      onBatchImportParcels(updates);
+      setNotice(`已成功导入 ${Object.keys(updates).length} 个样方边界`);
+    } catch {
+      setError("GeoJSON 文件解析失败，请检查格式");
+    }
+  };
+
+  const beforeFlight = pack.flights.find((f) => f.id === beforeId) ?? pack.flights[0];
+  const afterFlight =
+    pack.flights.find((f) => f.id === afterId) ?? pack.flights[pack.flights.length - 1];
+
+  return (
+    <div className={`dp-in-place-workbench is-${mode}`}>
+      {/* Full-bleed MapLibre Stage */}
+      <div className="dp-wb-canvas-wrap" ref={attach}>
+        <div className="dp-wb-map" ref={beforeHost} />
+        {mode === "compare" && <div className="dp-wb-map" ref={afterHost} />}
+      </div>
+
+      {/* Mode A: In-Place Fullscreen Swipe Comparison HUD */}
+      {mode === "compare" && (
+        <>
+          <div className="dp-compare-badge is-left">
+            <span>A · {d("compareFlightA")}</span>
+            <select
+              aria-label={d("compareFlightA")}
+              value={beforeId}
+              onChange={(e) => setBeforeId(e.target.value)}
+            >
+              {pack.flights.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.date} · {isEn ? f.labelEn : f.labelZh}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="dp-compare-badge is-right">
+            <span>B · {d("compareFlightB")}</span>
+            <select
+              aria-label={d("compareFlightB")}
+              value={afterId}
+              onChange={(e) => setAfterId(e.target.value)}
+            >
+              {pack.flights.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.date} · {isEn ? f.labelEn : f.labelZh}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <footer className="dp-wb-bottom-dock">
+            <div className="dp-compare-slider-group">
+              <span>A ({beforeFlight?.date})</span>
+              <input
+                type="range"
+                aria-label="卷帘分割比例"
+                min={0}
+                max={100}
+                value={split}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setSplit(next);
+                  if (host.current) {
+                    comparison.current?.setSlider((host.current.clientWidth * next) / 100);
+                  }
+                }}
+              />
+              <span>B ({afterFlight?.date})</span>
+            </div>
+
+            <div className="dp-wb-dock-actions">
+              <button
+                type="button"
+                className="dp-glass-btn"
+                onClick={toggleBoundaryLayer}
+              >
+                {showBoundaries ? <Eye size={14} /> : <EyeOff size={14} />}
+                <span>{d("boundaries")}</span>
+              </button>
+              <button
+                type="button"
+                className="dp-glass-btn is-primary"
+                disabled={!ready}
+                onClick={async () => {
+                  if (!map.current || !afterMap.current) return;
+                  try {
+                    const title = isEn ? pack.nameEn : pack.nameZh;
+                    await exportCanvas(
+                      comparisonCanvas(
+                        map.current.getCanvas(),
+                        afterMap.current.getCanvas(),
+                        split,
+                      ),
+                      `${pack.id}-compare.png`,
+                      `${title} · ${beforeFlight?.date} vs ${afterFlight?.date}`,
+                    );
+                  } catch {
+                    setError("对比图导出失败");
+                  }
+                }}
+              >
+                <Download size={14} />
+                <span>{d("compareExportPng")}</span>
+              </button>
+            </div>
+            {pack.isDemo && <small className="dp-wb-note">{d("compareSimulatedNote")}</small>}
+          </footer>
+        </>
+      )}
+
+      {/* Mode B: In-Place Fullscreen Subplot Vector Survey & GeoJSON Studio */}
+      {mode === "survey" && (
+        <>
+          <aside className="dp-survey-sidebar" aria-label="测绘样方选择">
+            <div className="dp-card-head">
+              <h3>选择要测绘的样方</h3>
+              <em>{parcels.length}</em>
+            </div>
+            <div className="dp-survey-parcel-list">
+              {parcels.map((p) => {
+                const active = p.id === selected;
+                return (
+                  <button
+                    type="button"
+                    key={p.id}
+                    className={`dp-survey-parcel-btn${active ? " is-active" : ""}`}
+                    onClick={() => onSelectParcel(p.id)}
+                  >
+                    <strong>{p.id}</strong>
+                    <span>{isEn ? p.nameEn : p.nameZh}</span>
+                    <em>{p.area.toFixed(2)} ha</em>
+                  </button>
+                );
+              })}
+            </div>
+            {hasOverrides && (
+              <button
+                type="button"
+                className="dp-glass-btn is-full"
+                onClick={() => {
+                  onResetOverrides();
+                  setNotice("已恢复数据包原始样方边界");
+                }}
+              >
+                <RotateCcw size={13} />
+                <span>{d("surveyResetAll")}</span>
+              </button>
+            )}
+          </aside>
+
+          <footer className="dp-wb-bottom-dock is-survey">
+            <div className="dp-survey-tools" role="group" aria-label="测绘工具">
+              <button
+                type="button"
+                className={`dp-glass-btn${tool === "select" ? " is-active" : ""}`}
+                disabled={!ready}
+                onClick={() => switchSurveyTool("select")}
+              >
+                <MousePointer size={14} />
+                <span>{d("surveyEditVertex")}</span>
+              </button>
+              <button
+                type="button"
+                className={`dp-glass-btn${tool === "polygon" ? " is-active" : ""}`}
+                disabled={!ready}
+                onClick={() => switchSurveyTool("polygon")}
+              >
+                <Pentagon size={14} />
+                <span>{d("surveyRedraw")}</span>
+              </button>
+              <button
+                type="button"
+                className={`dp-glass-btn${tool === "linestring" ? " is-active" : ""}`}
+                disabled={!ready}
+                onClick={() => switchSurveyTool("linestring")}
+              >
+                <Ruler size={14} />
+                <span>{d("surveyMeasureDist")}</span>
+              </button>
+
+              {tool !== "select" && (
+                <>
+                  <button
+                    type="button"
+                    className="dp-glass-btn is-primary"
+                    onClick={() => {
+                      if (draw.current?.finishDrawing()) {
+                        setTool("select");
+                        setError("");
+                      } else {
+                        setError("请至少点击 3 个顶点闭合多边形（测距需至少 2 个点）");
+                      }
+                    }}
+                  >
+                    <Check size={14} />
+                    <span>{d("surveyFinish")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="dp-glass-btn"
+                    onClick={() => switchSurveyTool("select")}
+                  >
+                    <span>{d("surveyCancel")}</span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            {measure && (
+              <output className="dp-measure-pill" aria-live="polite">
+                {measure}
+              </output>
+            )}
+
+            <div className="dp-wb-dock-actions">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".geojson,.json,application/geo+json,application/json"
+                hidden
+                onChange={handleImportGeoJson}
+              />
+              <button
+                type="button"
+                className="dp-glass-btn"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={13} />
+                <span>{d("surveyImportGeoJson")}</span>
+              </button>
+              <button
+                type="button"
+                className="dp-glass-btn"
+                onClick={handleExportGeoJson}
+              >
+                <FileJson size={13} />
+                <span>{d("surveyExportGeoJson")}</span>
+              </button>
+              <button
+                type="button"
+                className="dp-glass-btn is-primary"
+                disabled={!ready || tool !== "select"}
+                onClick={handleSaveParcel}
+              >
+                <Check size={14} />
+                <span>{d("surveySaveParcel")}</span>
+              </button>
+            </div>
+          </footer>
+        </>
+      )}
+
+      {notice && (
+        <div className="dp-wb-banner is-info" role="status">
+          {notice}
+        </div>
+      )}
+      {error && (
+        <div className="dp-wb-banner is-error" role="alert">
+          {error}
+        </div>
+      )}
+    </div>
+  );
 }

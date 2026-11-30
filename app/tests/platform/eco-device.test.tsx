@@ -5,7 +5,7 @@ import { EcoDeviceInspector } from "../../apps/platform/src/features/atlas/eco-d
 import { AtlasFilmstrip } from "../../apps/platform/src/features/atlas/atlas-filmstrip";
 import { render, eventually } from "../render";
 
-vi.mock("@thcpn/auth", () => ({ useAuth: () => ({ user: { id: "observer" } }) }));
+vi.mock("@thcpn/auth", () => ({ useAuth: () => ({ user: { id: "observer" } }), useAuthenticatedActorId: () => "observer" }));
 
 const stamp = "2026-11-03T00:00:00Z";
 const metrics: DataStream[] = [
