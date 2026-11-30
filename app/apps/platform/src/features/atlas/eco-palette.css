@@ -38,3 +38,19 @@
   --blur-small: 2px;
   --blur-medium: 3px;
 }
+
+/* Scene-specific accent palettes */
+.eco-screen[data-scene="plot-monitor"] {
+  --obs-emerald: #2dd4bf;
+  --obs-emerald-soft: rgba(45, 212, 191, 0.16);
+}
+
+.eco-screen[data-scene="network-ops"] {
+  --obs-emerald: #38bdf8;
+  --obs-emerald-soft: rgba(56, 189, 248, 0.16);
+}
+
+.eco-screen[data-scene="visual-patrol"] {
+  --obs-emerald: #fbbf24;
+  --obs-emerald-soft: rgba(251, 191, 36, 0.16);
+}

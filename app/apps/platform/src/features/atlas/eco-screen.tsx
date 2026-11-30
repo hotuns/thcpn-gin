@@ -13,7 +13,7 @@ import {
   Pause,
   Play,
   RadioTower,
-  Settings2,
+  SlidersHorizontal,
 } from "lucide-react";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import { EcoDirectory } from "./eco-directory";
@@ -24,17 +24,18 @@ import { useSceneReveal } from "../../shared/hooks/use-scene-reveal";
 import "./eco-palette.css";
 import "./eco-screen.css";
 import "./eco-motion.css";
+import "./atlas-editor-drawer.css";
 
 type Props = AtlasScreenProps;
 type MobilePane = "map" | "directory" | "inspector";
 
-/** Canopy Spatial Observatory — unified flagship Atlas presentation. */
+/** Canopy Spatial Observatory — unified flagship Atlas presentation with scene presets. */
 export function EcoScreen(props: Props) {
   const revealed = useSceneReveal();
   const [hudCollapsed, setHudCollapsed] = useState(() => props.config.layout === "map");
   const [mobilePane, setMobilePane] = useState<MobilePane>("map");
   const [hours, setHours] = useState(() => props.config.trend_hours ?? 24);
-  const [filmstripOpen, setFilmstripOpen] = useState(false);
+  const [filmstripOpen, setFilmstripOpen] = useState(() => Boolean(props.config.filmstrip_expanded));
 
   useEffect(() => {
     setHudCollapsed(props.config.layout === "map");
@@ -44,19 +45,30 @@ export function EcoScreen(props: Props) {
     if (props.config.trend_hours) setHours(props.config.trend_hours);
   }, [props.config.trend_hours]);
 
+  useEffect(() => {
+    setFilmstripOpen(Boolean(props.config.filmstrip_expanded));
+  }, [props.config.filmstrip_expanded]);
+
   const selected = props.selectedDevice;
   const hasFilmstrip = Boolean(selected && props.config.show_images !== false);
   const hasCoords = selected ? located(selected) : false;
   const coordLabel = hasCoords
     ? `${Math.abs(selected!.latitude!).toFixed(4)}°${selected!.latitude! >= 0 ? "N" : "S"} · ${Math.abs(selected!.longitude!).toFixed(4)}°${selected!.longitude! >= 0 ? "E" : "W"}`
     : selected?.asset_no || "全域生态监测网络";
+  const subtitle =
+    props.config.description?.trim() ||
+    (selected ? `${selected.name} · ${coordLabel}` : "CANOPY SPATIAL OBSERVATORY");
+  const isScoped = Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isShown = revealed || !props.motion.enabled;
 
   return (
     <div
       className={`eco-screen${props.presenting ? " eco-presenting" : ""}${hudCollapsed ? " eco-map-priority" : ""}`}
+      data-scene={props.sceneId ?? "deep-blue"}
+      data-editing={props.editing ? "true" : "false"}
       data-observatory-motion={props.motion.enabled ? "running" : "paused"}
       data-mobile-pane={mobilePane}
-      data-revealed={revealed || !props.motion.enabled ? "true" : "false"}
+      data-revealed={isShown ? "true" : "false"}
       data-has-filmstrip={hasFilmstrip ? "true" : "false"}
       data-filmstrip-open={hasFilmstrip && filmstripOpen ? "true" : "false"}
     >
@@ -64,7 +76,7 @@ export function EcoScreen(props: Props) {
       <div className="obs-vignette" aria-hidden="true" />
 
       {/* Top Floating Command Capsule */}
-      <header className={`eco-masthead${revealed || !props.motion.enabled ? " is-revealed" : ""}`}>
+      <header className={`eco-masthead${isShown ? " is-revealed" : ""}`}>
         <div className="obs-masthead-left">
           <button
             type="button"
@@ -78,21 +90,38 @@ export function EcoScreen(props: Props) {
           <div className="obs-live-badge" aria-hidden="true">
             <span className="obs-live-dot" />
           </div>
-          <div className={`eco-heading t-stagger${revealed || !props.motion.enabled ? " is-shown" : ""}`}>
-            <h1 className="t-stagger-line t-stagger-line--1">{props.title}</h1>
-            <p className="t-stagger-line t-stagger-line--2">
-              <Compass size={11} aria-hidden="true" />
-              <span key={selected?.device_id ?? "global"} className="obs-coord-swap">
-                {selected ? `${selected.name} · ${coordLabel}` : "CANOPY SPATIAL OBSERVATORY"}
-              </span>
-            </p>
-          </div>
+          {props.viewSwitcher ? (
+            props.viewSwitcher(subtitle, isShown)
+          ) : (
+            <div className={`eco-heading t-stagger${isShown ? " is-shown" : ""}`}>
+              <h1 className="t-stagger-line t-stagger-line--1">{props.title}</h1>
+              <p className="t-stagger-line t-stagger-line--2">
+                <Compass size={11} aria-hidden="true" />
+                <span key={subtitle} className="obs-coord-swap">
+                  {subtitle}
+                </span>
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="eco-header-right">
           <EcoClock />
           <div className="obs-divider" aria-hidden="true" />
           <nav className="eco-maintenance" aria-label="大屏操作">
+            {props.canManage && (
+              <button
+                type="button"
+                className={`obs-customize-btn${props.editing ? " is-active" : ""}`}
+                aria-pressed={Boolean(props.editing)}
+                onClick={props.onEdit}
+                aria-label="编辑大屏"
+                title={props.editing ? "收起配置面板" : "基于模板自定义修改"}
+              >
+                <SlidersHorizontal size={14} />
+                <span>{props.editing ? "收起编辑" : "自定义"}</span>
+              </button>
+            )}
             <button
               type="button"
               className={`obs-icon-btn${hudCollapsed ? " is-active" : ""}`}
@@ -103,17 +132,6 @@ export function EcoScreen(props: Props) {
             >
               {hudCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
-            {props.canManage && (
-              <button
-                type="button"
-                className="obs-icon-btn"
-                onClick={props.onEdit}
-                aria-label="编辑大屏"
-                title="编辑大屏"
-              >
-                <Settings2 size={16} />
-              </button>
-            )}
             <button
               type="button"
               className="obs-icon-btn"
@@ -162,7 +180,8 @@ export function EcoScreen(props: Props) {
           onSelectNode={props.onSelectNode}
           kind={props.kind}
           onKindChange={props.onKindChange}
-          scoped={!!props.config.device_ids?.length}
+          scoped={isScoped}
+          showOverview={props.config.show_overview !== false}
         />
       </div>
 
@@ -181,6 +200,7 @@ export function EcoScreen(props: Props) {
             onNodeChange={props.onSelectNode}
             hours={hours}
             onHoursChange={setHours}
+            onLivePinCodes={props.onLivePinCodes}
           />
         ) : (
           <section className="eco-panel eco-inspector eco-empty-inspector">
@@ -208,11 +228,13 @@ export function EcoScreen(props: Props) {
       )}
 
       {/* Bottom Floating Spatial Legend */}
-      <div className="eco-map-legend" aria-label="地图图例">
-        <span><i className="eco-legend-gateway" />网关</span>
-        <span><i className="eco-legend-node" />节点</span>
-        <span><i className="eco-legend-link" />LoRa 链路</span>
-      </div>
+      {props.config.show_legend !== false && (
+        <div className="eco-map-legend" aria-label="地图图例">
+          <span><i className="eco-legend-gateway" />网关</span>
+          <span><i className="eco-legend-node" />节点</span>
+          <span><i className="eco-legend-link" />LoRa 链路</span>
+        </div>
+      )}
 
       {/* Mobile Floating Dock */}
       <nav className="obs-mobile-dock" aria-label="视图切换">

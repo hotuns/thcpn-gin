@@ -27,7 +27,7 @@ const metrics: DataStream[] = [
     name: "电池电压",
     unit: "V",
     code: "battery",
-    purpose: "device_status",
+    purpose: "status",
     type: "telemetry",
     status: "active",
     device_id: "station",
@@ -189,4 +189,46 @@ it("renders bottom imagery filmstrip collapsed by default, expands into horizont
   await eventually(() =>
     expect(images).toHaveBeenCalledWith("station", expect.objectContaining({ page_size: 12 })),
   );
+});
+
+it("syncs inline pin toggles to onLivePinCodes in WYSIWYG edit mode and honors default_inspector_tab", async () => {
+  localStorage.clear();
+  vi.spyOn(api.dataStreams, "list").mockResolvedValue({ items: metrics });
+  vi.spyOn(api.telemetry, "dataStream").mockResolvedValue({
+    device_id: "station",
+    start_time: stamp,
+    end_time: stamp,
+    limit: 1,
+    series: [],
+  });
+  const onLivePinCodes = vi.fn();
+
+  const { host } = await render(
+    <EcoDeviceInspector
+      device={device}
+      workspaceId="forest"
+      onLivePinCodes={onLivePinCodes}
+      config={{
+        trend_hours: 168,
+        layout: "balanced",
+        presentation: "plot-monitor",
+        default_inspector_tab: "trends",
+        show_trends: true,
+        show_images: false,
+        metric_defaults: { "device:station": ["metric0", "metric1"] },
+      }}
+    />,
+  );
+
+  await eventually(() => expect(host.querySelector(".eco-trend-viewer")).not.toBeNull());
+
+  // Switch to readings tab and pin metric2 -> emits ["metric0", "metric1", "metric2"]
+  const readingsBtn = Array.from(host.querySelectorAll<HTMLButtonElement>(".obs-inspector-tabs button")).find(
+    (b) => b.textContent?.includes("读数"),
+  )!;
+  await act(async () => readingsBtn.click());
+  const pinMetric2 = host.querySelector<HTMLButtonElement>('button[aria-label="关注 指标2"]')!;
+  await act(async () => pinMetric2.click());
+
+  expect(onLivePinCodes).toHaveBeenCalledWith("station", ["metric0", "metric1", "metric2"]);
 });

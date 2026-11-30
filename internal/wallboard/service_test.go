@@ -21,19 +21,26 @@ func TestCatalogProvidesAtlas(t *testing.T) {
 }
 
 func TestAtlasConfig(t *testing.T) {
-	for _, raw := range []string{`{"presentation":"analysis"}`, `{"layout":"other"}`, `{"trend_hours":721}`, `{"description":"` + strings.Repeat("字", 301) + `"}`} {
+	for _, raw := range []string{
+		`{"presentation":"analysis"}`,
+		`{"layout":"other"}`,
+		`{"default_kind":"unknown"}`,
+		`{"default_inspector_tab":"table"}`,
+		`{"trend_hours":721}`,
+		`{"description":"` + strings.Repeat("字", 301) + `"}`,
+	} {
 		if _, err := (&Service{}).validateConfig(context.Background(), uuid.New(), "organization", json.RawMessage(raw)); err == nil {
 			t.Fatalf("accepted invalid config: %s", raw)
 		}
 	}
-	c, err := (&Service{}).validateConfig(context.Background(), uuid.New(), "organization", json.RawMessage(`{"layout":"map","description":"科研观测","show_images":false,"show_trends":true}`))
-	if err != nil || c.ShowImages == nil || *c.ShowImages || c.Layout != "map" || c.Description != "科研观测" {
+	c, err := (&Service{}).validateConfig(context.Background(), uuid.New(), "organization", json.RawMessage(`{"layout":"map","description":"科研观测","default_kind":"network","default_inspector_tab":"trends","show_overview":false,"show_images":false,"show_trends":true,"show_legend":false,"filmstrip_expanded":true}`))
+	if err != nil || c.ShowImages == nil || *c.ShowImages || c.ShowOverview == nil || *c.ShowOverview || c.ShowLegend == nil || *c.ShowLegend || c.FilmstripExpanded == nil || !*c.FilmstripExpanded || c.Layout != "map" || c.Description != "科研观测" || c.DefaultKind != "network" || c.DefaultInspectorTab != "trends" {
 		t.Fatalf("atlas config not preserved: %#v, %v", c, err)
 	}
 }
 
 func TestAtlasPresentationRoundTrip(t *testing.T) {
-	for _, presentation := range []string{"technology", "panorama", "deep-blue"} {
+	for _, presentation := range []string{"technology", "panorama", "deep-blue", "plot-monitor", "network-ops", "visual-patrol"} {
 		raw, _ := json.Marshal(Config{Presentation: presentation})
 		config, err := (&Service{}).validateConfig(context.Background(), uuid.New(), "organization", raw)
 		if err != nil || config.Presentation != presentation {

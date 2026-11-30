@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Activity, ChevronDown, LineChart, Pin } from "lucide-react";
 import { formatApiError, isMeasurement, type DataStream, type TelemetryPoint } from "@thcpn/api";
 import { AnimatedNumber } from "./eco-animated-number";
@@ -24,9 +24,15 @@ export function EcoDeviceInspector(
   const { device, config, onNodeChange } = props;
   const model = useAtlasDevice(props);
   const { nodeKey, nodes, metrics, selected, visible, results, range, streams, isGateway } = model;
-  const [viewTab, setViewTab] = useState<InspectorTab>("readings");
+  const [viewTab, setViewTab] = useState<InspectorTab>(
+    () => (config.default_inspector_tab === "trends" ? "trends" : "readings"),
+  );
   const [measurementOpen, setMeasurementOpen] = useState(true);
   const [statusOpen, setStatusOpen] = useState(true);
+
+  useEffect(() => {
+    setViewTab(config.default_inspector_tab === "trends" ? "trends" : "readings");
+  }, [config.default_inspector_tab]);
 
   const showTrends = config.show_trends !== false;
   const activeTab: InspectorTab = showTrends ? viewTab : "readings";

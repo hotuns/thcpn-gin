@@ -7137,7 +7137,9 @@ export interface components {
         };
         /** @description Atlas settings stored under the existing wallboard permission boundary. Telemetry and media use existing access-controlled query APIs. */
         AtlasConfig: {
-            /** @description Empty means all accessible devices in the workspace. */
+            /** @description Optional site/plot filter; empty means no site restriction. */
+            site_ids?: string[];
+            /** @description Empty means all accessible devices in the workspace (or within selected sites). */
             device_ids?: string[];
             /** @description Preferred metrics; all other metrics remain accessible. */
             telemetry_stream_ids?: string[];
@@ -7155,14 +7157,21 @@ export interface components {
             layout: "balanced" | "map";
             /**
              * @description Registered presentation template
-             * @default technology
+             * @default deep-blue
              * @enum {string}
              */
-            presentation: "technology" | "panorama" | "deep-blue";
+            presentation: "technology" | "panorama" | "deep-blue" | "plot-monitor" | "network-ops" | "visual-patrol";
+            /** @enum {string} */
+            default_kind?: "all" | "standalone" | "network" | "carbon_sink" | "camera";
+            /** @enum {string} */
+            default_inspector_tab?: "readings" | "trends";
+            show_overview?: boolean;
             /** @default true */
             show_images: boolean;
             /** @default true */
             show_trends: boolean;
+            show_legend?: boolean;
+            filmstrip_expanded?: boolean;
         };
         AtlasSaveRequest: {
             name: string;

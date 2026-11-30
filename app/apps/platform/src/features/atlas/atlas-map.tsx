@@ -32,6 +32,7 @@ type Props = {
   onSelectNode?: (key: string) => void;
   motionEnabled?: boolean;
   appearance?: "deep-blue" | "research" | "expedition";
+  sceneTone?: "deep-blue" | "plot-monitor" | "network-ops" | "visual-patrol";
 };
 
 export function AtlasMapActions({ ready, terrain, terrainError, onReset, onTerrain, globe = false, onGlobe }: {
@@ -83,13 +84,14 @@ export function AtlasMap(props: Props) {
   const deviceLayer = useRef<NativeDeviceLayer | null>(null);
   const padding = (map: Map) => {
     const width = map.getContainer().clientWidth;
-    if (current.current.appearance === "deep-blue" && width > 960) return {
+    const tone = current.current.sceneTone ?? "deep-blue";
+    if (tone === "deep-blue" && current.current.appearance === "deep-blue" && width > 960) return {
       top: 96,
       bottom: 96,
       left: Math.min(374, Math.round(width * 0.24) + 24),
       right: Math.min(430, Math.round(width * 0.27) + 24),
     };
-    return { top: 76, bottom: 84, left: 48, right: 48 };
+    return { top: 44, bottom: 56, left: 44, right: 44 };
   };
   const fit = (map: Map) => {
     if (globeRef.current) {
@@ -164,16 +166,32 @@ export function AtlasMap(props: Props) {
   }, [attempt]);
   useEffect(() => {
     const map = instance.current;
-    if (!map || !ready || !["research", "expedition"].includes(props.appearance ?? "")) return;
+    if (!map || !ready) return;
+    const tone = props.sceneTone ?? (props.appearance === "research" ? "plot-monitor" : props.appearance === "expedition" ? "network-ops" : "deep-blue");
     for (const layer of map.getStyle().layers ?? []) {
       if (layer.type !== "raster" || layer.id.includes("labels")) continue;
-      const research = props.appearance === "research";
-      map.setPaintProperty(layer.id, "raster-saturation", research ? -0.7 : -0.65);
-      map.setPaintProperty(layer.id, "raster-brightness-min", research ? 0.2 : 0.04);
-      map.setPaintProperty(layer.id, "raster-brightness-max", research ? 1 : 0.65);
-      map.setPaintProperty(layer.id, "raster-contrast", research ? -0.12 : 0.12);
+      if (tone === "plot-monitor") {
+        map.setPaintProperty(layer.id, "raster-saturation", -0.62);
+        map.setPaintProperty(layer.id, "raster-brightness-min", 0.18);
+        map.setPaintProperty(layer.id, "raster-brightness-max", 0.98);
+        map.setPaintProperty(layer.id, "raster-contrast", -0.08);
+      } else if (tone === "network-ops") {
+        map.setPaintProperty(layer.id, "raster-saturation", -0.58);
+        map.setPaintProperty(layer.id, "raster-brightness-min", 0.03);
+        map.setPaintProperty(layer.id, "raster-brightness-max", 0.68);
+        map.setPaintProperty(layer.id, "raster-contrast", 0.12);
+      } else {
+        map.setPaintProperty(layer.id, "raster-saturation", -0.18);
+        map.setPaintProperty(layer.id, "raster-brightness-min", 0);
+        map.setPaintProperty(layer.id, "raster-brightness-max", 0.85);
+        map.setPaintProperty(layer.id, "raster-contrast", 0.08);
+      }
     }
-  }, [ready, props.appearance]);
+    if (tone === "plot-monitor") setTerrain(false);
+    else if (!terrainError) setTerrain(true);
+    map.resize();
+    fit(map);
+  }, [ready, props.appearance, props.sceneTone]);
   useEffect(() => {
     const map = instance.current;
     if (!map || !ready) return;

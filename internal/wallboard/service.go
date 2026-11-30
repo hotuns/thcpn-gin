@@ -55,19 +55,25 @@ type Wallboard struct {
 }
 
 type Config struct {
-	DeviceID           *uuid.UUID          `json:"device_id"`
-	SiteID             *uuid.UUID          `json:"site_id"`
-	DeviceIDs          []uuid.UUID         `json:"device_ids"`
-	TelemetryStreamIDs []uuid.UUID         `json:"telemetry_stream_ids"`
-	ImageStreamIDs     []uuid.UUID         `json:"image_stream_ids"`
-	ComparisonStreamID *uuid.UUID          `json:"comparison_stream"`
-	TrendHours         int                 `json:"trend_hours"`
-	Description        string              `json:"description,omitempty"`
-	Layout             string              `json:"layout,omitempty"`
-	Presentation       string              `json:"presentation,omitempty"`
-	ShowImages         *bool               `json:"show_images,omitempty"`
-	ShowTrends         *bool               `json:"show_trends,omitempty"`
-	MetricDefaults     map[string][]string `json:"metric_defaults,omitempty"`
+	DeviceID            *uuid.UUID          `json:"device_id,omitempty"`
+	SiteID              *uuid.UUID          `json:"site_id,omitempty"`
+	SiteIDs             []uuid.UUID         `json:"site_ids,omitempty"`
+	DeviceIDs           []uuid.UUID         `json:"device_ids,omitempty"`
+	TelemetryStreamIDs  []uuid.UUID         `json:"telemetry_stream_ids,omitempty"`
+	ImageStreamIDs      []uuid.UUID         `json:"image_stream_ids,omitempty"`
+	ComparisonStreamID  *uuid.UUID          `json:"comparison_stream,omitempty"`
+	TrendHours          int                 `json:"trend_hours"`
+	Description         string              `json:"description,omitempty"`
+	Layout              string              `json:"layout,omitempty"`
+	Presentation        string              `json:"presentation,omitempty"`
+	DefaultKind         string              `json:"default_kind,omitempty"`
+	DefaultInspectorTab string              `json:"default_inspector_tab,omitempty"`
+	ShowOverview        *bool               `json:"show_overview,omitempty"`
+	ShowImages          *bool               `json:"show_images,omitempty"`
+	ShowTrends          *bool               `json:"show_trends,omitempty"`
+	ShowLegend          *bool               `json:"show_legend,omitempty"`
+	FilmstripExpanded   *bool               `json:"filmstrip_expanded,omitempty"`
+	MetricDefaults      map[string][]string `json:"metric_defaults,omitempty"`
 }
 type Device struct {
 	ID               uuid.UUID  `json:"id"`
@@ -328,8 +334,20 @@ func (s *Service) validateConfig(ctx context.Context, workspaceID uuid.UUID, sce
 	if c.Presentation == "" {
 		c.Presentation = "technology"
 	}
-	if c.Presentation != "technology" && c.Presentation != "panorama" && c.Presentation != "deep-blue" {
+	switch c.Presentation {
+	case "technology", "panorama", "deep-blue", "plot-monitor", "network-ops", "visual-patrol":
+	default:
 		return c, apperr.New(apperr.KindInvalidArgument, "unknown atlas presentation")
+	}
+	if c.DefaultKind != "" {
+		switch c.DefaultKind {
+		case "all", "standalone", "network", "carbon_sink", "camera":
+		default:
+			return c, apperr.New(apperr.KindInvalidArgument, "invalid default_kind")
+		}
+	}
+	if c.DefaultInspectorTab != "" && c.DefaultInspectorTab != "readings" && c.DefaultInspectorTab != "trends" {
+		return c, apperr.New(apperr.KindInvalidArgument, "invalid default_inspector_tab")
 	}
 	for kind, codes := range c.MetricDefaults {
 		if !strings.HasPrefix(kind, "device:") || len(kind) <= len("device:") || len(codes) > 6 {
@@ -355,8 +373,15 @@ func (s *Service) validateConfig(ctx context.Context, workspaceID uuid.UUID, sce
 	if scene == "organization" && len(c.DeviceIDs) > systemsettings.Int(ctx, "atlas_devices", 50) {
 		return c, apperr.LimitExceeded("atlas_devices", int64(systemsettings.Int(ctx, "atlas_devices", 50)), int64(len(c.DeviceIDs)), "devices")
 	}
+	if len(c.SiteIDs) > 50 {
+		return c, apperr.New(apperr.KindInvalidArgument, "site_ids cannot exceed 50")
+	}
+	siteIDs := append([]uuid.UUID{}, c.SiteIDs...)
 	if c.SiteID != nil {
-		if err := s.requireWorkspaceRow(ctx, `SELECT 1 FROM sites WHERE id=$1 AND workspace_id=$2 AND status='active'`, *c.SiteID, workspaceID); err != nil {
+		siteIDs = append(siteIDs, *c.SiteID)
+	}
+	for _, siteID := range siteIDs {
+		if err := s.requireWorkspaceRow(ctx, `SELECT 1 FROM sites WHERE id=$1 AND workspace_id=$2 AND status='active'`, siteID, workspaceID); err != nil {
 			return c, err
 		}
 	}
@@ -455,6 +480,9 @@ func (s *Service) buildSnapshot(ctx context.Context, workspaceID uuid.UUID, cfg 
 	if cfg.SiteID != nil {
 		deviceSQL += ` AND COALESCE(dsd.site_id,da.site_id)=$2`
 		args = append(args, *cfg.SiteID)
+	} else if len(cfg.SiteIDs) > 0 {
+		deviceSQL += ` AND COALESCE(dsd.site_id,da.site_id)=ANY($2)`
+		args = append(args, cfg.SiteIDs)
 	} else if cfg.DeviceID != nil {
 		deviceSQL += ` AND d.id=$2`
 		args = append(args, *cfg.DeviceID)

@@ -48,6 +48,7 @@ export function EcoDirectory({
   kind,
   onKindChange,
   scoped = false,
+  showOverview = true,
   motionEnabled = false,
   revealed = true,
 }: {
@@ -60,6 +61,7 @@ export function EcoDirectory({
   kind: string;
   onKindChange: (kind: string) => void;
   scoped?: boolean;
+  showOverview?: boolean;
   motionEnabled?: boolean;
   revealed?: boolean;
 }) {
@@ -158,59 +160,61 @@ export function EcoDirectory({
   return (
     <aside className="eco-directory" data-motion={motionEnabled ? "running" : "paused"}>
       {/* Compact Ecological Overview & Spectrum Bar */}
-      <section className="eco-panel eco-overview t-panel-slide" data-open={revealed || !motionEnabled} aria-label="观测总览">
-        <div className="obs-section-head">
-          <h2 className="eco-panel-title">观测总览</h2>
-          <span className="obs-scope-pill">{scoped ? "视图范围" : "全域空间"}</span>
-        </div>
-
-        <div className="eco-overview-counts" title={scoped ? "当前设备范围" : "工作空间全部设备"}>
-          {[
-            { label: "接入设备", value: total, Icon: RadioTower, formatter: format, tone: "sky" },
-            { label: "正常上报", value: reporting, Icon: Activity, formatter: format, tone: "mint" },
-            { label: "今日采集", value: daily, Icon: Database, formatter: format, tone: "gold" },
-            { label: "上报率", value: ratio, Icon: Gauge, formatter: (value: number) => `${value.toFixed(1)}%`, tone: "emerald" },
-          ].map(({ tone, label, value, Icon, formatter }) => (
-            <div className="eco-overview-count" key={label} data-tone={tone}>
-              <span className="obs-kpi-icon">
-                <Icon size={15} aria-hidden="true" />
-              </span>
-              <div className="eco-overview-copy">
-                <span>{label}</span>
-                <strong>
-                  <AnimatedNumber value={value} enabled={motionEnabled} formatter={formatter} />
-                </strong>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Integrated Spectrum Distribution Bar */}
-        <div className="obs-distribution-wrap" aria-label="设备分布">
-          <div className="obs-spectrum-track" aria-hidden="true">
-            {distribution.map((item) =>
-              item.count > 0 ? (
-                <span
-                  key={item.kind}
-                  data-kind={item.kind}
-                  style={{ width: `${(item.count / distributionSum) * 100}%` }}
-                />
-              ) : null,
-            )}
+      {showOverview && (
+        <section className="eco-panel eco-overview t-panel-slide" data-open={revealed || !motionEnabled} aria-label="观测总览">
+          <div className="obs-section-head">
+            <h2 className="eco-panel-title">观测总览</h2>
+            <span className="obs-scope-pill">{scoped ? "视图范围" : "全域空间"}</span>
           </div>
-          <div className="eco-distribution-bars">
-            {distribution.map(({ kind: value, label, count }) => (
-              <div key={value} data-kind={value} className="obs-dist-chip">
-                <i className="obs-dist-dot" />
-                <span>{label}</span>
-                <b>
-                  <AnimatedNumber value={count} enabled={motionEnabled} formatter={format} />
-                </b>
+
+          <div className="eco-overview-counts" title={scoped ? "当前设备范围" : "工作空间全部设备"}>
+            {[
+              { label: "接入设备", value: total, Icon: RadioTower, formatter: format, tone: "sky" },
+              { label: "正常上报", value: reporting, Icon: Activity, formatter: format, tone: "mint" },
+              { label: "今日采集", value: daily, Icon: Database, formatter: format, tone: "gold" },
+              { label: "上报率", value: ratio, Icon: Gauge, formatter: (value: number) => `${value.toFixed(1)}%`, tone: "emerald" },
+            ].map(({ tone, label, value, Icon, formatter }) => (
+              <div className="eco-overview-count" key={label} data-tone={tone}>
+                <span className="obs-kpi-icon">
+                  <Icon size={15} aria-hidden="true" />
+                </span>
+                <div className="eco-overview-copy">
+                  <span>{label}</span>
+                  <strong>
+                    <AnimatedNumber value={value} enabled={motionEnabled} formatter={formatter} />
+                  </strong>
+                </div>
               </div>
             ))}
           </div>
-        </div>
-      </section>
+
+          {/* Integrated Spectrum Distribution Bar */}
+          <div className="obs-distribution-wrap" aria-label="设备分布">
+            <div className="obs-spectrum-track" aria-hidden="true">
+              {distribution.map((item) =>
+                item.count > 0 ? (
+                  <span
+                    key={item.kind}
+                    data-kind={item.kind}
+                    style={{ width: `${(item.count / distributionSum) * 100}%` }}
+                  />
+                ) : null,
+              )}
+            </div>
+            <div className="eco-distribution-bars">
+              {distribution.map(({ kind: value, label, count }) => (
+                <div key={value} data-kind={value} className="obs-dist-chip">
+                  <i className="obs-dist-dot" />
+                  <span>{label}</span>
+                  <b>
+                    <AnimatedNumber value={count} enabled={motionEnabled} formatter={format} />
+                  </b>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Station & Gateway Network Directory */}
       <section

@@ -133,6 +133,8 @@
 .eco-screen[data-observatory-motion="paused"] .obs-live-badge::after,
 .eco-screen[data-observatory-motion="paused"] .obs-coord-swap,
 .eco-screen[data-observatory-motion="paused"] .eco-observation-row,
+.eco-screen[data-observatory-motion="paused"] .obs-editor-drawer,
+.eco-screen[data-observatory-motion="paused"] .obs-switcher-popover,
 .eco-screen[data-observatory-motion="paused"] .eco-node-status[data-current="true"] i {
   animation: none !important;
 }

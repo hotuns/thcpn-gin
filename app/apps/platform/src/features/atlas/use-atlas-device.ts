@@ -21,6 +21,7 @@ export type AtlasDeviceOptions = {
   onNodeChange?: (key: string) => void;
   hours?: number;
   onHoursChange?: (hours: number) => void;
+  onLivePinCodes?: (deviceType: string, codes: string[]) => void;
 };
 
 const MAX_COMPARE_OVERLAYS = 2;
@@ -33,6 +34,7 @@ export function useAtlasDevice({
   selectedNodeKey,
   hours: controlledHours,
   onHoursChange,
+  onLivePinCodes,
 }: AtlasDeviceOptions) {
   const { user } = useAuth();
   const [tab, setTab] = useState("images");
@@ -123,10 +125,13 @@ export function useAtlasDevice({
 
   const selected = useMemo(
     () =>
-      (chosen?.key === storageKey ? chosen.ids ?? defaults : savedPreference ?? defaults).filter(
-        (id) => metrics.some((stream) => stream.id === id),
-      ),
-    [chosen, storageKey, defaults, savedPreference, metrics],
+      (onLivePinCodes
+        ? defaults
+        : chosen?.key === storageKey
+          ? chosen.ids ?? defaults
+          : savedPreference ?? defaults
+      ).filter((id) => metrics.some((stream) => stream.id === id)),
+    [onLivePinCodes, chosen, storageKey, defaults, savedPreference, metrics],
   );
 
   const visible = useMemo(
@@ -204,6 +209,25 @@ export function useAtlasDevice({
       const next = exists
         ? selected.filter((id) => id !== streamId)
         : [...selected, streamId].slice(0, ATLAS_METRIC_LIMIT);
+
+      if (onLivePinCodes) {
+        const codes = [
+          ...new Set(
+            next
+              .map((id) => metrics.find((s) => s.id === id)?.code)
+              .filter((code): code is string => Boolean(code)),
+          ),
+        ].slice(0, ATLAS_METRIC_LIMIT);
+        onLivePinCodes(device.device_type, codes);
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {
+          /* ignore */
+        }
+        setChosen(null);
+        return true;
+      }
+
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
       } catch {
@@ -212,7 +236,7 @@ export function useAtlasDevice({
       setChosen({ key: storageKey, ids: next });
       return true;
     },
-    [selected, storageKey],
+    [selected, storageKey, onLivePinCodes, metrics, device.device_type],
   );
 
   const toggleCompare = useCallback(
