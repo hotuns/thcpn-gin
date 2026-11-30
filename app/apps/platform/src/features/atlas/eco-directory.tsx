@@ -2,21 +2,19 @@ import { atlasApi as api } from "./atlas-api";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatApiError, type DeviceMapItem } from "@thcpn/api";
+import { TopologyGlyph } from "@thcpn/device-map";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import {
   Activity,
   ChevronRight,
   Database,
   Gauge,
-  Leaf,
-  Network,
   RadioTower,
   Search,
   Signal,
   SignalHigh,
   SignalLow,
   SignalMedium,
-  Video,
   X,
 } from "lucide-react";
 import { reportingCounts } from "./atlas-health";
@@ -26,17 +24,14 @@ import { SlidingTabs } from "./atlas-sliding-tabs";
 import "./eco-directory.css";
 
 const types = [
-  { kind: "standalone", label: "标准站", Icon: RadioTower },
-  { kind: "network", label: "组网站", Icon: Network },
-  { kind: "carbon_sink", label: "碳汇", Icon: Leaf },
-  { kind: "camera", label: "监控", Icon: Video },
+  { kind: "standalone", label: "标准站" },
+  { kind: "network", label: "组网站" },
+  { kind: "carbon_sink", label: "碳汇" },
+  { kind: "camera", label: "监控" },
 ] as const;
 
 function DeviceKindIcon({ type, size = 16 }: { type: string; size?: number }) {
-  if (type === "gateway" || type === "gateway_node") return <Network size={size} aria-hidden="true" />;
-  if (type === "carbon_sink") return <Leaf size={size} aria-hidden="true" />;
-  if (type === "camera") return <Video size={size} aria-hidden="true" />;
-  return <RadioTower size={size} aria-hidden="true" />;
+  return <TopologyGlyph type={type} size={size} />;
 }
 
 export function EcoDirectory({
@@ -234,12 +229,12 @@ export function EcoDirectory({
           motionEnabled={motionEnabled}
           value={kind === "all" ? null : kind}
           onChange={(next) => onKindChange(kind === next ? "all" : next)}
-          items={types.map(({ kind: value, label, Icon }) => ({
+          items={types.map(({ kind: value, label }) => ({
             value,
             dataKind: value,
             label: (
               <>
-                <Icon size={13} strokeWidth={1.8} aria-hidden="true" />
+                <TopologyGlyph type={value} size={13} />
                 <span>{label}</span>
               </>
             ),
@@ -290,7 +285,7 @@ export function EcoDirectory({
               onClick={() => onSelectNode("gateway")}
             >
               <span className="obs-gateway-icon">
-                <RadioTower size={18} strokeWidth={1.6} />
+                <TopologyGlyph type="gateway" size={18} />
               </span>
               <span className="obs-gateway-meta">
                 <strong>{gateway.name}</strong>

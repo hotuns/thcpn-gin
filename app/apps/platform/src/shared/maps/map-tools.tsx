@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Map } from "maplibre-gl";
 import { Download, Layers3, Ruler, Shapes, X } from "lucide-react";
-import { deviceKinds, deviceKindLabels, deviceSymbolSvg, symbolStates, type SymbolState } from "@thcpn/device-map";
+import { clusterTierSvg, primaryDeviceKinds, deviceKindLabels, deviceSymbolSvg, symbolStates, type SymbolState } from "@thcpn/device-map";
 import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, Switch, Input } from "../ui";
 import { exportCanvas, geometryMeasure, mapSourceCredit } from "./map-tools-model";
 import type { MapDraw } from "./map-draw-session";
@@ -58,6 +58,6 @@ export function MapTools({ map, open: controlledOpen, onOpenChange, renderLayout
     </section>;
   return <>
     {renderLayout ? renderLayout(trigger, panel) : <div className="map-tools" aria-label="地图工具">{trigger}{panel}</div>}
-    <Dialog open={legend} onOpenChange={setLegend}><DialogContent className="map-symbol-dialog"><DialogHeader><DialogTitle>设备图标规范</DialogTitle></DialogHeader><p>轮廓和符号表示设备类别，右上角表示资产状态；启用不等于在线。青色双边框表示选中。</p><div className="map-symbol-gallery">{deviceKinds.map(kind => <div key={kind}><img alt={deviceKindLabels[kind]} src={`data:image/svg+xml,${encodeURIComponent(deviceSymbolSvg(kind, "active"))}`} /><strong>{deviceKindLabels[kind]}</strong></div>)}</div><div className="map-symbol-status">{Object.entries(symbolStates).map(([state, meta]) => <div key={state}><img alt="" src={`data:image/svg+xml,${encodeURIComponent(deviceSymbolSvg("gateway", state as SymbolState))}`} /><span>{meta.label}</span></div>)}<div><img alt="" src={`data:image/svg+xml,${encodeURIComponent(deviceSymbolSvg("gateway", "active", true))}`} /><span>当前选中</span></div></div></DialogContent></Dialog>
+    <Dialog open={legend} onOpenChange={setLegend}><DialogContent className="map-symbol-dialog"><DialogHeader><DialogTitle>设备图标规范</DialogTitle></DialogHeader><p>微晶圆环针色彩与中心几何图形代表五大设备拓扑类别，右上角微光点代表运行状态，外层双光环代表当前选中；聚合圈按站点规模呈四阶色温递进。</p><div className="map-symbol-gallery">{primaryDeviceKinds.map(kind => <div key={kind}><img alt={deviceKindLabels[kind]} src={`data:image/svg+xml,${encodeURIComponent(deviceSymbolSvg(kind, "active"))}`} /><strong>{deviceKindLabels[kind]}</strong></div>)}</div><div className="map-symbol-status">{Object.entries(symbolStates).map(([state, meta]) => <div key={state}><img alt="" src={`data:image/svg+xml,${encodeURIComponent(deviceSymbolSvg("gateway", state as SymbolState))}`} /><span>{meta.label}</span></div>)}<div><img alt="" src={`data:image/svg+xml,${encodeURIComponent(deviceSymbolSvg("gateway", "active", true))}`} /><span>当前选中</span></div>{[[6, "2–9 台"], [24, "10–49 台"], [72, "50–99 台"], [128, "100+ 台"]].map(([n, text]) => <div key={String(n)}><img className="is-cluster" alt="" src={`data:image/svg+xml,${encodeURIComponent(clusterTierSvg(Number(n)))}`} /><span>{text}</span></div>)}</div></DialogContent></Dialog>
   </>;
 }

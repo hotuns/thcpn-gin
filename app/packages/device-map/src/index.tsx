@@ -2,10 +2,41 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import { NativeDeviceLayer } from "./native-device-layer";
+import { deviceKind, topologyGlyphSvgInner, type DeviceKind } from "./device-symbols";
 export * from "./device-symbols";
-export { NativeDeviceLayer } from "./native-device-layer";
+export { NativeDeviceLayer, deviceLayerIds, deviceSymbolFeatures } from "./native-device-layer";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./styles.css";
+
+/**
+ * Shared React vector glyph matching the exact 5 topology instrument icons on the map.
+ */
+export function TopologyGlyph({
+  type,
+  size = 16,
+  className,
+}: {
+  type: DeviceKind | string;
+  size?: number;
+  className?: string;
+}) {
+  const kind = deviceKind(type);
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+      dangerouslySetInnerHTML={{ __html: topologyGlyphSvgInner(kind, "currentColor") }}
+    />
+  );
+}
 
 export type DeviceMapPoint = { device_id: string; name: string; device_type: string; status: string; latitude?: number; longitude?: number; child_count?: number; ecosystem?: string; product?: string; category_icon?: string };
 
