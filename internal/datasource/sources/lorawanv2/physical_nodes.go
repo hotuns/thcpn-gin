@@ -13,10 +13,15 @@ import (
 )
 
 type PhysicalNode struct {
-	ID        int64   `json:"id"`
-	SN        string  `json:"sn"`
-	GatewaySN *string `json:"gateway_sn"`
-	NodeIndex *int    `json:"node_index"`
+	ID                int64      `json:"id"`
+	PhysicalNodeID    *uuid.UUID `json:"physical_node_id,omitempty"`
+	SN                string     `json:"sn"`
+	GatewaySN         *string    `json:"gateway_sn"`
+	NodeIndex         *int       `json:"node_index"`
+	ProductModelID    *uuid.UUID `json:"product_model_id,omitempty"`
+	ProductName       string     `json:"product_name,omitempty"`
+	ProductSeriesID   *uuid.UUID `json:"product_series_id,omitempty"`
+	ProductSeriesName string     `json:"product_series_name,omitempty"`
 }
 type PhysicalNodes struct {
 	GatewaySN      string         `json:"gateway_sn"`
@@ -32,17 +37,23 @@ func (s *Service) ListPhysicalNodes(ctx context.Context, deviceID uuid.UUID) (Ph
 		return PhysicalNodes{}, err
 	}
 	result := PhysicalNodes{GatewaySN: ref.GatewaySN, Data: []PhysicalNode{}}
-	rows, err := s.DB.Query(ctx, `SELECT external_id,sn,node_index FROM lorawan_physical_nodes
-		WHERE data_source_id=$1 AND gateway_device_id=$2 ORDER BY node_index`, ref.DataSourceID, deviceID)
+	rows, err := s.DB.Query(ctx, `SELECT n.id, n.external_id, n.sn, n.node_index,
+		n.product_model_id, COALESCE(pm.name_zh, ''), ps.id, COALESCE(ps.name_zh, '')
+		FROM lorawan_physical_nodes n
+		LEFT JOIN product_models pm ON pm.id = n.product_model_id
+		LEFT JOIN product_series ps ON ps.id = pm.series_id
+		WHERE n.data_source_id=$1 AND n.gateway_device_id=$2 ORDER BY n.node_index`, ref.DataSourceID, deviceID)
 	if err != nil {
 		return result, err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var physicalID uuid.UUID
 		node := PhysicalNode{GatewaySN: &result.GatewaySN}
-		if err := rows.Scan(&node.ID, &node.SN, &node.NodeIndex); err != nil {
+		if err := rows.Scan(&physicalID, &node.ID, &node.SN, &node.NodeIndex, &node.ProductModelID, &node.ProductName, &node.ProductSeriesID, &node.ProductSeriesName); err != nil {
 			return result, err
 		}
+		node.PhysicalNodeID = &physicalID
 		result.Data = append(result.Data, node)
 	}
 	if err := rows.Err(); err != nil {

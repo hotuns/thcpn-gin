@@ -1,4 +1,4 @@
-export { deviceProductFilters, matchesDeviceProduct } from "./product-catalog";
+export { deviceProductFilters, matchesDeviceProduct, resolveDeviceBusinessType } from "./product-catalog";
 import type { InspectionDevice, InspectionEvent, InspectionMetric, InspectionOverview, InspectionTemplate } from "./device-inspection";
 export type { InspectionDevice, InspectionEvent, InspectionKind, InspectionMetric, InspectionOverview, InspectionTemplate } from "./device-inspection";
 export * from "./runtime-status";
@@ -43,6 +43,13 @@ export type DemoAccountDevice = { id: string; name: string; asset_no: string; de
 export type LoginVisual = { id: string; url: string; original_filename: string; created_at: string };
 export type DeviceProfile = Schema<"DeviceProfile">;
 export type DeviceProfileImage = Schema<"DeviceProfileImage">;
+export type ProductBusinessType = Schema<"ProductBusinessType">;
+export type ProductTargetKind = Schema<"ProductTargetKind">;
+export type ProductSourceFamily = Schema<"ProductSourceFamily">;
+export type ProductSeries = Schema<"ProductSeries">;
+export type ProductModel = Schema<"ProductModel">;
+export type ProductCatalog = Schema<"ProductCatalogResponse">;
+export type PhysicalNodeProductUpdate = Schema<"PhysicalNodeProductUpdate">;
 export type DeviceTaxonomyTerm = Schema<"DeviceTaxonomyTerm">;
 export type DeviceEnvironmentValues = Schema<"DeviceEnvironmentValues">;
 export type DeviceEnvironment = Schema<"DeviceEnvironment">;
@@ -894,6 +901,7 @@ export const api = {
     environment: (id: string) => request<DeviceEnvironment>(`/api/v1/devices/${encodeURIComponent(id)}/environment`),
     updateEnvironment: (id: string, payload: JsonRecord) => jsonRequest<DeviceEnvironment>(`/api/v1/devices/${encodeURIComponent(id)}/environment`, "PATCH", payload),
     taxonomy: () => request<ListResponse<DeviceTaxonomyTerm>>("/api/v1/device-taxonomy/catalog"),
+    productCatalog: () => request<ProductCatalog>("/api/v1/product-catalog"),
     map: (workspaceId: string, includeChildren = false) => request<DeviceMapResult>(`/api/v1/device-map?workspace_id=${encodeURIComponent(workspaceId)}&include_children=${includeChildren}`),
     samplingProfile: (id: string) =>
       request<SamplingProfile>(
@@ -1473,6 +1481,12 @@ export const api = {
       request<{items: Array<{id: number; sn: string}>}>(`/api/v1/admin/data-sources/${encodeURIComponent(sourceId)}/lorawan-v2/node-deletions`),
     sourcePhysicalNodes: (sourceId:string,input:JsonRecord={}) => request<JsonRecord>(`/api/v1/admin/data-sources/${encodeURIComponent(sourceId)}/lorawan-v2/nodes${queryString(input as Record<string,string|number|boolean>)}`),
     registerPhysicalNode: (sourceId:string,input:JsonRecord) => jsonRequest<JsonRecord>(`/api/v1/admin/data-sources/${encodeURIComponent(sourceId)}/lorawan-v2/nodes`,"POST",input),
+    updatePhysicalNodeProduct: (sourceId: string, nodeId: string | number, productModelId: string | null) =>
+      jsonRequest<PhysicalNodeProductUpdate>(
+        `/api/v1/admin/data-sources/${encodeURIComponent(sourceId)}/lorawan-v2/nodes/${encodeURIComponent(String(nodeId))}`,
+        "PATCH",
+        { product_model_id: productModelId },
+      ),
     physicalNodeGateways: (sourceId:string) => request<{items:Array<{id:string;name:string;sn:string}>}>(`/api/v1/admin/data-sources/${encodeURIComponent(sourceId)}/lorawan-v2/node-gateways`),
     previewPhysicalNodeCSV: (csv:string, skipFirstRow=false) => jsonRequest<{items:Array<{line:number;sn:string;node_index:number;error?:string}>}>("/api/v1/admin/lorawan-v2/nodes/csv-preview","POST",{csv,skip_first_row:skipFirstRow}),
     nodeDiscoveries: (id: string, page = 1, pageSize = 20) =>
@@ -1648,6 +1662,11 @@ export const api = {
     deviceTaxonomy: () => request<ListResponse<DeviceTaxonomyTerm>>("/api/v1/admin/metadata/device-taxonomy"),
     upsertDeviceTaxonomy: (payload: JsonRecord) => jsonRequest<DeviceTaxonomyTerm>("/api/v1/admin/metadata/device-taxonomy", "POST", payload),
     deleteDeviceTaxonomy: (id: string) => request<void>(`/api/v1/admin/metadata/device-taxonomy/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    productCatalog: () => request<ProductCatalog>("/api/v1/admin/metadata/product-catalog"),
+    upsertProductSeries: (payload: JsonRecord) => jsonRequest<ProductSeries>("/api/v1/admin/metadata/product-series", "POST", payload),
+    deleteProductSeries: (id: string) => request<void>(`/api/v1/admin/metadata/product-series/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    upsertProductModel: (payload: JsonRecord) => jsonRequest<ProductModel>("/api/v1/admin/metadata/product-models", "POST", payload),
+    deleteProductModel: (id: string) => request<void>(`/api/v1/admin/metadata/product-models/${encodeURIComponent(id)}`, { method: "DELETE" }),
     deviceMap: (includeChildren = false) => request<DeviceMapResult>(`/api/v1/admin/device-map?include_children=${includeChildren}`),
     sensorTemplates: (id: string, input: JsonRecord = {}) =>
       request<SensorTemplateListResponse>(

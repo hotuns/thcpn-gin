@@ -43,19 +43,20 @@ type createDeviceRequest struct {
 }
 
 type updateDeviceRequest struct {
-	HardwareSN       *string   `json:"hardware_sn"`
-	ICCID            *string   `json:"iccid"`
-	ProjectID        *string   `json:"project_id"`
-	SiteID           *string   `json:"site_id"`
-	ProductID        *string   `json:"product_id"`
-	ProductTermID    *string   `json:"product_term_id"`
-	Name             *string   `json:"name"`
-	Status           *string   `json:"status"`
-	DeviceType       *string   `json:"device_type"`
-	Capabilities     *[]string `json:"capabilities"`
-	ProjectIDSet     bool      `json:"-"`
-	SiteIDSet        bool      `json:"-"`
-	ProductTermIDSet bool      `json:"-"`
+	HardwareSN        *string   `json:"hardware_sn"`
+	ICCID             *string   `json:"iccid"`
+	ProjectID         *string   `json:"project_id"`
+	SiteID            *string   `json:"site_id"`
+	ProductID         *string   `json:"product_id"`
+	ProductModelID    *string   `json:"product_model_id"`
+	ProductTermID     *string   `json:"product_term_id"`
+	Name              *string   `json:"name"`
+	Status            *string   `json:"status"`
+	DeviceType        *string   `json:"device_type"`
+	Capabilities      *[]string `json:"capabilities"`
+	ProjectIDSet      bool      `json:"-"`
+	SiteIDSet         bool      `json:"-"`
+	ProductModelIDSet bool      `json:"-"`
 }
 
 func (r *updateDeviceRequest) UnmarshalJSON(data []byte) error {
@@ -71,7 +72,7 @@ func (r *updateDeviceRequest) UnmarshalJSON(data []byte) error {
 	*r = updateDeviceRequest(value)
 	_, r.ProjectIDSet = fields["project_id"]
 	_, r.SiteIDSet = fields["site_id"]
-	_, r.ProductTermIDSet = fields["product_term_id"]
+	_, r.ProductModelIDSet = fields["product_model_id"]
 	return nil
 }
 
@@ -222,6 +223,10 @@ func (h *Handler) AdminUpdate(c *gin.Context) {
 		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid request body"))
 		return
 	}
+	if !req.ProductModelIDSet && req.ProductTermID != nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "产品型号目录已更新，请刷新页面并重新选择型号"))
+		return
+	}
 	if req.ICCID == nil && req.HardwareSN == nil && h.updateNodeDeviceName(c, deviceID, req, true) {
 		return
 	}
@@ -229,25 +234,25 @@ func (h *Handler) AdminUpdate(c *gin.Context) {
 		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "assignment is managed by separate admin actions"))
 		return
 	}
-	var productTermID *uuid.UUID
-	if req.ProductTermID != nil && strings.TrimSpace(*req.ProductTermID) != "" {
-		parsed, ok := parseUUIDValue(strings.TrimSpace(*req.ProductTermID), "product_term_id", c)
+	var productModelID *uuid.UUID
+	if req.ProductModelID != nil && strings.TrimSpace(*req.ProductModelID) != "" {
+		parsed, ok := parseUUIDValue(strings.TrimSpace(*req.ProductModelID), "product_model_id", c)
 		if !ok {
 			return
 		}
-		productTermID = &parsed
+		productModelID = &parsed
 	}
 	result, err := h.service.AdminUpdate(c.Request.Context(), AdminUpdateInput{
-		HardwareSN:       req.HardwareSN,
-		ICCID:            req.ICCID,
-		DeviceID:         deviceID,
-		ProductID:        req.ProductID,
-		ProductTermID:    productTermID,
-		ProductTermIDSet: req.ProductTermIDSet,
-		Name:             req.Name,
-		Status:           req.Status,
-		DeviceType:       req.DeviceType,
-		Capabilities:     req.Capabilities,
+		HardwareSN:        req.HardwareSN,
+		ICCID:             req.ICCID,
+		DeviceID:          deviceID,
+		ProductID:         req.ProductID,
+		ProductModelID:    productModelID,
+		ProductModelIDSet: req.ProductModelIDSet,
+		Name:              req.Name,
+		Status:            req.Status,
+		DeviceType:        req.DeviceType,
+		Capabilities:      req.Capabilities,
 	})
 	if err != nil {
 		if !h.record(c, audit.RecordInput{

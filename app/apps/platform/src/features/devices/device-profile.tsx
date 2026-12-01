@@ -29,6 +29,7 @@ import {
   type DeviceTaxonomyTerm,
   type DeviceProfileImage,
   type JsonRecord,
+  type ProductCatalog,
 } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { Badge, Button, Input, Panel, SelectInput, Sheet, SheetContent, SheetTitle, StateView, Textarea, useConfirm } from "../../shared/ui";
@@ -75,6 +76,7 @@ export function DeviceProfileTab({
   });
   const environmentQuery = useQuery({ queryKey: workspaceQueryKey(workspaceId,"device",device.id,"environment"), queryFn:()=>api.devices.environment(device.id) });
   const taxonomyQuery = useQuery({ queryKey:["device-taxonomy"], queryFn:api.devices.taxonomy });
+  const productCatalogQuery = useQuery({ queryKey:["product-catalog"], queryFn:api.devices.productCatalog });
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey }),
@@ -375,6 +377,8 @@ export function DeviceProfileTab({
           profile={profile}
           environment={environmentQuery.data}
           terms={taxonomyQuery.data?.items ?? []}
+          productCatalog={productCatalogQuery.data}
+          sourceFamily={device.source_family}
           busy={busy}
           onClose={() => setEditing(false)}
           onSubmit={async (payload, environmentPayload) => {
@@ -533,11 +537,13 @@ function PlacementEditor({ device, projects, sites, busy, onClose, onSubmit }: {
   );
 }
 
-function ProfileEditor({ section, profile, environment, terms, busy, onClose, onSubmit }: {
+function ProfileEditor({ section, profile, environment, terms, productCatalog, sourceFamily, busy, onClose, onSubmit }: {
   section: "basic" | "observation";
   profile: Awaited<ReturnType<typeof api.devices.profile>>;
   environment?: DeviceEnvironment;
   terms: DeviceTaxonomyTerm[];
+  productCatalog?: ProductCatalog;
+  sourceFamily?: string;
   busy: boolean;
   onClose: () => void;
   onSubmit: (payload: JsonRecord, environmentPayload: JsonRecord) => Promise<void>;
@@ -550,14 +556,24 @@ function ProfileEditor({ section, profile, environment, terms, busy, onClose, on
   const currentModel = environment?.direct.product;
   const currentSeries = environment?.direct.product_series;
   const [series, setSeries] = useState(currentSeries?.id ?? (currentModel ? "legacy" : ""));
-  const seriesOptions = terms.filter(term => term.kind === "product_series");
-  const modelOptions = terms.filter(term => term.kind === "product" && term.parent_id === series);
+  const availableModels = (productCatalog?.models ?? []).filter(
+    (model) =>
+      model.id === currentModel?.id ||
+      (!sourceFamily || model.source_family === sourceFamily),
+  );
+  const seriesWithModels = new Set(availableModels.map((model) => model.series_id));
+  const seriesOptions = (productCatalog?.series ?? []).filter(
+    (item) =>
+      item.id === currentSeries?.id ||
+      (item.target_kind === "device" && seriesWithModels.has(item.id)),
+  );
+  const modelOptions = availableModels.filter((model) => model.series_id === series);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void onSubmit({
       description: description.trim() || null,
       location_text: locationText.trim() || null,
-    }, { ecosystem_term_id: ecosystem || null, product_term_id: product || null });
+    }, { ecosystem_term_id: ecosystem || null, product_model_id: product || null });
   };
   return (
     <Sheet open onOpenChange={(open) => !open && !busy && onClose()}>

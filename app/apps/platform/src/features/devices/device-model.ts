@@ -1,4 +1,4 @@
-import { deviceTopologyRoleLabel, type Device, type DeviceTaxonomyTerm, type JsonRecord, type THCPNLatestAttributesResponse } from "@thcpn/api";
+import { resolveDeviceBusinessType, type Device, type DeviceTaxonomyTerm, type JsonRecord, type ProductBusinessType, type THCPNLatestAttributesResponse } from "@thcpn/api";
 import { platformEdition } from "../../app/edition";
 
 export type DeviceCategory = "gateway" | "gateway_node" | "camera" | "carbon_sink" | "standalone";
@@ -45,12 +45,20 @@ export const matchesDeviceType = (
   deviceType?: Pick<DeviceTaxonomyTerm, "id">,
 ) => !selectedTypeId || deviceType?.id === selectedTypeId;
 
-export const deviceModelLabel = (device: Pick<Device, "device_type" | "source_family">) =>
-  device.device_type === "gateway"
-    ? device.source_family === "lorawan_v2"
-      ? "LoRa V2 网关"
-      : "THCPN 组网站网关"
-    : deviceTopologyRoleLabel(device.device_type);
+const businessTypeLabelMap: Record<ProductBusinessType, string> = {
+  standalone: "独立站",
+  network: "组网站",
+  carbon: "碳汇站",
+  camera: "视频站",
+};
+
+export const deviceBusinessCategory = (
+  device: Pick<Device, "business_type" | "device_type" | "source_family">,
+): ProductBusinessType => resolveDeviceBusinessType(device);
+
+export const deviceModelLabel = (
+  device: Pick<Device, "business_type" | "device_type" | "source_family">,
+) => businessTypeLabelMap[resolveDeviceBusinessType(device)];
 
 export const numericAttributeValue = (
   attribute?: THCPNLatestAttributesResponse["attributes"][string],

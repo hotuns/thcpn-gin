@@ -8,7 +8,7 @@ import { adminEdition } from "./edition";
 
 const fields = [
   { key: "ecosystem", name: "ecosystem_term_id", label: "生态分类", kind: "ecosystem" },
-  { key: "product", name: "product_term_id", label: "产品型号", kind: "product" },
+  { key: "product", name: "product_model_id", label: "产品型号", kind: "product" },
 ] as const;
 
 const editLabels = {
@@ -111,7 +111,12 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
   const project = Form.useWatch("project_id", form);
   const operation = Form.useWatch("operation", form);
   const definition = fields.find(field => field.key === mode);
-  const terms = useQuery({ queryKey: ["admin", "device-taxonomy"], queryFn: api.admin.deviceTaxonomy, enabled: !!definition });
+  const terms = useQuery({ queryKey: ["admin", "device-taxonomy"], queryFn: api.admin.deviceTaxonomy, enabled: mode === "ecosystem" });
+  const productCatalog = useQuery({ queryKey: ["admin", "product-catalog"], queryFn: api.admin.productCatalog, enabled: mode === "product" });
+  const sharedSourceFamily = (() => {
+    const families = new Set(targets.map(device => String(device.source_family ?? "")).filter(Boolean));
+    return families.size === 1 ? [...families][0] : undefined;
+  })();
   const workspaces = useQuery({ queryKey: ["admin", "workspaces", "assignment"], queryFn: api.workspaces.adminList, enabled: mode === "assign" });
   useEffect(() => {
     if (!adminEdition.showWorkspaceAssignment && mode === "assign" && !workspace && workspaces.data?.items?.[0]?.id) {
@@ -124,7 +129,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
   const editLabelFor = (key: keyof typeof editLabels) =>
     key === "assign" && !adminEdition.showWorkspaceAssignment ? "分配项目 / 站点" : editLabels[key];
   const label = definition?.label ?? (mode && mode in editLabels ? editLabelFor(mode as keyof typeof editLabels) : "");
-  const optionsError = definition ? terms.error : mode === "assign" ? workspaces.error || projects.error || sites.error : null;
+  const optionsError = mode === "ecosystem" ? terms.error : mode === "product" ? productCatalog.error : mode === "assign" ? workspaces.error || projects.error || sites.error : null;
   const failed = results.filter(result => result.outcome === "failed");
   const skipped = results.filter(result => result.outcome === "skipped").length;
   const busy = !!processing;
@@ -275,8 +280,8 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
               { value: "clear", label: mode === "ecosystem" ? "沿用网关或样地" : "清空产品型号" },
             ]} /></Form.Item>
             {operation === "set" && <Form.Item name="classification_value" label={definition.label} rules={[{ required: true, message: `请选择${definition.label}` }]}>
-              {mode === "product" ? <ProductModelPicker terms={terms.data?.items ?? []} /> : <Select showSearch optionFilterProp="label" loading={terms.isLoading} options={(terms.data?.items ?? [])
-                .filter(term => term.kind === definition.kind && term.status === "active")
+              {mode === "product" ? <ProductModelPicker catalog={productCatalog.data} targetKind="device" sourceFamily={sharedSourceFamily} /> : <Select showSearch optionFilterProp="label" loading={terms.isLoading} options={(terms.data?.items ?? [])
+                .filter(term => term.kind === "ecosystem" && term.status === "active")
                 .map(term => ({ value: term.id, label: term.name_zh }))} />}
             </Form.Item>}
           </> : mode === "delivery" ? <>

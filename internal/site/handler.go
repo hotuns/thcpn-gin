@@ -266,6 +266,16 @@ func (h *Handler) Update(c *gin.Context) {
 		ecosystemTermID = &parsed
 	}
 
+	actorType := "user"
+	if actor.IsSystemAdmin {
+		actorType = "system_admin"
+	}
+	var actorID *uuid.UUID
+	if actor.UserID != uuid.Nil {
+		id := actor.UserID
+		actorID = &id
+	}
+
 	result, err := h.service.Update(c.Request.Context(), UpdateInput{
 		SiteID:             siteID,
 		Name:               req.Name,
@@ -280,6 +290,8 @@ func (h *Handler) Update(c *gin.Context) {
 		EcosystemTermID:    ecosystemTermID,
 		EcosystemTermIDSet: req.EcosystemTermIDSet,
 		Status:             req.Status,
+		ActorID:            actorID,
+		ActorType:          actorType,
 	})
 	if err != nil {
 		if !h.record(c, audit.RecordInput{

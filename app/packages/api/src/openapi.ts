@@ -886,6 +886,7 @@ export interface paths {
                         sn: string;
                         gateway_device_id?: components["schemas"]["UUID"];
                         node_index?: number;
+                        product_model_id?: components["schemas"]["UUID"];
                     };
                 };
             };
@@ -915,6 +916,28 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/data-sources/{data_source_id}/lorawan-v2/nodes/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Data source UUID. */
+                data_source_id: components["parameters"]["DataSourceID"];
+                /** @description Physical node UUID (physical_node_id) or upstream numeric external_id */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set or clear the product model of a LoRaWAN physical node */
+        patch: operations["adminUpdateLoRaWANPhysicalNode"];
         trace?: never;
     };
     "/api/v1/admin/data-sources/{data_source_id}/lorawan-v2/node-gateways": {
@@ -3279,6 +3302,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/metadata/product-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all product series and product models (including inactive) */
+        get: operations["adminGetProductCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/metadata/product-series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create or update a product series */
+        post: operations["adminUpsertProductSeries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/metadata/product-series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an unused product series */
+        delete: operations["adminDeleteProductSeries"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/metadata/product-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create or update a product model */
+        post: operations["adminUpsertProductModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/metadata/product-models/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an unused product model */
+        delete: operations["adminDeleteProductModel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/device-inspection": {
         parameters: {
             query?: never;
@@ -4466,8 +4574,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List active device classification terms */
+        /** List active ecosystem classification terms */
         get: operations["listDeviceTaxonomy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/product-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active product series and product models */
+        get: operations["getProductCatalog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8206,10 +8331,11 @@ export interface components {
             source_status?: string;
             features?: string[];
             product_id?: string;
-            product_term_id?: components["schemas"]["UUID"];
+            product_model_id?: components["schemas"]["UUID"];
             product_series_id?: components["schemas"]["UUID"];
             product_series_name?: string;
             product_name?: string;
+            business_type?: components["schemas"]["ProductBusinessType"];
             /**
              * @deprecated
              * @description Legacy platform serial number. Use asset_no to identify the asset in platform clients.
@@ -8316,15 +8442,84 @@ export interface components {
         DeviceProfileImageListResponse: {
             items: components["schemas"]["DeviceProfileImage"][];
         };
+        /** @enum {string} */
+        ProductBusinessType: "standalone" | "network" | "carbon" | "camera";
+        /** @enum {string} */
+        ProductTargetKind: "device" | "node";
+        /** @enum {string} */
+        ProductSourceFamily: "thcpn" | "lorawan_v2" | "carbon" | "camera";
+        ProductSeries: {
+            id: components["schemas"]["UUID"];
+            code: string;
+            name_zh: string;
+            name_en: string;
+            business_type: components["schemas"]["ProductBusinessType"];
+            target_kind: components["schemas"]["ProductTargetKind"];
+            /** @enum {string} */
+            status: "active" | "inactive";
+            sort_order: number;
+            system_defined: boolean;
+        };
+        SaveProductSeriesRequest: {
+            id?: components["schemas"]["UUID"];
+            /** @description Generated when omitted on creation. Immutable after creation. */
+            code?: string;
+            name_zh: string;
+            name_en?: string;
+            business_type: components["schemas"]["ProductBusinessType"];
+            target_kind?: components["schemas"]["ProductTargetKind"];
+            /** @enum {string} */
+            status?: "active" | "inactive";
+            sort_order?: number;
+        };
+        ProductModel: {
+            id: components["schemas"]["UUID"];
+            series_id: components["schemas"]["UUID"];
+            code: string;
+            name_zh: string;
+            name_en: string;
+            source_family: components["schemas"]["ProductSourceFamily"];
+            /** @enum {string} */
+            status: "active" | "inactive";
+            sort_order: number;
+            system_defined: boolean;
+        };
+        SaveProductModelRequest: {
+            id?: components["schemas"]["UUID"];
+            series_id: components["schemas"]["UUID"];
+            /** @description Generated when omitted on creation. Immutable after creation. */
+            code?: string;
+            name_zh: string;
+            name_en?: string;
+            source_family: components["schemas"]["ProductSourceFamily"];
+            /** @enum {string} */
+            status?: "active" | "inactive";
+            sort_order?: number;
+        };
+        ProductCatalogResponse: {
+            series: components["schemas"]["ProductSeries"][];
+            models: components["schemas"]["ProductModel"][];
+        };
+        PhysicalNodeProductUpdate: {
+            physical_node_id: components["schemas"]["UUID"];
+            /** Format: int64 */
+            id: number;
+            sn: string;
+            /** Format: uuid */
+            product_model_id?: string | null;
+            product_name?: string;
+            product_series_id?: components["schemas"]["UUID"];
+            product_series_name?: string;
+        };
         SaveDeviceTaxonomyTerm: {
             id?: components["schemas"]["UUID"];
             /** @enum {string} */
-            kind: "ecosystem" | "product_series" | "product";
+            kind: "ecosystem";
             /** @description Generated when omitted on creation. Immutable after creation. */
             code?: string;
             name_zh: string;
             name_en: string;
-            /** @description Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs. */
+            /** @description Optional parent ecosystem term. */
             parent_id?: components["schemas"]["UUID"];
             /** @enum {string} */
             status?: "active" | "inactive";
@@ -8334,11 +8529,11 @@ export interface components {
         DeviceTaxonomyTerm: {
             id: components["schemas"]["UUID"];
             /** @enum {string} */
-            kind: "ecosystem" | "product_series" | "product";
+            kind: "ecosystem";
             code: string;
             name_zh: string;
             name_en: string;
-            /** @description Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs. */
+            /** @description Optional parent ecosystem term. */
             parent_id?: components["schemas"]["UUID"];
             /** @enum {string} */
             status: "active" | "inactive";
@@ -8351,8 +8546,8 @@ export interface components {
         };
         DeviceEnvironmentValues: {
             ecosystem?: components["schemas"]["DeviceTaxonomyTerm"];
-            product_series?: components["schemas"]["DeviceTaxonomyTerm"];
-            product?: components["schemas"]["DeviceTaxonomyTerm"];
+            product_series?: components["schemas"]["ProductSeries"];
+            product?: components["schemas"]["ProductModel"];
             /** Format: double */
             altitude_m?: number;
         };
@@ -8387,7 +8582,7 @@ export interface components {
             /** Format: uuid */
             ecosystem_term_id?: string | null;
             /** Format: uuid */
-            product_term_id?: string | null;
+            product_model_id?: string | null;
             /** @deprecated */
             overridden_fields?: "ecosystem"[];
         };
@@ -8404,6 +8599,7 @@ export interface components {
             /** @description Platform asset number of the device or physical node */
             asset_no: string;
             device_type: string;
+            business_type?: components["schemas"]["ProductBusinessType"];
             status: string;
             workspace_id?: components["schemas"]["UUID"];
             site_id?: components["schemas"]["UUID"];
@@ -8741,6 +8937,10 @@ export interface components {
             /** @description Current physical node only; does not attribute historical samples */
             node_sn?: string;
             physical_node_id?: components["schemas"]["UUID"];
+            product_model_id?: components["schemas"]["UUID"];
+            product_name?: string;
+            product_series_id?: components["schemas"]["UUID"];
+            product_series_name?: string;
             /** @description A physical SN is currently bound to this gateway and node index. */
             bound?: boolean;
             /** @description Explicitly registered current V2 node whose physical SN is unknown. */
@@ -8846,7 +9046,7 @@ export interface components {
             iccid?: string;
             name?: string;
             /** Format: uuid */
-            product_term_id?: string | null;
+            product_model_id?: string | null;
             status?: components["schemas"]["DeviceStatus"];
             device_type?: components["schemas"]["DeviceTopologyRole"];
             capabilities?: components["schemas"]["DeviceCapabilityCode"][];
@@ -10612,6 +10812,41 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    adminUpdateLoRaWANPhysicalNode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Data source UUID. */
+                data_source_id: components["parameters"]["DataSourceID"];
+                /** @description Physical node UUID (physical_node_id) or upstream numeric external_id */
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    product_model_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated physical node product model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhysicalNodeProductUpdate"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     listAdminLoRaWANNodeDiscoveries: {
@@ -13785,6 +14020,116 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    adminGetProductCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Full product catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductCatalogResponse"];
+                };
+            };
+        };
+    };
+    adminUpsertProductSeries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveProductSeriesRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved product series. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductSeries"];
+                };
+            };
+        };
+    };
+    adminDeleteProductSeries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product series deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminUpsertProductModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveProductModelRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved product model. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductModel"];
+                };
+            };
+        };
+    };
+    adminDeleteProductModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product model deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
     adminDeviceInspectionOverview: {
         parameters: {
             query?: {
@@ -15834,13 +16179,33 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Active taxonomy catalog. */
+            /** @description Active ecosystem taxonomy catalog. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["DeviceTaxonomyListResponse"];
+                };
+            };
+        };
+    };
+    getProductCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active product catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductCatalogResponse"];
                 };
             };
         };

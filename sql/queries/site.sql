@@ -7,11 +7,9 @@ INSERT INTO sites (
     location_text,
     latitude,
     longitude,
-    ecosystem_term_id,
-    altitude_m,
     created_by
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, workspace_id, project_id, name, description, location_text, latitude, longitude, status, created_by, created_at, updated_at, ecosystem_term_id, altitude_m;
 
 -- name: GetSite :one
@@ -43,9 +41,25 @@ SET name = $2,
     location_text = $4,
     latitude = $5,
     longitude = $6,
-    ecosystem_term_id = $7,
-    altitude_m = $8,
-    status = $9,
+    status = $7,
     updated_at = now()
 WHERE id = $1
 RETURNING id, workspace_id, project_id, name, description, location_text, latitude, longitude, status, created_by, created_at, updated_at, ecosystem_term_id, altitude_m;
+
+-- name: UpsertSiteProfile :one
+INSERT INTO site_profiles (
+    site_id,
+    ecosystem_term_id,
+    altitude_m,
+    updated_by,
+    updated_actor_type
+)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (site_id)
+DO UPDATE SET
+    ecosystem_term_id = EXCLUDED.ecosystem_term_id,
+    altitude_m = EXCLUDED.altitude_m,
+    updated_by = COALESCE(EXCLUDED.updated_by, site_profiles.updated_by),
+    updated_actor_type = COALESCE(EXCLUDED.updated_actor_type, site_profiles.updated_actor_type),
+    updated_at = now()
+RETURNING site_id, ecosystem_term_id, altitude_m, updated_by, updated_actor_type, created_at, updated_at;

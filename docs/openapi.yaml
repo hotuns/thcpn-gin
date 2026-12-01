@@ -455,12 +455,39 @@ paths:
                 sn: {type: string, minLength: 1, maxLength: 64}
                 gateway_device_id: {$ref: "#/components/schemas/UUID"}
                 node_index: {type: integer, minimum: 1, maximum: 254}
+                product_model_id: {$ref: "#/components/schemas/UUID"}
       responses:
         "200": {description: Inspect status completed/partial/unknown and created/bound flags; do not repeat creation after partial success, content: {application/json: {schema: {$ref: "#/components/schemas/LoRaWANV2Payload"}}}}
         "400": {$ref: "#/components/responses/InvalidArgument"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "409": {$ref: "#/components/responses/Conflict"}
         "502": {description: Source result unconfirmed; inspect inventory before retry}
+  /api/v1/admin/data-sources/{data_source_id}/lorawan-v2/nodes/{node_id}:
+    parameters:
+      - {$ref: "#/components/parameters/DataSourceID"}
+      - name: node_id
+        in: path
+        required: true
+        description: Physical node UUID (physical_node_id) or upstream numeric external_id
+        schema: {type: string}
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateLoRaWANPhysicalNode
+      summary: Set or clear the product model of a LoRaWAN physical node
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_model_id: {type: [string, "null"], format: uuid}
+      responses:
+        "200": {description: Updated physical node product model, content: {application/json: {schema: {$ref: "#/components/schemas/PhysicalNodeProductUpdate"}}}}
+        "400": {$ref: "#/components/responses/InvalidArgument"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/admin/data-sources/{data_source_id}/lorawan-v2/node-gateways:
     parameters:
       - {$ref: "#/components/parameters/DataSourceID"}
@@ -2943,6 +2970,52 @@ paths:
       responses:
         "204": { description: Classification term deleted. }
         "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/admin/metadata/product-catalog:
+    get:
+      tags: [Admin]
+      operationId: adminGetProductCatalog
+      summary: List all product series and product models (including inactive)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Full product catalog., content: { application/json: { schema: { $ref: "#/components/schemas/ProductCatalogResponse" } } } }
+  /api/v1/admin/metadata/product-series:
+    post:
+      tags: [Admin]
+      operationId: adminUpsertProductSeries
+      summary: Create or update a product series
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaveProductSeriesRequest" } } } }
+      responses:
+        "200": { description: Saved product series., content: { application/json: { schema: { $ref: "#/components/schemas/ProductSeries" } } } }
+  /api/v1/admin/metadata/product-series/{series_id}:
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteProductSeries
+      summary: Delete an unused product series
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: series_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+      responses:
+        "204": { description: Product series deleted. }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/admin/metadata/product-models:
+    post:
+      tags: [Admin]
+      operationId: adminUpsertProductModel
+      summary: Create or update a product model
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SaveProductModelRequest" } } } }
+      responses:
+        "200": { description: Saved product model., content: { application/json: { schema: { $ref: "#/components/schemas/ProductModel" } } } }
+  /api/v1/admin/metadata/product-models/{model_id}:
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteProductModel
+      summary: Delete an unused product model
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: model_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+      responses:
+        "204": { description: Product model deleted. }
+        "409": { $ref: "#/components/responses/Conflict" }
   /api/v1/admin/device-inspection:
     get:
       tags: [Admin]
@@ -4870,12 +4943,22 @@ paths:
     get:
       tags: [Devices]
       operationId: listDeviceTaxonomy
-      summary: List active device classification terms
+      summary: List active ecosystem classification terms
       security: [{ bearerAuth: [] }, { devUserHeader: [] }]
       responses:
         "200":
-          description: Active taxonomy catalog.
+          description: Active ecosystem taxonomy catalog.
           content: { application/json: { schema: { $ref: "#/components/schemas/DeviceTaxonomyListResponse" } } }
+  /api/v1/product-catalog:
+    get:
+      tags: [Devices]
+      operationId: getProductCatalog
+      summary: List active product series and product models
+      security: [{ bearerAuth: [] }, { devUserHeader: [] }]
+      responses:
+        "200":
+          description: Active product catalog.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ProductCatalogResponse" } } }
   /api/v1/device-map:
     get:
       tags: [Devices]
@@ -10697,12 +10780,14 @@ components:
           items: {type: string}
         product_id:
           type: string
-        product_term_id:
+        product_model_id:
           $ref: "#/components/schemas/UUID"
         product_series_id: { $ref: "#/components/schemas/UUID" }
         product_series_name: { type: string }
         product_name:
           type: string
+        business_type:
+          $ref: "#/components/schemas/ProductBusinessType"
         serial_no:
           type: string
           deprecated: true
@@ -10848,18 +10933,94 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/DeviceProfileImage" }
+    ProductBusinessType:
+      type: string
+      enum: [standalone, network, carbon, camera]
+    ProductTargetKind:
+      type: string
+      enum: [device, node]
+    ProductSourceFamily:
+      type: string
+      enum: [thcpn, lorawan_v2, carbon, camera]
+    ProductSeries:
+      type: object
+      required: [id, code, name_zh, name_en, business_type, target_kind, status, sort_order, system_defined]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string }
+        name_zh: { type: string }
+        name_en: { type: string }
+        business_type: { $ref: "#/components/schemas/ProductBusinessType" }
+        target_kind: { $ref: "#/components/schemas/ProductTargetKind" }
+        status: { type: string, enum: [active, inactive] }
+        sort_order: { type: integer }
+        system_defined: { type: boolean }
+    SaveProductSeriesRequest:
+      type: object
+      required: [name_zh, business_type]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string, description: Generated when omitted on creation. Immutable after creation. }
+        name_zh: { type: string }
+        name_en: { type: string }
+        business_type: { $ref: "#/components/schemas/ProductBusinessType" }
+        target_kind: { $ref: "#/components/schemas/ProductTargetKind" }
+        status: { type: string, enum: [active, inactive] }
+        sort_order: { type: integer }
+    ProductModel:
+      type: object
+      required: [id, series_id, code, name_zh, name_en, source_family, status, sort_order, system_defined]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        series_id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string }
+        name_zh: { type: string }
+        name_en: { type: string }
+        source_family: { $ref: "#/components/schemas/ProductSourceFamily" }
+        status: { type: string, enum: [active, inactive] }
+        sort_order: { type: integer }
+        system_defined: { type: boolean }
+    SaveProductModelRequest:
+      type: object
+      required: [series_id, name_zh, source_family]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        series_id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string, description: Generated when omitted on creation. Immutable after creation. }
+        name_zh: { type: string }
+        name_en: { type: string }
+        source_family: { $ref: "#/components/schemas/ProductSourceFamily" }
+        status: { type: string, enum: [active, inactive] }
+        sort_order: { type: integer }
+    ProductCatalogResponse:
+      type: object
+      required: [series, models]
+      properties:
+        series: { type: array, items: { $ref: "#/components/schemas/ProductSeries" } }
+        models: { type: array, items: { $ref: "#/components/schemas/ProductModel" } }
+    PhysicalNodeProductUpdate:
+      type: object
+      required: [physical_node_id, id, sn]
+      properties:
+        physical_node_id: { $ref: "#/components/schemas/UUID" }
+        id: { type: integer, format: int64 }
+        sn: { type: string }
+        product_model_id: { type: [string, "null"], format: uuid }
+        product_name: { type: string }
+        product_series_id: { $ref: "#/components/schemas/UUID" }
+        product_series_name: { type: string }
     SaveDeviceTaxonomyTerm:
       type: object
       required: [kind, name_zh, name_en]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
-        kind: { type: string, enum: [ecosystem, product_series, product] }
+        kind: { type: string, enum: [ecosystem] }
         code: { type: string, description: Generated when omitted on creation. Immutable after creation. }
         name_zh: { type: string }
         name_en: { type: string }
         parent_id:
           $ref: "#/components/schemas/UUID"
-          description: Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs.
+          description: Optional parent ecosystem term.
         status: { type: string, enum: [active, inactive] }
         sort_order: { type: integer }
         icon: { type: string }
@@ -10868,13 +11029,13 @@ components:
       required: [id, kind, code, name_zh, name_en, status, sort_order, system_defined]
       properties:
         id: { $ref: "#/components/schemas/UUID" }
-        kind: { type: string, enum: [ecosystem, product_series, product] }
+        kind: { type: string, enum: [ecosystem] }
         code: { type: string }
         name_zh: { type: string }
         name_en: { type: string }
         parent_id:
           $ref: "#/components/schemas/UUID"
-          description: Owning series for a product model. Required when saving a model. Existing ungrouped models retain their IDs.
+          description: Optional parent ecosystem term.
         status: { type: string, enum: [active, inactive] }
         sort_order: { type: integer }
         system_defined: { type: boolean }
@@ -10888,8 +11049,8 @@ components:
       type: object
       properties:
         ecosystem: { $ref: "#/components/schemas/DeviceTaxonomyTerm" }
-        product_series: { $ref: "#/components/schemas/DeviceTaxonomyTerm" }
-        product: { $ref: "#/components/schemas/DeviceTaxonomyTerm" }
+        product_series: { $ref: "#/components/schemas/ProductSeries" }
+        product: { $ref: "#/components/schemas/ProductModel" }
         altitude_m: { type: number, format: double }
     DeviceEnvironment:
       type: object
@@ -10923,7 +11084,7 @@ components:
       type: object
       properties:
         ecosystem_term_id: { type: [string, "null"], format: uuid }
-        product_term_id: { type: [string, "null"], format: uuid }
+        product_model_id: { type: [string, "null"], format: uuid }
         overridden_fields: { type: array, items: { type: string, enum: [ecosystem] }, deprecated: true }
     DeviceMapItem:
       type: object
@@ -10937,6 +11098,7 @@ components:
         name: { type: string }
         asset_no: { type: string, description: Platform asset number of the device or physical node }
         device_type: { type: string }
+        business_type: { $ref: "#/components/schemas/ProductBusinessType" }
         status: { type: string }
         workspace_id: { $ref: "#/components/schemas/UUID" }
         site_id: { $ref: "#/components/schemas/UUID" }
@@ -11500,6 +11662,10 @@ components:
         hardware_sn: {type: string, description: Registered factory serial number}
         node_sn: {type: string, description: Current physical node only; does not attribute historical samples}
         physical_node_id: {$ref: "#/components/schemas/UUID"}
+        product_model_id: {$ref: "#/components/schemas/UUID"}
+        product_name: {type: string}
+        product_series_id: {$ref: "#/components/schemas/UUID"}
+        product_series_name: {type: string}
         bound: {type: boolean, description: A physical SN is currently bound to this gateway and node index.}
         indexed_only: {type: boolean, description: Explicitly registered current V2 node whose physical SN is unknown.}
         latitude: { type: number, format: double, minimum: -90, maximum: 90 }
@@ -11614,7 +11780,7 @@ components:
           description: Administrator-maintained SIM card ICCID. Empty string clears it; omitted value preserves it.
         name:
           type: string
-        product_term_id: { type: [string, "null"], format: uuid }
+        product_model_id: { type: [string, "null"], format: uuid }
         status:
           $ref: "#/components/schemas/DeviceStatus"
         device_type:

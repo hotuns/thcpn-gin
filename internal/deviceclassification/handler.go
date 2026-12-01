@@ -23,12 +23,13 @@ type Handler struct {
 
 type updateRequest struct {
 	EcosystemID      *string  `json:"ecosystem_term_id"`
-	ProductID        *string  `json:"product_term_id"`
+	ProductModelID   *string  `json:"product_model_id"`
+	ProductTermID    *string  `json:"product_term_id"`
 	AltitudeM        *float64 `json:"altitude_m"`
 	OverriddenFields []string `json:"overridden_fields"`
 	EcosystemSet     bool     `json:"-"`
 	AltitudeSet      bool     `json:"-"`
-	ProductSet       bool     `json:"-"`
+	ProductModelSet  bool     `json:"-"`
 	OverriddenSet    bool     `json:"-"`
 }
 
@@ -45,7 +46,7 @@ func (r *updateRequest) UnmarshalJSON(data []byte) error {
 	*r = updateRequest(decoded)
 	_, r.EcosystemSet = raw["ecosystem_term_id"]
 	_, r.AltitudeSet = raw["altitude_m"]
-	_, r.ProductSet = raw["product_term_id"]
+	_, r.ProductModelSet = raw["product_model_id"]
 	_, r.OverriddenSet = raw["overridden_fields"]
 	return nil
 }
@@ -60,6 +61,28 @@ type termRequest struct {
 	Status    string  `json:"status"`
 	SortOrder int     `json:"sort_order"`
 	Icon      *string `json:"icon"`
+}
+
+type productSeriesRequest struct {
+	ID           string `json:"id"`
+	Code         string `json:"code"`
+	NameZH       string `json:"name_zh"`
+	NameEN       string `json:"name_en"`
+	BusinessType string `json:"business_type"`
+	TargetKind   string `json:"target_kind"`
+	Status       string `json:"status"`
+	SortOrder    int    `json:"sort_order"`
+}
+
+type productModelRequest struct {
+	ID           string `json:"id"`
+	SeriesID     string `json:"series_id"`
+	Code         string `json:"code"`
+	NameZH       string `json:"name_zh"`
+	NameEN       string `json:"name_en"`
+	SourceFamily string `json:"source_family"`
+	Status       string `json:"status"`
+	SortOrder    int    `json:"sort_order"`
 }
 
 type bulkRequest struct {
@@ -87,6 +110,137 @@ func (h *Handler) AdminCatalog(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+func (h *Handler) ProductCatalog(c *gin.Context) {
+	catalog, err := h.service.ProductCatalog(c.Request.Context(), false)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, catalog)
+}
+
+func (h *Handler) AdminProductCatalog(c *gin.Context) {
+	catalog, err := h.service.ProductCatalog(c.Request.Context(), true)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, catalog)
+}
+
+func (h *Handler) AdminUpsertProductSeries(c *gin.Context) {
+	actor, ok := auth.ActorFromContext(c)
+	if !ok {
+		return
+	}
+	var req productSeriesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid request body"))
+		return
+	}
+	item := ProductSeries{
+		Code:         req.Code,
+		NameZH:       req.NameZH,
+		NameEN:       req.NameEN,
+		BusinessType: req.BusinessType,
+		TargetKind:   req.TargetKind,
+		Status:       req.Status,
+		SortOrder:    req.SortOrder,
+	}
+	if strings.TrimSpace(req.ID) != "" {
+		id, err := uuid.Parse(strings.TrimSpace(req.ID))
+		if err != nil || id == uuid.Nil {
+			httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid product series id"))
+			return
+		}
+		item.ID = id
+	}
+	result, err := h.service.UpsertProductSeries(c.Request.Context(), item)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	h.recordResource(c, audit.ActorSystemAdmin, actor.UserID, result.ID, "product_series", "product_series.upsert", audit.ResultSuccess, result.Code)
+	c.JSON(http.StatusOK, result)
+}
+
+func (h *Handler) AdminDeleteProductSeries(c *gin.Context) {
+	actor, ok := auth.ActorFromContext(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(c.Param("series_id"))
+	if err != nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid product series id"))
+		return
+	}
+	if err := h.service.DeleteProductSeries(c.Request.Context(), id); err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	h.recordResource(c, audit.ActorSystemAdmin, actor.UserID, id, "product_series", "product_series.delete", audit.ResultSuccess, "")
+	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) AdminUpsertProductModel(c *gin.Context) {
+	actor, ok := auth.ActorFromContext(c)
+	if !ok {
+		return
+	}
+	var req productModelRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid request body"))
+		return
+	}
+	seriesID, err := uuid.Parse(strings.TrimSpace(req.SeriesID))
+	if err != nil || seriesID == uuid.Nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid series_id"))
+		return
+	}
+	item := ProductModel{
+		SeriesID:     seriesID,
+		Code:         req.Code,
+		NameZH:       req.NameZH,
+		NameEN:       req.NameEN,
+		SourceFamily: req.SourceFamily,
+		Status:       req.Status,
+		SortOrder:    req.SortOrder,
+	}
+	if strings.TrimSpace(req.ID) != "" {
+		id, err := uuid.Parse(strings.TrimSpace(req.ID))
+		if err != nil || id == uuid.Nil {
+			httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid product model id"))
+			return
+		}
+		item.ID = id
+	}
+	result, err := h.service.UpsertProductModel(c.Request.Context(), item)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	h.recordResource(c, audit.ActorSystemAdmin, actor.UserID, result.ID, "product_model", "product_model.upsert", audit.ResultSuccess, result.Code)
+	c.JSON(http.StatusOK, result)
+}
+
+func (h *Handler) AdminDeleteProductModel(c *gin.Context) {
+	actor, ok := auth.ActorFromContext(c)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(c.Param("model_id"))
+	if err != nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid product model id"))
+		return
+	}
+	if err := h.service.DeleteProductModel(c.Request.Context(), id); err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	h.recordResource(c, audit.ActorSystemAdmin, actor.UserID, id, "product_model", "product_model.delete", audit.ResultSuccess, "")
+	c.Status(http.StatusNoContent)
 }
 
 func (h *Handler) Get(c *gin.Context) {
@@ -430,6 +584,9 @@ func (h *Handler) authorizeSite(c *gin.Context, action string) (uuid.UUID, auth.
 }
 
 func parseUpdate(deviceID, actorID uuid.UUID, actorType string, req updateRequest) (UpdateInput, error) {
+	if !req.ProductModelSet && req.ProductTermID != nil {
+		return UpdateInput{}, apperr.New(apperr.KindInvalidArgument, "产品型号目录已更新，请刷新页面并重新选择型号")
+	}
 	if deviceID != uuid.Nil {
 		if req.AltitudeM != nil {
 			return UpdateInput{}, apperr.New(apperr.KindInvalidArgument, "device altitude is managed by its source")
@@ -444,7 +601,7 @@ func parseUpdate(deviceID, actorID uuid.UUID, actorType string, req updateReques
 	if err != nil {
 		return UpdateInput{}, err
 	}
-	product, err := parseOptional(req.ProductID)
+	productModel, err := parseOptional(req.ProductModelID)
 	if err != nil {
 		return UpdateInput{}, err
 	}
@@ -452,8 +609,8 @@ func parseUpdate(deviceID, actorID uuid.UUID, actorType string, req updateReques
 		DeviceID:         deviceID,
 		EcosystemID:      ecosystem,
 		EcosystemSet:     req.EcosystemSet,
-		ProductID:        product,
-		ProductSet:       req.ProductSet,
+		ProductModelID:   productModel,
+		ProductModelSet:  req.ProductModelSet,
 		AltitudeM:        req.AltitudeM,
 		OverriddenFields: req.OverriddenFields,
 		OverriddenSet:    req.OverriddenSet,
@@ -468,7 +625,7 @@ func parseOptional(raw *string) (*uuid.UUID, error) {
 	}
 	id, err := uuid.Parse(*raw)
 	if err != nil {
-		return nil, apperr.New(apperr.KindInvalidArgument, "invalid taxonomy id")
+		return nil, apperr.New(apperr.KindInvalidArgument, "invalid id")
 	}
 	return &id, nil
 }

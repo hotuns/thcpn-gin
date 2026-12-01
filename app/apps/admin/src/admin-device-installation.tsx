@@ -63,7 +63,7 @@ export function AdminDeviceInstallation({device}:{device:JsonRecord}) {
         </Card>
       </Space> },
       { key:"observation", label:"正式观测", children:<AdminObservationStart device={device}/> },
-      { key:"classification", label:"应用场景", children:<AdminDeviceScenes deviceId={id}/> },
+      { key:"classification", label:"应用场景", children:<AdminDeviceScenes deviceId={id} sourceFamily={device.source_family ? String(device.source_family) : undefined}/> },
       { key:"photos", label:`安装照片（${current?.images.length ?? 0}）`, children:profileError || <Card title={`安装照片 · ${profile.data?.images.length??0} / 12`} extra={<Upload multiple showUploadList={false} accept="image/jpeg,image/png,image/webp" disabled={busy} beforeUpload={file=>{if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>10*1024*1024){void message.error("请选择不超过 10 MB 的 JPEG、PNG 或 WebP 图片");return Upload.LIST_IGNORE;}return true;}} customRequest={options=>{void api.admin.uploadDeviceImages(id,[options.file as File]).then(async response=>{options.onSuccess?.(response);await refresh();}).catch(error=>{options.onError?.(error);void message.error(formatApiErrorText(error));});}}><Button>上传安装照片</Button></Upload>}>
         <Image.PreviewGroup><Table rowKey="id" size="small" dataSource={profile.data?.images??[]} pagination={false} columns={[
           {title:"图片",width:150,render:(_,item)=><Image width={120} height={80} style={{objectFit:"cover"}} src={item.preview_url}/>},

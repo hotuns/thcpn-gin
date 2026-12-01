@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useNavigationSource } from "../../app/platform-navigation";
 import { platformEdition } from "../../app/edition";
 import { ChevronDown, ChevronRight, Clock3, Eye, FileText, ListFilter, RefreshCw, ScanLine, Settings2, X } from "lucide-react";
-import { api, deviceProductFilters, matchesDeviceProduct, formatApiError, type Device, type DeviceTaxonomyTerm, type THCPNLatestAttributesResponse } from "@thcpn/api";
+import { api, deviceProductFilters, matchesDeviceProduct, formatApiError, type Device, type DeviceTaxonomyTerm, type ProductBusinessType, type THCPNLatestAttributesResponse } from "@thcpn/api";
 import { iconifyIconUrl } from "@thcpn/device-map";
 import { useAuth } from "@thcpn/auth";
 import { useLocale } from "@thcpn/i18n";
@@ -21,13 +21,13 @@ import {
   DEVICE_RUNTIME_STALE_TIME,
   deviceListQueryKey,
 } from "../../shared/data/device-list-cache";
-import { type DeviceCategory, isTopLevelDevice, deviceCategory, matchesDeviceType, text, deviceModelLabel, relativeTime, overviewTime } from "./device-model";
+import { isTopLevelDevice, deviceCategory, deviceBusinessCategory, matchesDeviceType, text, deviceModelLabel, relativeTime, overviewTime } from "./device-model";
 import { DeviceVitalIndicators } from "./device-vital-indicators";
 import { DeviceChildren } from "./device-children";
 
-type Category = "all" | Exclude<DeviceCategory, "gateway_node">;
+type Category = "all" | ProductBusinessType;
 
-const deviceCategories: Category[] = ["all", "standalone", "gateway", "carbon_sink", "camera"];
+const deviceCategories: Category[] = ["all", "standalone", "network", "carbon", "camera"];
 
 type FilterOption = { value: string; label: string };
 
@@ -61,8 +61,14 @@ const memoryKey = (workspaceId?: string | null) => `device-list:${workspaceId ??
 function readListMemory(workspaceId?: string | null): ListMemory {
   try {
     const saved = JSON.parse(sessionStorage.getItem(memoryKey(workspaceId)) ?? "null");
-    if (!saved || !["all", "standalone", "gateway", "carbon_sink", "camera"].includes(saved.category)) return emptyMemory;
-    return Object.fromEntries(Object.entries(emptyMemory).map(([key, fallback]) => [key, typeof saved[key] === typeof fallback ? saved[key] : fallback])) as ListMemory;
+    if (!saved) return emptyMemory;
+    const legacyMap: Record<string, Category> = { gateway: "network", carbon_sink: "carbon" };
+    const normalizedCategory = legacyMap[saved.category] ?? saved.category;
+    if (!["all", "standalone", "network", "carbon", "camera"].includes(normalizedCategory)) return emptyMemory;
+    return {
+      ...(Object.fromEntries(Object.entries(emptyMemory).map(([key, fallback]) => [key, typeof saved[key] === typeof fallback ? saved[key] : fallback])) as ListMemory),
+      category: normalizedCategory as Category,
+    };
   } catch { return emptyMemory; }
 }
 
@@ -179,11 +185,10 @@ function DeviceList() {
       topLevelDevices.reduce<Record<Category, number>>(
         (result, item) => {
           result.all++;
-          const itemCategory = deviceCategory(item);
-          if (itemCategory !== "gateway_node") result[itemCategory]++;
+          result[deviceBusinessCategory(item)]++;
           return result;
         },
-        { all: 0, gateway: 0, camera: 0, carbon_sink: 0, standalone: 0 },
+        { all: 0, standalone: 0, network: 0, carbon: 0, camera: 0 },
       ),
     [topLevelDevices],
   );
@@ -191,7 +196,7 @@ function DeviceList() {
     () =>
       topLevelDevices.filter(
         (item) =>
-          (category === "all" || deviceCategory(item) === category) &&
+          (category === "all" || deviceBusinessCategory(item) === category) &&
           matchesDeviceProduct(item, productFilter) &&
           matchesDeviceType(deviceTypeId, deviceTypeByDevice.get(item.id)) &&
           `${item.name} ${item.asset_no ?? ""} ${item.id} ${(item.tags??[]).join(" ")}`

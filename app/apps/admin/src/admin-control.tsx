@@ -1,6 +1,6 @@
 // Governance records contain extensible permission and resource metadata.
 // @ts-nocheck
-import { AdminSystemSettings } from "./admin-system-settings";
+import { AdminSystemSettings, SettingsHistory } from "./admin-system-settings";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -41,6 +41,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { billingEnabled } from "./features";
+import { AdminDeploymentSettings } from "./admin-deployment-settings";
 import { adminEdition } from "./edition";
 
 const text = (value: unknown, fallback = "—") => value === undefined || value === null || value === "" ? fallback : String(value);
@@ -344,10 +345,43 @@ function SystemOperations({ workspace, workspaceId, refresh }: { workspace: Json
 }
 
 export function AdminSettingsPage() {
-  const health = useQuery({ queryKey: ["admin", "settings", "health"], queryFn: api.health, refetchInterval: 30_000 });
-  const ready = useQuery({ queryKey: ["admin", "settings", "ready"], queryFn: api.ready, refetchInterval: 30_000 });
-  const catalog = useQuery({ queryKey: ["admin", "permissions"], queryFn: api.admin.permissionsCatalog });
-  return <><PageHeader eyebrow="System / settings" title="系统设置" description={adminEdition.showLoginVisualSettings ? "维护业务参数、登录页图片和服务状态。" : "维护业务参数和服务状态。"} actions={<Button icon={<RefreshCw size={14} />} onClick={() => { void health.refetch(); void ready.refetch(); void catalog.refetch(); }}>刷新状态</Button>} /><AdminSystemSettings/><div style={{height:20}}/>{adminEdition.showLoginVisualSettings && <LoginVisualSettings/>}<div className="grid grid-3"><Card title="API 服务" extra={<Tag color={health.isError ? "red" : "green"}>{health.isLoading ? "检查中" : health.isError ? "异常" : "正常"}</Tag>}><p>{health.isError ? formatApiError(health.error).message : "健康检查通过"}</p></Card><Card title="数据库与依赖" extra={<Tag color={ready.isError ? "red" : "green"}>{ready.isLoading ? "检查中" : ready.isError ? "异常" : "正常"}</Tag>}><p>{ready.isError ? formatApiError(ready.error).message : "就绪检查通过"}</p></Card><Card title="权限目录" extra={<Tag color={catalog.isError ? "red" : "blue"}>{catalog.isError ? "不可用" : `${catalog.data?.permissions?.length ?? 0} 项`}</Tag>}><p>成员、分享和邀请共用这套权限定义。</p></Card></div></>;
+  const [params, setParams] = useSearchParams();
+  const select = (tab: string) => setParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.set("tab", tab);
+    return next;
+  });
+  const items = [
+    { key: "policy", label: "业务参数", children: <AdminSystemSettings /> },
+    { key: "deployment", label: "部署地址", children: <AdminDeploymentSettings onHistory={() => select("history")} /> },
+    ...(adminEdition.showLoginVisualSettings ? [{ key: "appearance", label: "登录页外观", children: <LoginVisualSettings /> }] : []),
+    { key: "health", label: "运行状态", children: <ServiceStatus active={params.get("tab") === "health"} /> },
+    { key: "history", label: "修改记录", children: <SettingsHistory /> },
+  ];
+  const active = items.find(item => item.key === params.get("tab"))?.key ?? "policy";
+  return <>
+    <PageHeader title="系统设置" />
+    <Tabs activeKey={active} onChange={select} items={items} />
+  </>;
+}
+
+function ServiceStatus({ active }: { active: boolean }) {
+  const health = useQuery({ queryKey: ["admin", "settings", "health"], queryFn: api.health, enabled: active, refetchInterval: active ? 30_000 : false });
+  const ready = useQuery({ queryKey: ["admin", "settings", "ready"], queryFn: api.ready, enabled: active, refetchInterval: active ? 30_000 : false });
+  const catalog = useQuery({ queryKey: ["admin", "permissions"], queryFn: api.admin.permissionsCatalog, enabled: active });
+  const checks = [
+    { name: "API 服务", query: health, result: "健康检查通过" },
+    { name: "数据库与依赖", query: ready, result: "就绪检查通过" },
+    { name: "权限目录", query: catalog, result: `已加载 ${catalog.data?.permissions?.length ?? 0} 项权限` },
+  ];
+  const refresh = () => Promise.all(checks.map(check => check.query.refetch()));
+  return <Card title="服务检查" extra={<Button onClick={() => void refresh()} loading={checks.some(check => check.query.isFetching)}>刷新状态</Button>}>
+    <Descriptions column={1} bordered size="small" items={checks.map(({ name, query, result }) => ({
+      key: name, label: name, children: query.isError
+        ? <Space wrap><Tag color="red">异常</Tag>{formatApiError(query.error).message}</Space>
+        : query.isPending ? <Tag>检查中</Tag> : <Space><Tag color="green">正常</Tag>{result}</Space>,
+    }))} />
+  </Card>;
 }
 
 function LoginVisualSettings(){const client=useQueryClient();const {message}=AntApp.useApp();const query=useQuery({queryKey:["admin","login-visuals"],queryFn:api.admin.loginVisuals.list});const upload=async(file:File)=>{try{await api.admin.loginVisuals.upload(file);await client.invalidateQueries({queryKey:["admin","login-visuals"]});void message.success("登录页图片已添加")}catch(error){void message.error(formatApiErrorText(error))}return false};const remove=async(id:string)=>{try{await api.admin.loginVisuals.remove(id);await client.invalidateQueries({queryKey:["admin","login-visuals"]});void message.success("登录页图片已删除")}catch(error){void message.error(formatApiErrorText(error))}};return <Card className="admin-login-visual-settings" title="登录页图片" extra={<Upload multiple accept="image/jpeg,image/png,image/webp" showUploadList={false} beforeUpload={upload}><Button type="primary" icon={<UploadCloud size={14}/>}>上传图片</Button></Upload>}><p>可配置多张图片，用户登录页将自动轮播。支持 JPEG、PNG、WebP，单张不超过 10 MB。</p>{query.isLoading?<StateView type="loading" title="正在加载登录页图片" description=""/>:query.error?<ErrorState error={query.error} title="登录页图片加载失败"/>:query.data?.items.length?<div className="admin-login-visual-grid">{query.data.items.map((item)=><div key={item.id}><img src={item.url} alt={item.original_filename}/><div><span title={item.original_filename}>{item.original_filename}</span><Button danger size="small" onClick={()=>void remove(item.id)}>删除</Button></div></div>)}</div>:<StateView type="empty" title="尚未配置图片" description="登录页将继续使用默认背景。"/>}</Card>}

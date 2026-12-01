@@ -68,7 +68,10 @@ export function DeviceChildren({
         return (
         <div key={node.key} className="child-device-row">
           <span className="child-device-sequence" aria-label={`序号 ${sequence}`}>{sequence}</span>
-          <div className="child-device-name cell-title">{node.name}</div>
+          <div className="child-device-name cell-title">
+            <div>{node.name}</div>
+            {node.product_name && <div className="cell-sub">{node.product_name}</div>}
+          </div>
           <div className="child-device-sn"><span className="child-device-label">资产编号 </span>{node.asset_no || "—"}{nodeSN && <div>{lora ? "节点 SN" : "硬件 SN"} {nodeSN}</div>}</div>
           {lora && <div className="child-device-index"><span className="child-device-label">节点编号 </span>{node.target.kind === "gateway_node" ? node.target.node_index : "—"}</div>}
           <div className="child-device-metrics"><span className="child-device-label">指标数 </span>{node.streams.filter(isMeasurement).length}</div>

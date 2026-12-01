@@ -79,7 +79,9 @@
 - `/admin/device-map`: 系统设备地图、分类统计和批量分类。
 - `/admin/logs`: 平台日志查询、导出、原始文件和索引维护。
 - `/admin/workspaces`, `/admin/users`: 工作区治理和普通用户账号管理。
-- `/admin/metadata`, `/admin/settings`: 设备能力/角色元数据和服务状态设置。
+- `/admin/products`：维护产品系列和型号。
+- `/admin/metadata`：维护生态分类、设备能力和角色元数据。
+- `/admin/settings`：管理业务参数、部署地址和登录页外观，查看运行状态及配置修改记录。
 
 高频流程使用结构化表单。THCPN 配置、权限 scope、角色权限等低频复杂请求使用 JSON 操作台，字段结构直接遵循 OpenAPI；高风险操作提交前必须二次确认。
 

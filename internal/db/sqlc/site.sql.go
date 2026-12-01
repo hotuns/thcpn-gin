@@ -21,25 +21,21 @@ INSERT INTO sites (
     location_text,
     latitude,
     longitude,
-    ecosystem_term_id,
-    altitude_m,
     created_by
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id, workspace_id, project_id, name, description, location_text, latitude, longitude, status, created_by, created_at, updated_at, ecosystem_term_id, altitude_m
 `
 
 type CreateSiteParams struct {
-	WorkspaceID     uuid.UUID     `json:"workspace_id"`
-	ProjectID       uuid.UUID     `json:"project_id"`
-	Name            string        `json:"name"`
-	Description     *string       `json:"description"`
-	LocationText    *string       `json:"location_text"`
-	Latitude        pgtype.Float8 `json:"latitude"`
-	Longitude       pgtype.Float8 `json:"longitude"`
-	EcosystemTermID *uuid.UUID    `json:"ecosystem_term_id"`
-	AltitudeM       pgtype.Float8 `json:"altitude_m"`
-	CreatedBy       uuid.UUID     `json:"created_by"`
+	WorkspaceID  uuid.UUID     `json:"workspace_id"`
+	ProjectID    uuid.UUID     `json:"project_id"`
+	Name         string        `json:"name"`
+	Description  *string       `json:"description"`
+	LocationText *string       `json:"location_text"`
+	Latitude     pgtype.Float8 `json:"latitude"`
+	Longitude    pgtype.Float8 `json:"longitude"`
+	CreatedBy    uuid.UUID     `json:"created_by"`
 }
 
 func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Site, error) {
@@ -51,8 +47,6 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Site, e
 		arg.LocationText,
 		arg.Latitude,
 		arg.Longitude,
-		arg.EcosystemTermID,
-		arg.AltitudeM,
 		arg.CreatedBy,
 	)
 	var i Site
@@ -222,24 +216,20 @@ SET name = $2,
     location_text = $4,
     latitude = $5,
     longitude = $6,
-    ecosystem_term_id = $7,
-    altitude_m = $8,
-    status = $9,
+    status = $7,
     updated_at = now()
 WHERE id = $1
 RETURNING id, workspace_id, project_id, name, description, location_text, latitude, longitude, status, created_by, created_at, updated_at, ecosystem_term_id, altitude_m
 `
 
 type UpdateSiteParams struct {
-	ID              uuid.UUID     `json:"id"`
-	Name            string        `json:"name"`
-	Description     *string       `json:"description"`
-	LocationText    *string       `json:"location_text"`
-	Latitude        pgtype.Float8 `json:"latitude"`
-	Longitude       pgtype.Float8 `json:"longitude"`
-	EcosystemTermID *uuid.UUID    `json:"ecosystem_term_id"`
-	AltitudeM       pgtype.Float8 `json:"altitude_m"`
-	Status          string        `json:"status"`
+	ID           uuid.UUID     `json:"id"`
+	Name         string        `json:"name"`
+	Description  *string       `json:"description"`
+	LocationText *string       `json:"location_text"`
+	Latitude     pgtype.Float8 `json:"latitude"`
+	Longitude    pgtype.Float8 `json:"longitude"`
+	Status       string        `json:"status"`
 }
 
 func (q *Queries) UpdateSite(ctx context.Context, arg UpdateSiteParams) (Site, error) {
@@ -250,8 +240,6 @@ func (q *Queries) UpdateSite(ctx context.Context, arg UpdateSiteParams) (Site, e
 		arg.LocationText,
 		arg.Latitude,
 		arg.Longitude,
-		arg.EcosystemTermID,
-		arg.AltitudeM,
 		arg.Status,
 	)
 	var i Site
@@ -270,6 +258,54 @@ func (q *Queries) UpdateSite(ctx context.Context, arg UpdateSiteParams) (Site, e
 		&i.UpdatedAt,
 		&i.EcosystemTermID,
 		&i.AltitudeM,
+	)
+	return i, err
+}
+
+const upsertSiteProfile = `-- name: UpsertSiteProfile :one
+INSERT INTO site_profiles (
+    site_id,
+    ecosystem_term_id,
+    altitude_m,
+    updated_by,
+    updated_actor_type
+)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (site_id)
+DO UPDATE SET
+    ecosystem_term_id = EXCLUDED.ecosystem_term_id,
+    altitude_m = EXCLUDED.altitude_m,
+    updated_by = COALESCE(EXCLUDED.updated_by, site_profiles.updated_by),
+    updated_actor_type = COALESCE(EXCLUDED.updated_actor_type, site_profiles.updated_actor_type),
+    updated_at = now()
+RETURNING site_id, ecosystem_term_id, altitude_m, updated_by, updated_actor_type, created_at, updated_at
+`
+
+type UpsertSiteProfileParams struct {
+	SiteID           uuid.UUID     `json:"site_id"`
+	EcosystemTermID  *uuid.UUID    `json:"ecosystem_term_id"`
+	AltitudeM        pgtype.Float8 `json:"altitude_m"`
+	UpdatedBy        *uuid.UUID    `json:"updated_by"`
+	UpdatedActorType *string       `json:"updated_actor_type"`
+}
+
+func (q *Queries) UpsertSiteProfile(ctx context.Context, arg UpsertSiteProfileParams) (SiteProfile, error) {
+	row := q.db.QueryRow(ctx, upsertSiteProfile,
+		arg.SiteID,
+		arg.EcosystemTermID,
+		arg.AltitudeM,
+		arg.UpdatedBy,
+		arg.UpdatedActorType,
+	)
+	var i SiteProfile
+	err := row.Scan(
+		&i.SiteID,
+		&i.EcosystemTermID,
+		&i.AltitudeM,
+		&i.UpdatedBy,
+		&i.UpdatedActorType,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

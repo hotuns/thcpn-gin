@@ -70,6 +70,8 @@ type UpdateInput struct {
 	EcosystemTermID    *uuid.UUID
 	EcosystemTermIDSet bool
 	Status             *string
+	ActorID            *uuid.UUID
+	ActorType          string
 }
 
 func NewService(db *pgxpool.Pool) *Service {
@@ -97,23 +99,48 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Site, error) {
 		return Site{}, err
 	}
 
-	created, err := s.queries.CreateSite(ctx, sqlc.CreateSiteParams{
-		WorkspaceID:     input.WorkspaceID,
-		ProjectID:       input.ProjectID,
-		Name:            name,
-		Description:     nullableTrimmedString(input.Description),
-		LocationText:    nullableTrimmedString(input.LocationText),
-		Latitude:        pgFloat8(input.Latitude),
-		Longitude:       pgFloat8(input.Longitude),
-		AltitudeM:       pgFloat8(input.AltitudeM),
-		EcosystemTermID: input.EcosystemTermID,
-		CreatedBy:       input.ActorUserID,
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return Site{}, err
+	}
+	defer tx.Rollback(ctx)
+	queries := s.queries.WithTx(tx)
+
+	created, err := queries.CreateSite(ctx, sqlc.CreateSiteParams{
+		WorkspaceID:  input.WorkspaceID,
+		ProjectID:    input.ProjectID,
+		Name:         name,
+		Description:  nullableTrimmedString(input.Description),
+		LocationText: nullableTrimmedString(input.LocationText),
+		Latitude:     pgFloat8(input.Latitude),
+		Longitude:    pgFloat8(input.Longitude),
+		CreatedBy:    input.ActorUserID,
 	})
 	if err != nil {
 		return Site{}, mapWriteError(err, "create site")
 	}
 
-	return fromSQL(created), nil
+	var profile *sqlc.SiteProfile
+	if input.EcosystemTermID != nil || input.AltitudeM != nil {
+		actorID := input.ActorUserID
+		actorType := "user"
+		saved, err := queries.UpsertSiteProfile(ctx, sqlc.UpsertSiteProfileParams{
+			SiteID:           created.ID,
+			EcosystemTermID:  input.EcosystemTermID,
+			AltitudeM:        pgFloat8(input.AltitudeM),
+			UpdatedBy:        &actorID,
+			UpdatedActorType: &actorType,
+		})
+		if err != nil {
+			return Site{}, mapWriteError(err, "save site profile")
+		}
+		profile = &saved
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Site{}, err
+	}
+	return fromSQL(created, profile), nil
 }
 
 func (s *Service) Get(ctx context.Context, siteID uuid.UUID) (Site, error) {
@@ -126,7 +153,7 @@ func (s *Service) Get(ctx context.Context, siteID uuid.UUID) (Site, error) {
 		return Site{}, mapNotFoundOrInternal(err, "site not found")
 	}
 
-	return fromSQL(row), nil
+	return fromSQL(row, nil), nil
 }
 
 func (s *Service) List(ctx context.Context, input ListInput) ([]Site, error) {
@@ -146,10 +173,9 @@ func (s *Service) List(ctx context.Context, input ListInput) ([]Site, error) {
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list sites", err)
 	}
-
 	items := make([]Site, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, fromSQL(row))
+		items = append(items, fromSQL(row, nil))
 	}
 	return items, nil
 }
@@ -202,18 +228,22 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Site, error) {
 	}
 
 	altitudeM := current.AltitudeM
+	ecosystemTermID := current.EcosystemTermID
+
+	profileChanged := false
 	if input.AltitudeMSet || input.AltitudeM != nil {
 		altitudeM = pgFloat8(input.AltitudeM)
+		profileChanged = true
 	}
 
-	ecosystemTermID := current.EcosystemTermID
 	if input.EcosystemTermIDSet || input.EcosystemTermID != nil {
-		if input.EcosystemTermID != nil && (current.EcosystemTermID == nil || *current.EcosystemTermID != *input.EcosystemTermID) {
+		if input.EcosystemTermID != nil && (ecosystemTermID == nil || *ecosystemTermID != *input.EcosystemTermID) {
 			if err := validateEcosystemTerm(ctx, tx, input.EcosystemTermID); err != nil {
 				return Site{}, err
 			}
 		}
 		ecosystemTermID = input.EcosystemTermID
+		profileChanged = true
 	}
 
 	status := current.Status
@@ -225,24 +255,45 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Site, error) {
 	}
 
 	updated, err := queries.UpdateSite(ctx, sqlc.UpdateSiteParams{
-		ID:              input.SiteID,
-		Name:            name,
-		Description:     description,
-		LocationText:    locationText,
-		Latitude:        latitude,
-		Longitude:       longitude,
-		AltitudeM:       altitudeM,
-		EcosystemTermID: ecosystemTermID,
-		Status:          status,
+		ID:           input.SiteID,
+		Name:         name,
+		Description:  description,
+		LocationText: locationText,
+		Latitude:     latitude,
+		Longitude:    longitude,
+		Status:       status,
 	})
 	if err != nil {
 		return Site{}, mapWriteError(err, "update site")
 	}
 
+	var nextProfile *sqlc.SiteProfile
+	if profileChanged {
+		var actorType *string
+		if input.ActorID != nil && *input.ActorID != uuid.Nil {
+			resolvedType := strings.TrimSpace(input.ActorType)
+			if resolvedType != "system_admin" {
+				resolvedType = "user"
+			}
+			actorType = &resolvedType
+		}
+		saved, err := queries.UpsertSiteProfile(ctx, sqlc.UpsertSiteProfileParams{
+			SiteID:           input.SiteID,
+			EcosystemTermID:  ecosystemTermID,
+			AltitudeM:        altitudeM,
+			UpdatedBy:        input.ActorID,
+			UpdatedActorType: actorType,
+		})
+		if err != nil {
+			return Site{}, mapWriteError(err, "update site profile")
+		}
+		nextProfile = &saved
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return Site{}, err
 	}
-	return fromSQL(updated), nil
+	return fromSQL(updated, nextProfile), nil
 }
 
 func isValidSiteStatus(status string) bool {
@@ -275,8 +326,8 @@ func validateEcosystemTerm(ctx context.Context, db sqlc.DBTX, id *uuid.UUID) err
 	return nil
 }
 
-func fromSQL(model sqlc.Site) Site {
-	return Site{
+func fromSQL(model sqlc.Site, profile *sqlc.SiteProfile) Site {
+	item := Site{
 		ID:              model.ID,
 		WorkspaceID:     model.WorkspaceID,
 		ProjectID:       model.ProjectID,
@@ -285,13 +336,18 @@ func fromSQL(model sqlc.Site) Site {
 		LocationText:    model.LocationText,
 		Latitude:        float8Ptr(model.Latitude),
 		Longitude:       float8Ptr(model.Longitude),
-		AltitudeM:       float8Ptr(model.AltitudeM),
 		EcosystemTermID: model.EcosystemTermID,
+		AltitudeM:       float8Ptr(model.AltitudeM),
 		Status:          model.Status,
 		CreatedBy:       model.CreatedBy,
 		CreatedAt:       pgTime(model.CreatedAt),
 		UpdatedAt:       pgTime(model.UpdatedAt),
 	}
+	if profile != nil {
+		item.AltitudeM = float8Ptr(profile.AltitudeM)
+		item.EcosystemTermID = profile.EcosystemTermID
+	}
+	return item
 }
 
 func nullableTrimmedString(value string) *string {

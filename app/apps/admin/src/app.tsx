@@ -64,6 +64,7 @@ import {
 import { LanguageSwitcher, useLocale, useTheme } from "@thcpn/i18n";
 import { formatOverviewTime } from "./admin-overview-model";
 const AdminAtlasPage = lazy(() => import("./admin-atlas"));
+const AdminProductsPage = lazy(() => import("./admin-products"));
 const AdminMetadataPage = lazy(() =>
   import("./admin-metadata").then((module) => ({
     default: module.AdminMetadataPage,
@@ -148,6 +149,7 @@ const allAdminNav = [
   { to: "/admin/sources", key: "sources", icon: Database, group: "configuration" },
   { to: "/admin/sensors", key: "sensors", icon: Cpu, group: "configuration" },
   { to: "/admin/sensors-v2", key: "sensorsV2", icon: Cpu, group: "configuration" },
+  { to: "/admin/products", key: "products", icon: Boxes, group: "configuration" },
   { to: "/admin/metadata", key: "metadata", icon: TableProperties, group: "configuration" },
   { to: "/admin/processing-plans", key: "processingPlans", icon: Workflow, group: "configuration" },
   { to: "/admin/users", key: "users", icon: UserRound, group: "accounts" },
@@ -671,6 +673,7 @@ function AdminRoot() {
         <Route path="sensors-v2" element={<AdminSensorsPage key="v2" version="v2" />} />
         <Route path="device-inspection" element={<AdminInspectionPage />} />
         <Route path="atlas/:id?" element={<AdminAtlasPage />} />
+        <Route path="products" element={<AdminProductsPage />} />
         <Route path="device-map" element={<AdminDeviceInsightsPage />} />
         <Route path="logs" element={<AdminLogsPage />} />
         {!adminEdition.lite && (

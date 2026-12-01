@@ -1,8 +1,12 @@
 package datasource
 
 import (
-	"github.com/gin-gonic/gin"
 	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/audit"
 	"thcpn-gin/internal/auth"
@@ -97,4 +101,47 @@ func (h *Handler) AdminPreviewLoRaWANNodeCSV(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"items": rows})
+}
+
+func (h *Handler) AdminUpdateLoRaWANPhysicalNode(c *gin.Context) {
+	actor, ok := auth.ActorFromContext(c)
+	if !ok || !actor.IsSystemAdmin {
+		httpx.WriteAppError(c, apperr.New(apperr.KindUnauthorized, "administrator session required"))
+		return
+	}
+	source, ok := parseUUIDParam(c, "data_source_id")
+	if !ok {
+		return
+	}
+	nodeID := strings.TrimSpace(c.Param("node_id"))
+	if nodeID == "" {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid node_id"))
+		return
+	}
+	var req struct {
+		ProductModelID *string `json:"product_model_id"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid request body"))
+		return
+	}
+	var productModelID *uuid.UUID
+	if req.ProductModelID != nil && strings.TrimSpace(*req.ProductModelID) != "" {
+		parsed, err := uuid.Parse(strings.TrimSpace(*req.ProductModelID))
+		if err != nil || parsed == uuid.Nil {
+			httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid product_model_id"))
+			return
+		}
+		productModelID = &parsed
+	}
+	result, err := h.service.LoRaWAN.UpdatePhysicalNodeProduct(c.Request.Context(), source, nodeID, productModelID)
+	if err != nil {
+		h.recordLoRaWANV2(c, actor.UserID, source, "lorawan_v2.node.update_product", audit.ResultFailure, apperr.MessageOf(err))
+		httpx.WriteAppError(c, err)
+		return
+	}
+	if !h.recordLoRaWANV2(c, actor.UserID, source, "lorawan_v2.node.update_product", audit.ResultSuccess, "SN="+result.SN) {
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }

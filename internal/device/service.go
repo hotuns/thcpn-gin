@@ -42,10 +42,11 @@ type Device struct {
 	ProjectID           *uuid.UUID `json:"project_id,omitempty"`
 	SiteID              *uuid.UUID `json:"site_id,omitempty"`
 	ProductID           *string    `json:"product_id,omitempty"`
-	ProductTermID       *uuid.UUID `json:"product_term_id,omitempty"`
+	ProductModelID      *uuid.UUID `json:"product_model_id,omitempty"`
 	ProductSeriesID     *uuid.UUID `json:"product_series_id,omitempty"`
 	ProductSeriesName   string     `json:"product_series_name,omitempty"`
 	ProductName         string     `json:"product_name,omitempty"`
+	BusinessType        string     `json:"business_type,omitempty"`
 	SerialNo            string     `json:"serial_no"`
 	Name                string     `json:"name"`
 	Status              string     `json:"status"`
@@ -168,16 +169,16 @@ type DemoPlacementInput struct {
 }
 
 type AdminUpdateInput struct {
-	HardwareSN       *string
-	ICCID            *string
-	DeviceID         uuid.UUID
-	ProductID        *string
-	ProductTermID    *uuid.UUID
-	ProductTermIDSet bool
-	Name             *string
-	Status           *string
-	DeviceType       *string
-	Capabilities     *[]string
+	HardwareSN        *string
+	ICCID             *string
+	DeviceID          uuid.UUID
+	ProductID         *string
+	ProductModelID    *uuid.UUID
+	ProductModelIDSet bool
+	Name              *string
+	Status            *string
+	DeviceType        *string
+	Capabilities      *[]string
 }
 
 type CreateCapabilityDefinitionInput struct {
@@ -1171,13 +1172,17 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 			return Device{}, apperr.Wrap(apperr.KindInternal, "update device ICCID", err)
 		}
 	}
-	if input.ProductTermIDSet || input.ProductTermID != nil {
-		if input.ProductTermID != nil && (updated.ProductTermID == nil || *updated.ProductTermID != *input.ProductTermID) {
-			if err := deviceclassification.ValidateProductModel(ctx, tx, *input.ProductTermID); err != nil {
+	if input.ProductModelIDSet || input.ProductModelID != nil {
+		if input.ProductModelID != nil && (updated.ProductModelID == nil || *updated.ProductModelID != *input.ProductModelID) {
+			sourceFamily, err := deviceclassification.DeviceSourceFamily(ctx, tx, input.DeviceID)
+			if err != nil {
+				return Device{}, err
+			}
+			if err := deviceclassification.ValidateProductModel(ctx, tx, *input.ProductModelID, "device", sourceFamily); err != nil {
 				return Device{}, err
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE devices SET product_term_id=$2, updated_at=now() WHERE id=$1`, input.DeviceID, input.ProductTermID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET product_model_id=$2, updated_at=now() WHERE id=$1`, input.DeviceID, input.ProductModelID); err != nil {
 			return Device{}, apperr.Wrap(apperr.KindInternal, "update device product", err)
 		}
 	}

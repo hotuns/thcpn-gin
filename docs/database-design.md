@@ -254,15 +254,33 @@ API 访问能力。`parent_grant_id` 记录授权委派链。
 计算结果不入库。遥测查询先读取同设备原始数据，按严格相同时间戳匹配后执行公式，再进行
 抽样。元数据变化会影响所有历史时间范围的重新计算结果。
 
-## 9. 设备环境分类
+## 9. 产品目录、样地资料与生态分类
+
+### `product_series` 与 `product_models`
+
+产品目录由两张专用表维护：
+
+- `product_series`：产品系列，定义用户端业务展示分类 `business_type`（稳定编码 `standalone`/`network`/`carbon`/`camera`，前台通过 i18n 渲染为「独立站 / 组网站 / 碳汇站 / 视频站」）与归属对象类型 `target_kind`（`device` 主设备/网关 或 `node` LoRaWAN 物理子节点）。
+- `product_models`：具体产品型号，通过 `series_id` 关联 `product_series(id)`，并记录后台数据接入协议族 `source_family`（`thcpn` / `lorawan_v2` / `carbon` / `camera`）。同一系列可容纳不同协议型号（例如「碳汇测定系统」同时包含 `thcpn` 接入的 `LM-FLUX` 与 `carbon` 接入的 `MCS40`/`CS50`；「组网网关」包含 `thcpn` 接入的 `GT100` 与 `lorawan_v2` 接入的 `GT200`）。
+
+主设备在 `devices.product_model_id` 引用 `target_kind = 'device'` 的型号；LoRaWAN 物理节点在 `lorawan_physical_nodes.product_model_id` 引用 `target_kind = 'node'` 且 `source_family = 'lorawan_v2'` 的型号。所属系列与用户端业务分类均由型号推导，不冗余存储。
 
 ### `device_taxonomy_terms`
 
-分类字典维护生态分类（`ecosystem`）、产品系列（`product_series`）和产品型号（`product`）。型号通过 `parent_id` 关联所属系列。旧型号保留原 ID，等待人工归类。
+生态分类字典（仅维护 `kind = 'ecosystem'` 词条及图标）。
 
-样地在 `sites` 中保存简介、位置描述、经纬度、海拔和可选的 `ecosystem_term_id`。地图优先使用设备安装坐标，其次使用数据源坐标，最后使用样地坐标。
+### `site_profiles`
 
-设备在 `devices` 中保存 `product_term_id` 和 `ecosystem_term_id`。设备只保存具体型号的 ID，所属系列由型号推导。生态分类留空时，节点沿用网关或样地的分类。工作区自定义标签由 `device_workspace_tags` 维护。
+每个样地可有一条扩展档案，保存 `ecosystem_term_id`（默认生态分类）与 `altitude_m`（海拔）。归属、简介、位置描述和经纬度由 `sites` 维护。地图优先使用设备安装坐标，其次使用数据源坐标，最后使用样地坐标。
+
+设备在 `devices.ecosystem_term_id` 保存显式生态分类覆盖；留空时按「设备覆盖 → 所属网关 → 所属样地（`site_profiles.ecosystem_term_id`）」继承。工作区自定义标签由 `device_workspace_tags` 维护。
+
+### 从版本 64 升级
+
+- 首次升级以 12 个系列、26 个型号建立新目录。设备与 LoRaWAN 物理节点的新版型号由运维人员选填。版本 64 的产品词条及列暂留给旧版程序读取。
+- 清理范围为 `ZC-00015380` 的旧 `ZC300` 关联，以及线上已核对的 3 条样地「森林」分类。迁移同时匹配记录 ID、原值和修改时间。其他样地的分类、海拔及设备自身的生态分类照常保留。
+- 在版本 65 上，新旧应用写入的样地分类和海拔在同一事务内同步，包括清空和海拔零值。产品目录切换期间和应用回滚期间，型号登记以新版后台为准。
+- 常规发布可直接回退应用。显式执行数据库降级时，迁移将新版目录、设备和节点的型号关联及样地档案暂存到 `ieswatch_0065_rollback`。再次升级会恢复现存资产的关联，采用降级期间最新的样地资料，无须再次清理原记录。
 
 ## 10. 数据集与导出
 

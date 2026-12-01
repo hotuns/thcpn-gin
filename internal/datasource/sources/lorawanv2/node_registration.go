@@ -12,12 +12,14 @@ import (
 	"strings"
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/datasource/platform"
+	"thcpn-gin/internal/deviceclassification"
 )
 
 type NodeRegistration struct {
 	SN              string     `json:"sn"`
 	GatewayDeviceID *uuid.UUID `json:"gateway_device_id,omitempty"`
 	NodeIndex       int        `json:"node_index"`
+	ProductModelID  *uuid.UUID `json:"product_model_id,omitempty"`
 }
 type NodeRegistrationResult struct {
 	PhysicalNodeResult
@@ -128,6 +130,11 @@ func (s *Service) RegisterPhysicalNode(ctx context.Context, source, actor uuid.U
 	if err != nil {
 		return result, err
 	}
+	if input.ProductModelID != nil {
+		if err := deviceclassification.ValidateProductModel(ctx, s.DB, *input.ProductModelID, "node", "lorawan_v2"); err != nil {
+			return result, err
+		}
+	}
 	client, err := newLoRaWANV2Client(ctx, s.Runtime.Resolver, platform.DataSourceFromSQL(sourceRow))
 	if err != nil {
 		return result, err
@@ -200,6 +207,12 @@ func (s *Service) RegisterPhysicalNode(ctx context.Context, source, actor uuid.U
 	result.Created = true
 	result.Payload = raw
 	cacheErr := s.RememberRegisteredNode(ctx, source, raw)
+	if cacheErr == nil && input.ProductModelID != nil {
+		var registered PhysicalNode
+		if json.Unmarshal(raw, &registered) == nil && registered.ID > 0 {
+			_, cacheErr = s.DB.Exec(ctx, `UPDATE lorawan_physical_nodes SET product_model_id=$3 WHERE data_source_id=$1 AND external_id=$2`, source, registered.ID, *input.ProductModelID)
+		}
+	}
 	if input.GatewayDeviceID != nil {
 		raw, err = client.Request(ctx, http.MethodPut, "/nodes/"+url.PathEscape(input.SN)+"/binding", nil, map[string]any{"gateway_sn": gatewaySN, "node_index": input.NodeIndex})
 		if err != nil {

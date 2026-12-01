@@ -31,20 +31,24 @@ func (t NodeTarget) Key() string {
 }
 
 type GatewayNode struct {
-	HardwareSN     *string                 `json:"hardware_sn,omitempty"`
-	AssetNo        string                  `json:"asset_no,omitempty"`
-	PhysicalNodeID *uuid.UUID              `json:"physical_node_id,omitempty"`
-	NodeSN         string                  `json:"node_sn,omitempty"`
-	Bound          bool                    `json:"bound"`
-	IndexedOnly    bool                    `json:"indexed_only,omitempty"`
-	Latitude       *float64                `json:"latitude,omitempty"`
-	Longitude      *float64                `json:"longitude,omitempty"`
-	CustomName     string                  `json:"custom_name"`
-	CanRename      bool                    `json:"can_rename"`
-	Key            string                  `json:"key"`
-	Name           string                  `json:"name"`
-	Target         NodeTarget              `json:"target"`
-	Streams        []datastream.DataStream `json:"streams"`
+	HardwareSN        *string                 `json:"hardware_sn,omitempty"`
+	AssetNo           string                  `json:"asset_no,omitempty"`
+	PhysicalNodeID    *uuid.UUID              `json:"physical_node_id,omitempty"`
+	ProductModelID    *uuid.UUID              `json:"product_model_id,omitempty"`
+	ProductName       string                  `json:"product_name,omitempty"`
+	ProductSeriesID   *uuid.UUID              `json:"product_series_id,omitempty"`
+	ProductSeriesName string                  `json:"product_series_name,omitempty"`
+	NodeSN            string                  `json:"node_sn,omitempty"`
+	Bound             bool                    `json:"bound"`
+	IndexedOnly       bool                    `json:"indexed_only,omitempty"`
+	Latitude          *float64                `json:"latitude,omitempty"`
+	Longitude         *float64                `json:"longitude,omitempty"`
+	CustomName        string                  `json:"custom_name"`
+	CanRename         bool                    `json:"can_rename"`
+	Key               string                  `json:"key"`
+	Name              string                  `json:"name"`
+	Target            NodeTarget              `json:"target"`
+	Streams           []datastream.DataStream `json:"streams"`
 }
 
 func (n GatewayNode) IsCurrent() bool { return n.Bound || n.IndexedOnly }
@@ -90,11 +94,11 @@ func (s *Service) withInteractions(ctx context.Context, items []Device) ([]Devic
              ELSE (SELECT count(*) FROM device_relations WHERE parent_device_id=d.id AND relation_type='gateway_node' AND status='active') END,
         EXISTS (SELECT 1 FROM data_streams WHERE device_id=d.id AND status='active' AND type='telemetry'),
         EXISTS (SELECT 1 FROM data_streams WHERE device_id=d.id AND status='active' AND type='image'), d.iccid, COALESCE(d.asset_no,''), d.hardware_sn,
-        d.product_term_id, COALESCE(pt.name_zh, ''), series.id, COALESCE(series.name_zh,'')
+        d.product_model_id, COALESCE(pm.name_zh, ''), series.id, COALESCE(series.name_zh,''), COALESCE(series.business_type, '')
         FROM devices d LEFT JOIN device_source_refs ref ON ref.device_id=d.id AND ref.status='active'
         LEFT JOIN data_sources src ON src.id=ref.data_source_id
-        LEFT JOIN device_taxonomy_terms pt ON pt.id=d.product_term_id
-        LEFT JOIN device_taxonomy_terms series ON series.id=pt.parent_id AND series.kind='product_series' WHERE d.id=ANY($1::uuid[])`, ids)
+        LEFT JOIN product_models pm ON pm.id=d.product_model_id
+        LEFT JOIN product_series series ON series.id=pm.series_id WHERE d.id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "load device interaction", err)
 	}
@@ -105,16 +109,17 @@ func (s *Service) withInteractions(ctx context.Context, items []Device) ([]Devic
 		var count int64
 		var telemetry, media bool
 		var iccid, hardwareSN *string
-		var assetNo, productName, seriesName string
-		var productTermID, seriesID *uuid.UUID
-		if err := rows.Scan(&id, &family, &status, &externalKey, &adapter, &count, &telemetry, &media, &iccid, &assetNo, &hardwareSN, &productTermID, &productName, &seriesID, &seriesName); err != nil {
+		var assetNo, productName, seriesName, businessType string
+		var productModelID, seriesID *uuid.UUID
+		if err := rows.Scan(&id, &family, &status, &externalKey, &adapter, &count, &telemetry, &media, &iccid, &assetNo, &hardwareSN, &productModelID, &productName, &seriesID, &seriesName, &businessType); err != nil {
 			return nil, err
 		}
 		item := &items[indices[id]]
 		item.ICCID = iccid
 		item.AssetNo, item.HardwareSN = assetNo, hardwareSN
 		item.ProductSeriesID, item.ProductSeriesName = seriesID, seriesName
-		item.ProductTermID, item.ProductName = productTermID, productName
+		item.ProductModelID, item.ProductName = productModelID, productName
+		item.BusinessType = businessType
 		item.SourceFamily, item.SourceStatus, item.ChildCount = family, status, count
 		item.ExternalKey = externalKey
 		item.Features = interactionFeatures(item.DeviceType, family, telemetry, media)
@@ -189,7 +194,19 @@ func (s *Service) ListGatewayNodes(ctx context.Context, gatewayID uuid.UUID) ([]
 				active = append(active, stream)
 			}
 		}
-		nodes = append(nodes, GatewayNode{Key: target.Key(), Name: child.Device.Name, AssetNo: child.Device.AssetNo, HardwareSN: child.Device.HardwareSN, CustomName: child.Device.Name, Target: target, Streams: active})
+		nodes = append(nodes, GatewayNode{
+			Key:               target.Key(),
+			Name:              child.Device.Name,
+			AssetNo:           child.Device.AssetNo,
+			HardwareSN:        child.Device.HardwareSN,
+			ProductModelID:    child.Device.ProductModelID,
+			ProductName:       child.Device.ProductName,
+			ProductSeriesID:   child.Device.ProductSeriesID,
+			ProductSeriesName: child.Device.ProductSeriesName,
+			CustomName:        child.Device.Name,
+			Target:            target,
+			Streams:           active,
+		})
 	}
 	return nodes, nil
 }
@@ -222,21 +239,37 @@ func (s *Service) listIndexedNodes(ctx context.Context, gateway Device) ([]Gatew
 	if locationErr != nil {
 		return nil, locationErr
 	}
-	registry, err := s.db.Query(ctx, `SELECT id,sn,node_index,asset_no,hardware_sn FROM lorawan_physical_nodes WHERE gateway_device_id=$1 ORDER BY node_index`, gateway.ID)
+	registry, err := s.db.Query(ctx, `SELECT n.id, n.sn, n.node_index, n.asset_no, n.hardware_sn,
+		n.product_model_id, COALESCE(pm.name_zh, ''), ps.id, COALESCE(ps.name_zh, '')
+		FROM lorawan_physical_nodes n
+		LEFT JOIN product_models pm ON pm.id = n.product_model_id
+		LEFT JOIN product_series ps ON ps.id = pm.series_id
+		WHERE n.gateway_device_id=$1 ORDER BY n.node_index`, gateway.ID)
 	if err != nil {
 		return nil, err
 	}
 	bound := map[int]GatewayNode{}
 	for registry.Next() {
 		var id uuid.UUID
-		var sn, assetNo string
+		var sn, assetNo, productName, seriesName string
 		var hardwareSN *string
+		var productModelID, seriesID *uuid.UUID
 		var index int
-		if err := registry.Scan(&id, &sn, &index, &assetNo, &hardwareSN); err != nil {
+		if err := registry.Scan(&id, &sn, &index, &assetNo, &hardwareSN, &productModelID, &productName, &seriesID, &seriesName); err != nil {
 			registry.Close()
 			return nil, err
 		}
-		bound[index] = GatewayNode{PhysicalNodeID: &id, NodeSN: sn, AssetNo: assetNo, HardwareSN: hardwareSN, Bound: true}
+		bound[index] = GatewayNode{
+			PhysicalNodeID:    &id,
+			NodeSN:            sn,
+			AssetNo:           assetNo,
+			HardwareSN:        hardwareSN,
+			ProductModelID:    productModelID,
+			ProductName:       productName,
+			ProductSeriesID:   seriesID,
+			ProductSeriesName: seriesName,
+			Bound:             true,
+		}
 	}
 	registryErr := registry.Err()
 	registry.Close()

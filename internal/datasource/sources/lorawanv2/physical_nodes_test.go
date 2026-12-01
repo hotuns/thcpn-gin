@@ -24,11 +24,13 @@ func TestPhysicalNodeRefreshPreservesPositionAndAssetIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Validate the new migration round trip before inserting inventory.
+	// Validate the migration round trip before inserting inventory.
+	testdb.Apply(t, db, "../../../../migrations/000065_product_catalog_and_site_profiles.down.sql")
 	testdb.Apply(t, db, "../../../../migrations/000057_asset_numbers.down.sql")
 	testdb.Apply(t, db, "../../../../migrations/000048_lorawan_physical_nodes.down.sql")
 	testdb.Apply(t, db, "../../../../migrations/000048_lorawan_physical_nodes.up.sql")
 	testdb.Apply(t, db, "../../../../migrations/000057_asset_numbers.up.sql")
+	testdb.Apply(t, db, "../../../../migrations/000065_product_catalog_and_site_profiles.up.sql")
 	must(`INSERT INTO data_sources(id,name,type,source_family,dsn_secret_ref,created_by) VALUES($1,'LoRa','http_api','lorawan_v2','secret:test',$2)`, source, actor)
 	must(`INSERT INTO devices(id,name,device_type) VALUES($1,'Gateway','gateway')`, gateway)
 	must(`INSERT INTO device_source_refs(device_id,data_source_id,adapter_code,external_key) VALUES($1,$2,'lorawan_v2','GW')`, gateway, source)
@@ -99,6 +101,28 @@ func TestPhysicalNodeRefreshPreservesPositionAndAssetIdentity(t *testing.T) {
 	projected, err := s.ProjectNodeAssets(ctx, source, json.RawMessage(`{"data":[{"id":10,"sn":"NODE-A","gateway_sn":"GW","node_index":3},{"id":99,"sn":"INVENTORY-ONLY"}],"pagination":{"total":2}}`))
 	if err != nil || !strings.Contains(string(projected), originalAsset) {
 		t.Fatalf("inventory projection lost asset number: %v", err)
+	}
+	var lr100ID, gt200ID uuid.UUID
+	if err := db.QueryRow(ctx, `SELECT id FROM product_models WHERE code='lr100'`).Scan(&lr100ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(ctx, `SELECT id FROM product_models WHERE code='gt200'`).Scan(&gt200ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdatePhysicalNodeProduct(ctx, source, "10", &gt200ID); err == nil {
+		t.Fatal("accepted gateway product model on physical node")
+	}
+	updatedProduct, err := s.UpdatePhysicalNodeProduct(ctx, source, "10", &lr100ID)
+	if err != nil || updatedProduct.ProductModelID == nil || *updatedProduct.ProductModelID != lr100ID || updatedProduct.ProductName != "LR100" {
+		t.Fatalf("update physical node product: %+v %v", updatedProduct, err)
+	}
+	projectedWithProduct, err := s.ProjectNodeAssets(ctx, source, json.RawMessage(`{"data":[{"id":10,"sn":"NODE-A","gateway_sn":"GW","node_index":3}],"pagination":{"total":1}}`))
+	if err != nil || !strings.Contains(string(projectedWithProduct), `"product_name":"LR100"`) {
+		t.Fatalf("projected node assets missing product: %s %v", projectedWithProduct, err)
+	}
+	nodesWithProduct, err := device.NewService(db).ListGatewayNodes(ctx, gateway)
+	if err != nil || len(nodesWithProduct) != 1 || nodesWithProduct[0].ProductName != "LR100" || nodesWithProduct[0].ProductSeriesName != "树木径向生长自动观测仪" {
+		t.Fatalf("gateway node missing product model info: %+v %v", nodesWithProduct, err)
 	}
 	var inventoryAsset string
 	if err := db.QueryRow(ctx, `SELECT asset_no FROM lorawan_physical_nodes WHERE external_id=99`).Scan(&inventoryAsset); err != nil || !strings.HasPrefix(inventoryAsset, "LR-") {
