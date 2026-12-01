@@ -766,6 +766,8 @@
   gap: 6px;
 }
 
+.obs-scope-filter-bar > .map-product-select { grid-column: 1 / -1; width: 100%; }
+
 .obs-mini-select {
   height: 34px;
   padding: 0 8px;

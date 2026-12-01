@@ -1,3 +1,6 @@
+import { matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { deviceBusinessCategories, type DeviceMapItem } from "@thcpn/api";
+import { useLocale } from "@thcpn/i18n";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -24,13 +27,11 @@ import {
   Video,
   ZoomIn,
 } from "lucide-react";
-import { type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { policyLimit } from "../../shared/config/system-policy";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import { ATLAS_METRIC_LIMIT } from "./atlas-metric-preferences";
 import { reportingCounts } from "./atlas-health";
-import { located, seriesSummary } from "./atlas-model";
 import { useAtlasDevice } from "./use-atlas-device";
 import { EcoTrendViewer } from "./eco-trend-viewer";
 import { AnimatedNumber } from "./eco-animated-number";
@@ -69,21 +70,16 @@ export function VisualPatrolScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "PHENOCAM & FIELD IMAGERY STUDIO");
-  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.productFiltered) || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
 
+  const { t } = useLocale();
   const physical = useMemo(
     () => props.devices.filter((d) => !d.gateway_device_id),
     [props.devices],
   );
   const filteredDevices = useMemo(
     () =>
-      physical.filter(
-        (d) =>
-          props.kind === "all" ||
-          (props.kind === "network"
-            ? ["gateway", "gateway_node"].includes(d.device_type)
-            : d.device_type === props.kind),
-      ),
+      physical.filter(device => matchesAtlasCategory(device, props.kind)),
     [physical, props.kind],
   );
 
@@ -205,26 +201,20 @@ export function VisualPatrolScreen(props: AtlasScreenProps) {
               <div className="vpat-deck-head">
                 <span>巡检站点 ({filteredDevices.length})</span>
                 <div className="vpat-kind-bar">
-                  {(
-                    [
-                      ["all", "全部"],
-                      ["camera", "监控"],
-                      ["standalone", "标准站"],
-                      ["network", "组网站"],
-                    ] as const
-                  ).map(([k, label]) => (
+                  {deviceBusinessCategories.map(k => (
                     <button
                       type="button"
                       key={k}
                       aria-pressed={props.kind === k}
                       onClick={() => props.onKindChange(k)}
                     >
-                      {label}
+                      {t(`platform:deviceList.category.${k}`)}
                     </button>
                   ))}
                 </div>
               </div>
 
+              {props.productSelector}
               <select
                 className="vpat-sr-select"
                 aria-label="选择观测设备"

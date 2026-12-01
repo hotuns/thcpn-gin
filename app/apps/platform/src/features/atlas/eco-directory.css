@@ -140,8 +140,8 @@
   background: var(--obs-emerald);
 }
 
-.obs-spectrum-track [data-kind="carbon_sink"],
-.obs-dist-chip[data-kind="carbon_sink"] .obs-dist-dot {
+.obs-spectrum-track [data-kind="carbon"],
+.obs-dist-chip[data-kind="carbon"] .obs-dist-dot {
   background: var(--obs-amber);
 }
 
@@ -335,13 +335,12 @@
   color: var(--obs-sky);
 }
 
-.obs-device-row[data-kind="gateway"] .obs-device-badge,
-.obs-device-row[data-kind="gateway_node"] .obs-device-badge {
+.obs-device-row[data-kind="network"] .obs-device-badge {
   background: var(--obs-emerald-soft);
   color: var(--obs-emerald);
 }
 
-.obs-device-row[data-kind="carbon_sink"] .obs-device-badge {
+.obs-device-row[data-kind="carbon"] .obs-device-badge {
   background: var(--obs-amber-soft);
   color: var(--obs-amber);
 }

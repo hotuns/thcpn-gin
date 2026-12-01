@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useNavigationSource } from "../../app/platform-navigation";
 import { platformEdition } from "../../app/edition";
 import { ChevronDown, ChevronRight, Clock3, Eye, FileText, ListFilter, RefreshCw, ScanLine, Settings2, X } from "lucide-react";
-import { api, deviceProductFilters, matchesDeviceProduct, formatApiError, type Device, type DeviceTaxonomyTerm, type ProductBusinessType, type THCPNLatestAttributesResponse } from "@thcpn/api";
+import { api, deviceBusinessCategories, deviceProductFilters, matchesDeviceProduct, formatApiError, type Device, type DeviceTaxonomyTerm, type ProductBusinessType, type THCPNLatestAttributesResponse } from "@thcpn/api";
 import { iconifyIconUrl } from "@thcpn/device-map";
 import { useAuth } from "@thcpn/auth";
 import { useLocale } from "@thcpn/i18n";
@@ -27,15 +27,15 @@ import { DeviceChildren } from "./device-children";
 
 type Category = "all" | ProductBusinessType;
 
-const deviceCategories: Category[] = ["all", "standalone", "network", "carbon", "camera"];
+
 
 type FilterOption = { value: string; label: string };
 
 const ALL_DEVICE_FILTER_VALUE = "__all_device_filter__";
 
-function DeviceFilterSelect({ label, value, options, onChange }: { label: string; value: string; options: FilterOption[]; onChange: (value: string) => void }) {
+function DeviceFilterSelect({ label, value, options, onChange, wide = false }: { label: string; value: string; options: FilterOption[]; onChange: (value: string) => void; wide?: boolean }) {
   return (
-    <div className="device-filter-select">
+    <div className={wide ? "device-filter-select device-filter-select-wide" : "device-filter-select"}>
       <Select
         value={value || ALL_DEVICE_FILTER_VALUE}
         onValueChange={(next) => onChange(next === ALL_DEVICE_FILTER_VALUE ? "" : next)}
@@ -79,7 +79,7 @@ export function DevicesPage() {
 }
 
 function DeviceList() {
-  const { t, formatNumber } = useLocale();
+  const { t, formatNumber, locale } = useLocale();
   const queryClient = useQueryClient();
   const { currentId } = useWorkspace();
   const { user } = useAuth();
@@ -151,10 +151,17 @@ function DeviceList() {
   );
   const all = query.data?.items ?? [];
   const topLevelDevices = useMemo(() => all.filter(isTopLevelDevice), [all]);
-  const productOptions = useMemo(() => deviceProductFilters(topLevelDevices).flatMap(group => [
-    { value: group.value, label: group.label },
-    ...(group.children ?? []).map(model => ({ value: model.value, label: group.label + " / " + model.label })),
-  ]), [topLevelDevices]);
+  const productCatalog = useQuery({
+    queryKey: ["product-catalog"],
+    queryFn: api.devices.productCatalog,
+    enabled: Boolean(currentId),
+    staleTime: DEVICE_LIST_STALE_TIME,
+  });
+  const productGroups = useMemo(() => deviceProductFilters(topLevelDevices, productCatalog.data, locale), [topLevelDevices, productCatalog.data, locale]);
+  const selectedSeries = productGroups.find(group => group.children && (group.value === productFilter || group.children.some(model => model.value === productFilter)));
+  const modelOptions = selectedSeries?.children ?? productGroups.flatMap(group => group.children ?? [group]);
+  const selectedModel = modelOptions.find(model => model.value === productFilter);
+  const unsetProduct = productFilter === "unset";
   const runtimeDeviceIDs = useMemo(
     () =>
       topLevelDevices
@@ -282,8 +289,13 @@ function DeviceList() {
         ]}
         onChange={setDeviceTypeId}
       />
-      <DeviceFilterSelect label="产品系列或型号" value={productFilter} onChange={setProductFilter}
-        options={[{ value: "", label: "全部系列和型号" }, { value: "unset", label: "未设置" }, ...productOptions]} />
+      <DeviceFilterSelect wide label={t("platform:deviceList.allProductSeries")} value={selectedSeries?.value ?? ""}
+        options={[{ value: "", label: t("platform:deviceList.allProductSeries") }, ...productGroups.filter(group => group.children)]}
+        onChange={setProductFilter} />
+      <DeviceFilterSelect wide label={t("platform:deviceList.allProductModels")} value={unsetProduct ? "unset" : selectedModel?.value ?? ""}
+        options={[{ value: "", label: t("platform:deviceList.allProductModels") },
+          ...(!selectedSeries ? [{ value: "unset", label: t("platform:deviceList.unassignedModel") }] : []), ...modelOptions]}
+        onChange={value => setProductFilter(value || selectedSeries?.value || "")} />
       {activeFilters > 0 && (
         <Button variant="ghost" className="device-filter-reset" onClick={resetFilters}>
           <X size={14} aria-hidden="true" />{t("platform:deviceList.reset")}
@@ -329,7 +341,7 @@ function DeviceList() {
         {listParams.get("notice") && <div className="command-note device-feedback">{listParams.get("notice")}</div>}
         <Tabs value={category} onValueChange={(value) => setCategory(value as Category)}>
           <TabsList variant="underline" className="device-categories" aria-label={t("platform:deviceList.categories")}>
-            {deviceCategories.map((id) => (
+            {deviceBusinessCategories.map((id) => (
               <TabsTrigger key={id} value={id}>
                 <span>{t(`platform:deviceList.category.${id}`)}</span>
                 <span className="ui-count-badge">{formatNumber(counts[id])}</span>
@@ -360,7 +372,7 @@ function DeviceList() {
               </Sheet> : filterControls}
             </div>
             {mobile && activeFilters > 0 && <div className="device-active-filters">
-              <span>{[projectId && projectName(projectId), siteId && siteName(siteId), taxonomy.data?.items.find((item) => item.id === deviceTypeId)?.name_zh, productFilter === "unset" ? "未设置" : productOptions.find(o => o.value === productFilter)?.label].filter(Boolean).join(" · ")}</span>
+              <span>{[projectId && projectName(projectId), siteId && siteName(siteId), taxonomy.data?.items.find((item) => item.id === deviceTypeId)?.name_zh, unsetProduct ? t("platform:deviceList.unassignedModel") : selectedModel?.label ?? selectedSeries?.label].filter(Boolean).join(" · ")}</span>
               <Button variant="ghost" onClick={resetFilters}>{t("platform:deviceList.reset")}</Button>
             </div>}
           </div>

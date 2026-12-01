@@ -28,11 +28,11 @@ export type DeviceKind = (typeof deviceKinds)[number];
 export type SymbolState = "active" | "inactive" | "alert" | "unknown";
 
 export const deviceKindLabels: Record<DeviceKind, string> = {
-  standard: "综合标准站",
-  gateway: "组网网关站",
+  standard: "独立站",
+  gateway: "组网站",
   node: "组网感知节点",
-  carbon: "碳汇通量站",
-  camera: "生态视觉监控",
+  carbon: "碳汇站",
+  camera: "视频站",
   sensor: "独立传感器",
   unknown: "其他设备",
 };

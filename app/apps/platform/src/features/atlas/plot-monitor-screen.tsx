@@ -1,3 +1,6 @@
+import { matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { deviceBusinessCategories, resolveDeviceBusinessType, formatApiError, isMeasurement, type DeviceMapItem } from "@thcpn/api";
+import { useLocale } from "@thcpn/i18n";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -18,12 +21,10 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { formatApiError, isMeasurement, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import { ATLAS_METRIC_LIMIT } from "./atlas-metric-preferences";
 import { reportingCounts } from "./atlas-health";
-import { located, seriesSummary } from "./atlas-model";
 import { useAtlasDevice } from "./use-atlas-device";
 import { EcoTrendViewer } from "./eco-trend-viewer";
 import { AtlasMedia } from "./atlas-media";
@@ -37,13 +38,6 @@ const TIME_RANGES = [
   { value: "720", label: "30天" },
 ] as const;
 
-const DEVICE_TYPES = [
-  { kind: "all", label: "全部" },
-  { kind: "standalone", label: "标准站" },
-  { kind: "network", label: "组网" },
-  { kind: "carbon_sink", label: "碳汇" },
-  { kind: "camera", label: "监控" },
-] as const;
 
 /**
  * Template 2: 样地精细监测 (Plot Monitor)
@@ -74,9 +68,10 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "FIELD NOTES · 样地长期生态定位观测");
-  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.productFiltered) || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
   const showOverview = props.config.show_overview !== false && !mapPriority;
 
+  const { t } = useLocale();
   const physical = useMemo(
     () => props.devices.filter((d) => !d.gateway_device_id),
     [props.devices],
@@ -86,10 +81,7 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
     () =>
       physical.filter(
         (d) =>
-          (props.kind === "all" ||
-            (props.kind === "network"
-              ? ["gateway", "gateway_node"].includes(d.device_type)
-              : d.device_type === props.kind)) &&
+          matchesAtlasCategory(d, props.kind) &&
           (!q || `${d.name} ${d.asset_no ?? ""}`.toLocaleLowerCase().includes(q)),
       ),
     [physical, props.kind, q],
@@ -210,18 +202,19 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
             </div>
 
             <div className="pm-type-pills" role="group" aria-label="设备类型">
-              {DEVICE_TYPES.map((item) => (
+              {deviceBusinessCategories.map((kind) => (
                 <button
                   type="button"
-                  key={item.kind}
-                  aria-pressed={props.kind === item.kind}
-                  onClick={() => props.onKindChange(item.kind)}
+                  key={kind}
+                  aria-pressed={props.kind === kind}
+                  onClick={() => props.onKindChange(kind)}
                 >
-                  {item.label}
+                  {t(`platform:deviceList.category.${kind}`)}
                 </button>
               ))}
             </div>
 
+            {props.productSelector}
             <label className="pm-search">
               <Search size={13} />
               <input
@@ -267,13 +260,7 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
                       <small>{item.asset_no || "—"}</small>
                     </div>
                     <span className="pm-station-tag">
-                      {item.device_type === "gateway"
-                        ? "组网"
-                        : item.device_type === "carbon_sink"
-                          ? "碳汇"
-                          : item.device_type === "camera"
-                            ? "监控"
-                            : "标准"}
+                      {t(`platform:deviceList.category.${resolveDeviceBusinessType(item)}`)}
                     </span>
                   </button>
                 );

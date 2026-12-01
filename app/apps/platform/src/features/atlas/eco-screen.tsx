@@ -59,7 +59,7 @@ export function EcoScreen(props: Props) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "CANOPY SPATIAL OBSERVATORY");
-  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.productFiltered) || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
   const isShown = revealed || !props.motion.enabled;
 
   return (
@@ -180,6 +180,7 @@ export function EcoScreen(props: Props) {
             if (mobilePane === "directory") setMobilePane("inspector");
           }}
           onSelectNode={props.onSelectNode}
+          productSelector={props.productSelector}
           kind={props.kind}
           onKindChange={props.onKindChange}
           scoped={isScoped}

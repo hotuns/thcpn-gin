@@ -16,7 +16,10 @@ import {
   X,
 } from "lucide-react";
 import {
-  deviceTopologyRoleLabel,
+  deviceBusinessCategories,
+  mapDeviceProduct,
+  matchesDeviceProduct,
+  resolveDeviceBusinessType,
   isMeasurement,
   type AtlasConfig,
   type DeviceMapItem,
@@ -27,7 +30,8 @@ import { useLocale } from "@thcpn/i18n";
 import { usePolicyLimit } from "../../shared/config/system-policy";
 import { SlidingTabs } from "./atlas-sliding-tabs";
 import { ATLAS_METRIC_LIMIT, defaultMetricIds } from "./atlas-metric-preferences";
-import { detectScopeMode, streamCatalog, type AtlasScopeMode } from "./atlas-model";
+import { MapProductSelect } from "../../shared/data/map-product-select";
+import { matchesAtlasCategory, detectScopeMode, streamCatalog, type AtlasScopeMode } from "./atlas-model";
 import {
   applyTemplatePreset,
   atlasTemplate,
@@ -92,6 +96,7 @@ export function AtlasEditorDrawer({
 
   const [scopeMode, setScopeMode] = useState<AtlasScopeMode>(() => detectScopeMode(config));
   const [deviceSearch, setDeviceSearch] = useState("");
+  const [productFilter, setProductFilter] = useState("");
   const [deviceKindFilter, setDeviceKindFilter] = useState("all");
 
   const physicalDevices = useMemo(
@@ -276,10 +281,10 @@ export function AtlasEditorDrawer({
     const q = deviceSearch.trim().toLocaleLowerCase();
     return physicalDevices.filter(
       (d) =>
-        (deviceKindFilter === "all" || d.device_type === deviceKindFilter) &&
+        matchesAtlasCategory(d, deviceKindFilter) && matchesDeviceProduct(mapDeviceProduct(d), productFilter) &&
         (!q || `${d.name} ${d.asset_no ?? ""}`.toLocaleLowerCase().includes(q)),
     );
-  }, [physicalDevices, deviceSearch, deviceKindFilter]);
+  }, [physicalDevices, deviceSearch, deviceKindFilter, productFilter]);
 
   const timeOptions = [
     ...(maxTrendHours >= 24 ? [{ value: "24", label: a("day") }] : []),
@@ -501,12 +506,9 @@ export function AtlasEditorDrawer({
                   value={deviceKindFilter}
                   onChange={(event) => setDeviceKindFilter(event.target.value)}
                 >
-                  <option value="all">{a("allTypes")}</option>
-                  <option value="standalone">{a("station")}</option>
-                  <option value="gateway">{a("gateway")}</option>
-                  <option value="carbon_sink">{a("carbon")}</option>
-                  <option value="camera">{a("camera")}</option>
+                  {deviceBusinessCategories.map(kind => <option key={kind} value={kind}>{t(`platform:deviceList.category.${kind}`)}</option>)}
                 </select>
+                <MapProductSelect admin={adminAtlas} devices={physicalDevices} value={productFilter} onChange={setProductFilter} />
               </div>
 
               <div className="obs-check-list" role="group" aria-label="选择一张图设备范围">
@@ -531,7 +533,7 @@ export function AtlasEditorDrawer({
                         <small>{device.asset_no}</small>
                       </span>
                       <em className="obs-check-meta">
-                        {deviceTopologyRoleLabel(device.device_type)}
+                        {t(`platform:deviceList.category.${resolveDeviceBusinessType(device)}`)}
                       </em>
                     </button>
                   );
@@ -644,7 +646,7 @@ export function AtlasEditorDrawer({
               <div className="obs-metrics-device-badge">
                 <Pin size={12} aria-hidden="true" />
                 <span>
-                  {inspectorDevice.name} · {deviceTopologyRoleLabel(inspectorDevice.device_type)}
+                  {inspectorDevice.name} · {t(`platform:deviceList.category.${resolveDeviceBusinessType(inspectorDevice)}`)}
                 </span>
                 <em>
                   {activePinnedCodes.length}/{ATLAS_METRIC_LIMIT}

@@ -1,3 +1,4 @@
+import { resolveDeviceBusinessType } from "@thcpn/api";
 import type {
   DataStream,
   DeviceMapItem,
@@ -73,6 +74,17 @@ export function scopeDevices(
   });
 }
 
+// Saved atlas views use the original carbon_sink key.
+export function atlasCategory(kind: string) {
+  if (kind === "carbon_sink") return "carbon";
+  if (kind === "gateway") return "network";
+  return kind;
+}
+
+export function matchesAtlasCategory(device: DeviceMapItem, kind: string) {
+  return kind === "all" || resolveDeviceBusinessType(device) === atlasCategory(kind);
+}
+
 export function filterDevices(
   items: DeviceMapItem[],
   ids: string[],
@@ -83,7 +95,7 @@ export function filterDevices(
   const base = ids.length ? scopeDevices(items, { device_ids: ids }) : items;
   return base.filter(
     (d) =>
-      (kind === "all" || d.device_type === kind) &&
+      matchesAtlasCategory(d, kind) &&
       (!q || `${d.name} ${d.asset_no ?? ""}`.toLocaleLowerCase().includes(q)),
   );
 }

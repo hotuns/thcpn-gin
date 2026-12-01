@@ -3,9 +3,9 @@ import { AdminDeviceBulkEdit } from "./admin-device-bulk-edit";
 import { useMemo, useState } from "react";
 import type { Key } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Select, Space, Switch, Table, Tabs, Tag } from "antd";
+import { Button, Select, TreeSelect, Space, Switch, Table, Tabs, Tag } from "antd";
 import { MapPin, RefreshCw, Tags } from "lucide-react";
-import { api, formatApiError, type DeviceMapItem, type DeviceTaxonomyTerm } from "@thcpn/api";
+import { api, deviceProductFilters, matchesDeviceProduct, mapDeviceProduct, formatApiError, type DeviceMapItem, type DeviceTaxonomyTerm } from "@thcpn/api";
 import { DeviceMap, iconifyIconUrl, tiandituImageryStyle } from "@thcpn/device-map";
 import { PageHeader, Panel, StateView } from "@thcpn/ui";
 
@@ -26,17 +26,9 @@ export function AdminDeviceInsightsPage() {
     () => terms.filter((term) => term.kind === "ecosystem" && term.status === "active").map((term) => ({ value: term.id, label: term.name_zh })),
     [terms],
   );
-  const productOptions = useMemo(() => {
-    const seriesById = new Map((productQuery.data?.series ?? []).map((s) => [s.id, s]));
-    return (productQuery.data?.models ?? [])
-      .filter((model) => model.status === "active")
-      .map((model) => {
-        const series = seriesById.get(model.series_id);
-        return { value: model.id, label: series ? `${series.name_zh} · ${model.name_zh}` : model.name_zh };
-      });
-  }, [productQuery.data]);
+  const productOptions = useMemo(() => deviceProductFilters((mapQuery.data?.items ?? []).map(mapDeviceProduct), productQuery.data, "zh-CN", includeChildren), [mapQuery.data, productQuery.data, includeChildren]);
   const rows = useMemo(
-    () => (mapQuery.data?.items ?? []).filter((item) => (!ecosystem || item.environment.ecosystem?.id === ecosystem) && (!product || item.environment.product?.id === product)),
+    () => (mapQuery.data?.items ?? []).filter((item) => (!ecosystem || item.environment.ecosystem?.id === ecosystem) && matchesDeviceProduct(mapDeviceProduct(item), product ?? "")),
     [mapQuery.data, ecosystem, product],
   );
   const stats = {
@@ -61,7 +53,7 @@ export function AdminDeviceInsightsPage() {
           children: <>
             <div className="device-insight-toolbar">
               <Select allowClear showSearch optionFilterProp="label" placeholder="全部生态分类" value={ecosystem} options={ecosystemOptions} onChange={setEcosystem} />
-              <Select allowClear showSearch optionFilterProp="label" placeholder="全部产品型号" value={product} options={productOptions} onChange={setProduct} />
+              <TreeSelect className="admin-device-product-filter" allowClear showSearch treeNodeFilterProp="label" fieldNames={{ label: "label", value: "value", children: "children" }} aria-label="产品系列或型号" placeholder="全部产品系列 / 型号" value={product} treeData={[{ value: "unset", label: "未设置产品型号" }, ...productOptions]} onChange={id => { setProduct(id); setSelected([]); }} />
               <label><Switch checked={includeChildren} onChange={setIncludeChildren} /> 显示子节点</label>
               {selected.length ? <AdminDeviceBulkEdit devices={rows.filter(item => selected.includes(item.device_id)).map(item => ({ id: item.device_id, name: item.name }))} disabled={false} onSaved={async failed => { setSelected(failed); await mapQuery.refetch(); }} /> : null}
             </div>
@@ -83,5 +75,5 @@ export function AdminDeviceInsightsPage() {
   </>;
 }
 
-function mapPoint(item: DeviceMapItem) { return { device_id: item.device_id, name: item.name, device_type: item.device_type, status: item.status, latitude: item.latitude, longitude: item.longitude, child_count: item.child_count, ecosystem: item.environment.ecosystem?.name_zh, category_icon: item.environment.ecosystem?.icon, product: item.environment.product?.name_zh }; }
+function mapPoint(item: DeviceMapItem) { return { device_id: item.device_id, name: item.name, device_type: item.device_type, business_type: item.business_type, status: item.status, latitude: item.latitude, longitude: item.longitude, child_count: item.child_count, ecosystem: item.environment.ecosystem?.name_zh, category_icon: item.environment.ecosystem?.icon, product: item.environment.product?.name_zh }; }
 function locationLabel(source: string) { return source === "node" ? "节点定位" : source === "device" ? "设备定位" : source === "site" ? "站点定位" : source === "gateway" ? "网关定位" : source === "source" ? "数据源定位" : "未定位"; }

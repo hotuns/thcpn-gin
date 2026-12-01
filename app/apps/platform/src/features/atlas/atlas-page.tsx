@@ -1,3 +1,4 @@
+import { MapProductSelect } from "../../shared/data/map-product-select";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
 import {
   Component,
@@ -11,7 +12,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { formatApiError, formatApiErrorText, type AtlasView } from "@thcpn/api";
+import { mapDeviceProduct, matchesDeviceProduct, formatApiError, formatApiErrorText, type AtlasView } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
 import { useLocale } from "@thcpn/i18n";
 import { useObservatoryMotion } from "../../shared/observatory/observatory-motion";
@@ -29,6 +30,8 @@ import {
 import { AtlasEmpty, AtlasError } from "./atlas-device";
 import {
   ATLAS_TEMPLATE,
+  atlasCategory,
+  matchesAtlasCategory,
   defaultAtlasConfig,
   scopeDevices,
   type AtlasConfig,
@@ -191,7 +194,7 @@ function AtlasObservatoryController({
     ? draft.name || a("defaultName")
     : activeBoard?.name ?? a("defaultName");
   const sceneId = resolveSceneId(liveConfig.presentation);
-  const kind = kindOverride ?? liveConfig.default_kind ?? "all";
+  const kind = atlasCategory(kindOverride ?? liveConfig.default_kind ?? "all");
 
   // Reset manual category override whenever preset `default_kind` changes in live editing
   useEffect(() => {
@@ -199,20 +202,23 @@ function AtlasObservatoryController({
   }, [liveConfig.default_kind]);
 
   const rows = devicesQuery.data?.items ?? [];
-  const scoped = useMemo(
+  const [productFilter, setProductFilter] = useState("");
+  const scopeRows = useMemo(
     () => scopeDevices(rows, liveConfig),
     [rows, liveConfig.site_ids, liveConfig.device_ids],
   );
 
+  const stations = useMemo(() => scopeRows.filter(device => !device.gateway_device_id), [scopeRows]);
+  const scoped = useMemo(() => {
+    if (!productFilter) return scopeRows;
+    const stationIds = new Set(stations
+      .filter(device => matchesDeviceProduct(mapDeviceProduct(device), productFilter))
+      .map(device => device.device_id));
+    return scopeRows.filter(device => stationIds.has(device.gateway_device_id || device.device_id));
+  }, [scopeRows, stations, productFilter]);
+
   const visible = useMemo(
-    () =>
-      scoped.filter(
-        (device) =>
-          kind === "all" ||
-          (kind === "network"
-            ? ["gateway", "gateway_node"].includes(device.device_type)
-            : device.device_type === kind),
-      ),
+    () => scoped.filter(device => matchesAtlasCategory(device, kind)),
     [scoped, kind],
   );
 
@@ -522,6 +528,12 @@ function AtlasObservatoryController({
     boardId: activeBoard?.id ?? "preset",
     config: liveConfig,
     devices: scoped,
+    productFiltered: Boolean(productFilter),
+    productSelector: <MapProductSelect admin={adminAtlas} devices={stations} value={productFilter} onChange={value => {
+      setProductFilter(value);
+      setSelection(null);
+      setNodeKey(null);
+    }} />,
     selectedDevice: inspectorDevice,
     selectedNodeKey: activeNodeKey,
     kind,

@@ -93,7 +93,7 @@ export function DeviceClaimPage() {
     <div className="device-claim-page">
       <header className="device-claim-header">
         <ScanLine size={24} />
-        <div><h1>认领设备</h1><p>将网关或标准站加入你的组织</p></div>
+        <div><h1>认领设备</h1></div>
       </header>
       {error ? <StateView type="error" title="无法认领此设备" description={formatApiError(error).message} requestId={formatApiError(error).requestId} /> : null}
       {!resolved && !claimSlug ? (
@@ -109,7 +109,7 @@ export function DeviceClaimPage() {
         <Panel>
           <div className="device-claim-device">
             <CheckCircle2 size={22} />
-            <div><strong>{resolved.device_name}</strong><span>{resolved.device_type === "gateway" ? `网关 · 包含 ${resolved.child_count} 个节点` : "标准站"} · 资产编号尾号 {resolved.asset_no || "—"}</span></div>
+            <div><strong>{resolved.device_name}</strong><span>{resolved.device_type === "gateway" && `网关 · 包含 ${resolved.child_count} 个节点 · `}资产编号尾号 {resolved.asset_no || "—"}</span></div>
           </div>
           <div className="device-claim-form" data-onboarding="claim-assignment">
             <label className="field"><span className="field-label">目标组织</span><SelectInput value={workspaceId} onChange={(event) => { setWorkspaceId(event.target.value); setProjectId(""); setSiteId(""); }}>{workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectInput></label>

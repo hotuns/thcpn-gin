@@ -1,3 +1,6 @@
+import { matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { deviceBusinessCategories, formatApiError, type DeviceMapItem } from "@thcpn/api";
+import { useLocale } from "@thcpn/i18n";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -20,12 +23,10 @@ import {
   SignalMedium,
   SlidersHorizontal,
 } from "lucide-react";
-import { formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import { ATLAS_METRIC_LIMIT } from "./atlas-metric-preferences";
 import { reportingCounts } from "./atlas-health";
-import { located, seriesSummary } from "./atlas-model";
 import { useAtlasDevice } from "./use-atlas-device";
 import { EcoTrendViewer } from "./eco-trend-viewer";
 import { AnimatedNumber } from "./eco-animated-number";
@@ -64,21 +65,16 @@ export function NetworkOpsScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "FIELD TOPOLOGY & SIGNAL COMMAND");
-  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.productFiltered) || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
 
+  const { t } = useLocale();
   const physical = useMemo(
     () => props.devices.filter((d) => !d.gateway_device_id),
     [props.devices],
   );
   const filteredPhysical = useMemo(
     () =>
-      physical.filter(
-        (d) =>
-          props.kind === "all" ||
-          (props.kind === "network"
-            ? ["gateway", "gateway_node"].includes(d.device_type)
-            : d.device_type === props.kind),
-      ),
+      physical.filter(device => matchesAtlasCategory(device, props.kind)),
     [physical, props.kind],
   );
 
@@ -188,25 +184,19 @@ export function NetworkOpsScreen(props: AtlasScreenProps) {
         {/* Floating Quick-Hop Gateway & Category Rail */}
         <div className="nops-quick-rail" aria-label="快速切换网关与站点">
           <div className="nops-kind-chips">
-            {(
-              [
-                ["all", "全部"],
-                ["network", "组网站"],
-                ["standalone", "标准站"],
-                ["carbon_sink", "碳汇"],
-              ] as const
-            ).map(([k, label]) => (
+            {deviceBusinessCategories.map(k => (
               <button
                 type="button"
                 key={k}
                 aria-pressed={props.kind === k}
                 onClick={() => props.onKindChange(k)}
               >
-                {label}
+                {t(`platform:deviceList.category.${k}`)}
               </button>
             ))}
           </div>
 
+          {props.productSelector}
           <div className="nops-station-pills">
             {filteredPhysical.slice(0, 8).map((item) => {
               const active = selected?.device_id === item.device_id;

@@ -1099,3 +1099,5 @@
 .atlas-shell.is-presenting .atlas-screen-navigation:focus-within { opacity:1; }
 .atlas-device-types { display:flex; flex-wrap:wrap; gap:4px; }
 .atlas-device-types button[aria-pressed="true"] { color:#7df6ff; background:#14778c55; border-color:#4bcfe4; }
+
+.eco-screen .map-product-select { width: min(100%, 280px); min-width: 0; }

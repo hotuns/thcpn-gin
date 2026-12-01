@@ -212,6 +212,8 @@
   flex-wrap: wrap;
 }
 
+.nops-quick-rail .map-product-select { pointer-events: auto; }
+
 .nops-kind-chips,
 .nops-station-pills {
   display: inline-flex;

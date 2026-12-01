@@ -1,4 +1,4 @@
-export { deviceProductFilters, matchesDeviceProduct, resolveDeviceBusinessType } from "./product-catalog";
+export { deviceBusinessCategories, mapDeviceProduct, deviceProductFilters, matchesDeviceProduct, resolveDeviceBusinessType } from "./product-catalog";
 import type { InspectionDevice, InspectionEvent, InspectionMetric, InspectionOverview, InspectionTemplate } from "./device-inspection";
 export type { InspectionDevice, InspectionEvent, InspectionKind, InspectionMetric, InspectionOverview, InspectionTemplate } from "./device-inspection";
 export * from "./runtime-status";

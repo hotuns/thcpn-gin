@@ -201,7 +201,12 @@ export function AdminDevicesPage() {
     }),
     [topLevelRows],
   );
-  const productOptions = useMemo(() => deviceProductFilters(topLevelRows), [topLevelRows]);
+  const productCatalog = useQuery({
+    queryKey: ["admin", "product-catalog"],
+    queryFn: api.admin.productCatalog,
+    enabled: !deviceId && category !== "node_v2",
+  });
+  const productOptions = useMemo(() => deviceProductFilters(topLevelRows, productCatalog.data), [topLevelRows, productCatalog.data]);
   const rows = useMemo(
     () =>
       topLevelRows.filter((item) => {
@@ -651,13 +656,15 @@ export function AdminDevicesPage() {
         <div className="admin-device-filters admin-device-list-filters">
           <Input.Search value={keyword} onChange={event => updateListView({ keyword: event.target.value, page: 1 })} placeholder="搜索名称、资产编号、硬件 SN、采集标识或标签" allowClear />
           <TreeSelect
+            className="admin-device-product-filter"
             allowClear showSearch treeNodeFilterProp="label"
             fieldNames={{ label: "label", value: "value", children: "children" }}
             aria-label="产品系列或型号"
-            placeholder="产品系列或型号"
+            placeholder="全部产品系列 / 型号"
+            loading={productCatalog.isLoading}
             value={productTermId || undefined}
-            onChange={item => updateListView({ productTermId: item ?? "", page: 1 })}
-            treeData={[{ value: "unset", label: "未设置" }, ...productOptions]}
+            onChange={item => updateListView({ productTermId: item ?? "", page: 1, selectedRowKeys: [], expandedRowKeys: [] })}
+            treeData={[{ value: "unset", label: "未设置产品型号" }, ...productOptions]}
           />
           <Select
             allowClear

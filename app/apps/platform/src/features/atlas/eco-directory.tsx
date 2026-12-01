@@ -1,7 +1,9 @@
+import { deviceBusinessCategories, resolveDeviceBusinessType, formatApiError, type DeviceMapItem } from "@thcpn/api";
+import { useLocale } from "@thcpn/i18n";
+import { matchesAtlasCategory } from "./atlas-model";
 import { atlasApi as api } from "./atlas-api";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { TopologyGlyph } from "@thcpn/device-map";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import {
@@ -23,12 +25,7 @@ import { AnimatedNumber } from "./eco-animated-number";
 import { SlidingTabs } from "./atlas-sliding-tabs";
 import "./eco-directory.css";
 
-const types = [
-  { kind: "standalone", label: "标准站" },
-  { kind: "network", label: "组网站" },
-  { kind: "carbon_sink", label: "碳汇" },
-  { kind: "camera", label: "监控" },
-] as const;
+const types = deviceBusinessCategories.filter(kind => kind !== "all");
 
 function DeviceKindIcon({ type, size = 16 }: { type: string; size?: number }) {
   return <TopologyGlyph type={type} size={size} />;
@@ -43,6 +40,7 @@ export function EcoDirectory({
   onSelectNode,
   kind,
   onKindChange,
+  productSelector,
   scoped = false,
   showOverview = true,
   motionEnabled = false,
@@ -54,6 +52,7 @@ export function EcoDirectory({
   selectedNodeKey: string;
   onSelect: (id: string) => void;
   onSelectNode: (key: string) => void;
+  productSelector?: ReactNode;
   kind: string;
   onKindChange: (kind: string) => void;
   scoped?: boolean;
@@ -62,6 +61,7 @@ export function EcoDirectory({
   revealed?: boolean;
 }) {
   const [search, setSearch] = useState("");
+  const { t } = useLocale();
   const physical = useMemo(() => devices.filter((device) => !device.gateway_device_id), [devices]);
   const ids = physical.map((device) => device.device_id).sort();
 
@@ -124,8 +124,7 @@ export function EcoDirectory({
   const term = search.trim().toLocaleLowerCase();
   const choices = physical.filter(
     (device) =>
-      (kind === "all" ||
-        (kind === "network" ? ["gateway", "gateway_node"].includes(device.device_type) : device.device_type === kind)) &&
+      matchesAtlasCategory(device, kind) &&
       (!term || `${device.name} ${device.asset_no ?? ""}`.toLocaleLowerCase().includes(term)),
   );
   const options =
@@ -133,9 +132,9 @@ export function EcoDirectory({
       ? [selectedDevice, ...choices]
       : choices;
 
-  const distribution = types.map((entry) => ({
-    ...entry,
-    count: physical.filter((device) => device.device_type === (entry.kind === "network" ? "gateway" : entry.kind)).length,
+  const distribution = types.map(kind => ({
+    kind, label: t(`platform:deviceList.category.${kind}`),
+    count: physical.filter(device => matchesAtlasCategory(device, kind)).length,
   }));
   const distributionSum = Math.max(1, distribution.reduce((sum, item) => sum + item.count, 0));
 
@@ -229,7 +228,7 @@ export function EcoDirectory({
           motionEnabled={motionEnabled}
           value={kind === "all" ? null : kind}
           onChange={(next) => onKindChange(kind === next ? "all" : next)}
-          items={types.map(({ kind: value, label }) => ({
+          items={distribution.map(({ kind: value, label }) => ({
             value,
             dataKind: value,
             label: (
@@ -241,6 +240,7 @@ export function EcoDirectory({
           }))}
         />
 
+        {productSelector}
         <div className="eco-device-picker">
           <label className="eco-device-search">
             <Search size={13} aria-hidden="true" />
@@ -398,12 +398,12 @@ export function EcoDirectory({
                     type="button"
                     key={device.device_id}
                     className="obs-device-row"
-                    data-kind={device.device_type}
+                    data-kind={resolveDeviceBusinessType(device)}
                     onClick={() => onSelect(device.device_id)}
                     aria-pressed={isSelected}
                   >
                     <span className="obs-device-badge">
-                      <DeviceKindIcon type={device.device_type} size={15} />
+                      <DeviceKindIcon type={resolveDeviceBusinessType(device)} size={15} />
                     </span>
                     <span className="obs-device-copy">
                       <strong>{device.name}</strong>

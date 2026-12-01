@@ -20,6 +20,11 @@ export const deviceLayerIds = {
   halo: "eco-device-halo",
 };
 
+function pointKind(point: DeviceMapPoint) {
+  const topology = deviceKind(point.device_type);
+  return topology === "node" || !point.business_type ? topology : deviceKind(point.business_type);
+}
+
 export function deviceSymbolFeatures(points: DeviceMapPoint[], selected?: string) {
   return {
     type: "FeatureCollection" as const,
@@ -32,7 +37,7 @@ export function deviceSymbolFeatures(points: DeviceMapPoint[], selected?: string
           Math.abs(p.longitude!) <= 180,
       )
       .map((p) => {
-        const kind = deviceKind(p.device_type);
+        const kind = pointKind(p);
         const state = symbolState(p.status);
         const isSelected = p.device_id === selected;
         return {
@@ -47,7 +52,7 @@ export function deviceSymbolFeatures(points: DeviceMapPoint[], selected?: string
             accent: deviceKindPalettes[kind].accent,
             state,
             selected: isSelected,
-            icon: deviceSymbolId(p.device_type, p.status, isSelected),
+            icon: deviceSymbolId(kind, p.status, isSelected),
           },
         };
       }),
@@ -205,11 +210,12 @@ export class NativeDeviceLayer {
     if (this.disposed) return;
     for (const p of this.points) {
       const selected = p.device_id === this.selected;
-      const key = deviceSymbolId(p.device_type, p.status, selected);
+      const kind = pointKind(p);
+      const key = deviceSymbolId(kind, p.status, selected);
       if (this.map.hasImage(key) || this.pending.has(key)) continue;
       this.pending.add(key);
       void rasterizeDeviceSymbol(
-        deviceSymbolSvg(deviceKind(p.device_type), symbolState(p.status), selected),
+        deviceSymbolSvg(kind, symbolState(p.status), selected),
       )
         .then((image) => {
           if (!this.disposed && !this.map.hasImage(key)) {

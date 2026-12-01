@@ -38,7 +38,7 @@ export function TopologyGlyph({
   );
 }
 
-export type DeviceMapPoint = { device_id: string; name: string; device_type: string; status: string; latitude?: number; longitude?: number; child_count?: number; ecosystem?: string; product?: string; category_icon?: string };
+export type DeviceMapPoint = { device_id: string; name: string; device_type: string; business_type?: string; status: string; latitude?: number; longitude?: number; child_count?: number; ecosystem?: string; product?: string; category_icon?: string };
 
 export function iconifyIconUrl(icon?: string, color = "#176f58") {
   const match = icon?.trim().match(/^([a-z0-9-]+):([a-z0-9-]+)$/);

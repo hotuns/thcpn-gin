@@ -14,6 +14,8 @@ export type AtlasScreenProps = {
   devices: DeviceMapItem[];
   selectedDevice?: DeviceMapItem;
   selectedNodeKey: string;
+  productFiltered?: boolean;
+  productSelector?: ReactNode;
   kind: string;
   onKindChange: (kind: string) => void;
   onSelect: (id: string) => void;
