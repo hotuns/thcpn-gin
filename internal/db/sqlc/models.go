@@ -308,6 +308,8 @@ type Device struct {
 	ProductTermID *uuid.UUID `json:"product_term_id"`
 	// 设备生态分类词条（kind=ecosystem）；为空时自动沿用网关或样地生态分类。
 	EcosystemTermID *uuid.UUID `json:"ecosystem_term_id"`
+	// 设备产品型号（product_models.id），设备固有属性，不从样地继承。
+	ProductModelID *uuid.UUID `json:"product_model_id"`
 }
 
 // 物理设备到工作区、项目和站点的当前或历史分配记录；同一设备仅允许一条有效分配。
@@ -754,6 +756,8 @@ type LorawanPhysicalNode struct {
 	SyncedAt        pgtype.Timestamptz `json:"synced_at"`
 	AssetNo         string             `json:"asset_no"`
 	HardwareSn      *string            `json:"hardware_sn"`
+	// LoRaWAN 物理节点产品型号（product_models.id，target_kind=node 且 source_family=lorawan_v2）。
+	ProductModelID *uuid.UUID `json:"product_model_id"`
 }
 
 // Platform semantic snapshot for an upstream LoRaWAN V2 node sensor configuration.
@@ -919,6 +923,39 @@ type ProcessingTaskVersion struct {
 	PlanSnapshotJson      []byte             `json:"plan_snapshot_json"`
 }
 
+// 具体产品型号目录，关联所属产品系列并标注后台数据接入协议族（source_family）。
+type ProductModel struct {
+	ID       uuid.UUID `json:"id"`
+	SeriesID uuid.UUID `json:"series_id"`
+	Code     string    `json:"code"`
+	NameZh   string    `json:"name_zh"`
+	NameEn   string    `json:"name_en"`
+	// 后台数据接收服务协议族：thcpn、lorawan_v2、carbon、camera。
+	SourceFamily  string             `json:"source_family"`
+	Status        string             `json:"status"`
+	SortOrder     int32              `json:"sort_order"`
+	SystemDefined bool               `json:"system_defined"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+// 产品系列目录，定义用户端业务分类（standalone/network/carbon/camera）与归属对象类型（device/node）。
+type ProductSeries struct {
+	ID     uuid.UUID `json:"id"`
+	Code   string    `json:"code"`
+	NameZh string    `json:"name_zh"`
+	NameEn string    `json:"name_en"`
+	// 用户端展示分类稳定编码：standalone（独立站）、network（组网站）、carbon（碳汇站）、camera（视频站）。
+	BusinessType string `json:"business_type"`
+	// 归属对象类型：device（主设备/网关/相机）或 node（LoRaWAN 物理子节点）。
+	TargetKind    string             `json:"target_kind"`
+	Status        string             `json:"status"`
+	SortOrder     int32              `json:"sort_order"`
+	SystemDefined bool               `json:"system_defined"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 // 工作区下的项目主数据。
 type Project struct {
 	ID          uuid.UUID          `json:"id"`
@@ -1003,6 +1040,19 @@ type Site struct {
 	EcosystemTermID *uuid.UUID `json:"ecosystem_term_id"`
 	// 样地海拔（米）。
 	AltitudeM pgtype.Float8 `json:"altitude_m"`
+}
+
+// 样地扩展资料（1:1 附属于 sites），保存生态分类、海拔及后续扩展样地档案字段。
+type SiteProfile struct {
+	SiteID uuid.UUID `json:"site_id"`
+	// 样地生态分类词条（kind=ecosystem），归属设备默认继承。
+	EcosystemTermID *uuid.UUID `json:"ecosystem_term_id"`
+	// 样地海拔（米）。
+	AltitudeM        pgtype.Float8      `json:"altitude_m"`
+	UpdatedBy        *uuid.UUID         `json:"updated_by"`
+	UpdatedActorType *string            `json:"updated_actor_type"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type SourceOperation struct {

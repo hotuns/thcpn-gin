@@ -22,7 +22,7 @@ INSERT INTO devices (
     device_type
 )
 VALUES ($1, $2, 'active', now(), 'online', now(), 'camera')
-RETURNING id, product_id, serial_no, name, status, activated_at, created_at, updated_at, lifecycle_status, lifecycle_updated_at, device_type, iccid, asset_no, hardware_sn, product_term_id, ecosystem_term_id
+RETURNING id, product_id, serial_no, name, status, activated_at, created_at, updated_at, lifecycle_status, lifecycle_updated_at, device_type, iccid, asset_no, hardware_sn, product_term_id, ecosystem_term_id, product_model_id
 `
 
 type CreateCameraDeviceParams struct {
@@ -50,6 +50,7 @@ func (q *Queries) CreateCameraDevice(ctx context.Context, arg CreateCameraDevice
 		&i.HardwareSn,
 		&i.ProductTermID,
 		&i.EcosystemTermID,
+		&i.ProductModelID,
 	)
 	return i, err
 }
