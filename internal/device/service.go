@@ -261,6 +261,7 @@ type UpdateLifecycleInput struct {
 }
 
 type UpdateCapabilitiesInput struct {
+	AppendOnly   bool
 	DeviceID     uuid.UUID
 	Capabilities []string
 	ActorUserID  uuid.UUID
@@ -304,7 +305,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Device, error)
 	}()
 
 	q := s.queries.WithTx(tx)
-	if err := validateCapabilityCodes(ctx, q, capabilities); err != nil {
+	if err := validateCapabilityCodes(ctx, q, capabilities, false); err != nil {
 		return Device{}, err
 	}
 	created, err := q.CreateDevice(ctx, sqlc.CreateDeviceParams{
@@ -826,10 +827,17 @@ func (s *Service) UpdateCapabilities(ctx context.Context, input UpdateCapabiliti
 	if _, err := q.GetDevice(ctx, input.DeviceID); err != nil {
 		return nil, mapNotFoundOrInternal(err, "device not found")
 	}
-	if err := validateCapabilityCodes(ctx, q, capabilities); err != nil {
+	if err := validateCapabilityCodes(ctx, q, capabilities, input.AppendOnly); err != nil {
 		return nil, err
 	}
-	if err := replaceCapabilities(ctx, q, input.DeviceID, capabilities); err != nil {
+	if input.AppendOnly {
+		for _, code := range capabilities {
+			_, err := q.AddDeviceCapability(ctx, sqlc.AddDeviceCapabilityParams{DeviceID: input.DeviceID, CapabilityCode: code})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return nil, mapWriteError(err, "append device capability")
+			}
+		}
+	} else if err := replaceCapabilities(ctx, q, input.DeviceID, capabilities); err != nil {
 		return nil, err
 	}
 	updated, err := q.ListDeviceCapabilities(ctx, input.DeviceID)
@@ -1123,7 +1131,7 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 		return Device{}, mapNotFoundOrInternal(err, "device not found")
 	}
 	if input.Capabilities != nil {
-		if err := validateCapabilityCodes(ctx, q, normalizedCapabilities); err != nil {
+		if err := validateCapabilityCodes(ctx, q, normalizedCapabilities, false); err != nil {
 			return Device{}, err
 		}
 	}
@@ -1687,7 +1695,7 @@ func isValidCapabilityCodeFormat(value string) bool {
 	return true
 }
 
-func validateCapabilityCodes(ctx context.Context, q *sqlc.Queries, capabilities []string) error {
+func validateCapabilityCodes(ctx context.Context, q *sqlc.Queries, capabilities []string, activeOnly bool) error {
 	if len(capabilities) == 0 {
 		return nil
 	}
@@ -1697,6 +1705,9 @@ func validateCapabilityCodes(ctx context.Context, q *sqlc.Queries, capabilities 
 	}
 	found := map[string]struct{}{}
 	for _, row := range rows {
+		if activeOnly && row.Status != "active" {
+			return apperr.New(apperr.KindInvalidArgument, "device capability is disabled")
+		}
 		found[row.Code] = struct{}{}
 	}
 	for _, capability := range capabilities {

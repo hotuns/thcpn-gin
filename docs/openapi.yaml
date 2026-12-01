@@ -4103,6 +4103,38 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+    post:
+      tags:
+        - Admin
+      operationId: adminAppendDeviceCapabilities
+      summary: Append system device capabilities
+      description: Requires a valid administrator bearer token. Adds active capability codes, preserving existing capabilities. Repeated additions are idempotent.
+      security:
+        - bearerAuth: []
+        - devUserHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateDeviceCapabilitiesRequest"
+      responses:
+        "200":
+          description: Device capabilities updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceCapabilitiesResponse"
+        "400":
+          $ref: "#/components/responses/InvalidArgument"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/PermissionDenied"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/Internal"
   /api/v1/device-claims/{claim_slug}:
     get:
       tags: [Devices]

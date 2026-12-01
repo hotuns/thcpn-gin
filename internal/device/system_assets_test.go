@@ -35,3 +35,26 @@ func TestListSystemAssetsIncludesFirmwareSourceFamily(t *testing.T) {
 		t.Fatalf("unexpected system asset: %#v", items)
 	}
 }
+
+func TestAppendCapabilitiesPreservesExistingOnRetry(t *testing.T) {
+	db := testdb.Open(t, 0)
+	ctx := t.Context()
+	id := uuid.New()
+	admin := testdb.Admin(t, db)
+	if _, err := db.Exec(ctx, "INSERT INTO devices(id,name,device_type) VALUES($1,'NDVI station','standalone')", id); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(db)
+	input := UpdateCapabilitiesInput{DeviceID: id, ActorUserID: admin, Capabilities: []string{"firmware_update"}}
+	if _, err := service.UpdateCapabilities(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	input.AppendOnly = true
+	input.Capabilities = []string{"ndvi_processing"}
+	for i := 0; i < 2; i++ {
+		codes, err := service.UpdateCapabilities(ctx, input)
+		if err != nil || len(codes) != 2 || !hasCapability(codes, "ndvi_processing") || !hasCapability(codes, "firmware_update") {
+			t.Fatalf("append attempt %d: %v, %v", i+1, codes, err)
+		}
+	}
+}

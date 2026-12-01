@@ -488,6 +488,7 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.PATCH("/devices/:device_id/lifecycle", deviceHandler.AdminUpdateLifecycle)
 	admin.GET("/devices/:device_id/capabilities", deviceHandler.AdminCapabilities)
 	admin.PATCH("/devices/:device_id/capabilities", deviceHandler.AdminUpdateCapabilities)
+	admin.POST("/devices/:device_id/capabilities", deviceHandler.AdminUpdateCapabilities)
 	admin.GET("/devices/:device_id/config", dataSourceHandler.AdminGetDeviceConfig)
 	admin.POST("/devices/:device_id/config/resync", dataSourceHandler.AdminReconcileDeviceConfig)
 	admin.GET("/devices/:device_id/source-config/:config_kind", dataSourceHandler.AdminDeviceSourceConfig)

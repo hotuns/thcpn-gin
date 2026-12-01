@@ -377,6 +377,7 @@ func (h *Handler) AdminUpdateCapabilities(c *gin.Context) {
 		return
 	}
 	capabilities, err := h.service.UpdateCapabilities(c.Request.Context(), UpdateCapabilitiesInput{
+		AppendOnly:   c.Request.Method == http.MethodPost,
 		DeviceID:     deviceID,
 		Capabilities: req.Capabilities,
 		ActorUserID:  actor.UserID,

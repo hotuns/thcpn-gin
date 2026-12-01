@@ -4100,7 +4100,11 @@ export interface paths {
          */
         get: operations["adminGetDeviceCapabilities"];
         put?: never;
-        post?: never;
+        /**
+         * Append system device capabilities
+         * @description Requires a valid administrator bearer token. Adds active capability codes, preserving existing capabilities. Repeated additions are idempotent.
+         */
+        post: operations["adminAppendDeviceCapabilities"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15294,6 +15298,38 @@ export interface operations {
                     "application/json": components["schemas"]["DeviceCapabilitiesResponse"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    adminAppendDeviceCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateDeviceCapabilitiesRequest"];
+            };
+        };
+        responses: {
+            /** @description Device capabilities updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceCapabilitiesResponse"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["PermissionDenied"];
             404: components["responses"]["NotFound"];

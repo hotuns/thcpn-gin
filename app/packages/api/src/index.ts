@@ -1718,6 +1718,8 @@ export const api = {
       request<JsonRecord>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/capabilities`,
       ),
+    appendCapabilities: (id: string, capabilities: string[]) =>
+      jsonRequest<JsonRecord>(`/api/v1/admin/devices/${encodeURIComponent(id)}/capabilities`, "POST", { capabilities }),
     updateCapabilities: (id: string, payload: JsonRecord) =>
       jsonRequest<JsonRecord>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/capabilities`,

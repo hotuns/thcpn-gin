@@ -12,6 +12,7 @@ const fields = [
 ] as const;
 
 const editLabels = {
+  capabilities: "追加设备能力",
   delivery: "交付信息",
   profile: "安装地址 / 说明",
   ops_tags: "运维标签",
@@ -27,6 +28,7 @@ type BulkValues = DeviceDeliveryInput & {
   operation?: "set" | "clear";
   classification_value?: string;
   tags?: string[];
+  capabilities?: string[];
   status?: "active" | "disabled";
   lifecycle_status?: string;
   occurred_at?: Dayjs;
@@ -62,6 +64,8 @@ async function applyEdit(mode: BulkMode, device: JsonRecord, values: BulkValues)
     await api.admin.updateDeviceEnvironment(id, {
       [definition.name]: values.operation === "set" ? values.classification_value : null,
     });
+  } else if (mode === "capabilities") {
+    await api.admin.appendCapabilities(id, values.capabilities!);
   } else if (mode === "delivery") {
     const result = await api.admin.updateDeviceDelivery(id, deliveryInput(values));
     return {
@@ -111,6 +115,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
   const project = Form.useWatch("project_id", form);
   const operation = Form.useWatch("operation", form);
   const definition = fields.find(field => field.key === mode);
+  const capabilities = useQuery({ queryKey: ["admin", "metadata", "capabilities"], queryFn: api.admin.metadata, enabled: mode === "capabilities" });
   const terms = useQuery({ queryKey: ["admin", "device-taxonomy"], queryFn: api.admin.deviceTaxonomy, enabled: mode === "ecosystem" });
   const productCatalog = useQuery({ queryKey: ["admin", "product-catalog"], queryFn: api.admin.productCatalog, enabled: mode === "product" });
   const sharedSourceFamily = (() => {
@@ -129,7 +134,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
   const editLabelFor = (key: keyof typeof editLabels) =>
     key === "assign" && !adminEdition.showWorkspaceAssignment ? "分配项目 / 站点" : editLabels[key];
   const label = definition?.label ?? (mode && mode in editLabels ? editLabelFor(mode as keyof typeof editLabels) : "");
-  const optionsError = mode === "ecosystem" ? terms.error : mode === "product" ? productCatalog.error : mode === "assign" ? workspaces.error || projects.error || sites.error : null;
+  const optionsError = mode === "capabilities" ? capabilities.error : mode === "ecosystem" ? terms.error : mode === "product" ? productCatalog.error : mode === "assign" ? workspaces.error || projects.error || sites.error : null;
   const failed = results.filter(result => result.outcome === "failed");
   const skipped = results.filter(result => result.outcome === "skipped").length;
   const busy = !!processing;
@@ -156,7 +161,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
         ...(adminEdition.showVendorDossier ? [editItem("ops_tags")] : []),
       ],
     },
-    { key: "state", type: "group", label: "设备状态", children: [editItem("status"), editItem("lifecycle")] },
+    { key: "state", type: "group", label: "设备状态", children: [editItem("status"), editItem("lifecycle"), editItem("capabilities")] },
     { key: "ownership", type: "group", label: "归属与分类", children: [
       editItem("assign"),
       ...(adminEdition.showWorkspaceAssignment ? [editItem("unassign")] : []),
@@ -223,7 +228,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
     const ids = new Set(failed.map(result => result.id));
     void apply(targets.filter(device => ids.has(String(device.id))));
   };
-  const confirmation = mode === "assign"
+  const confirmation = mode === "capabilities" ? "为每台设备追加所选能力，保留已有能力。重复应用不会重复添加。" : mode === "assign"
     ? "设备将统一分配到所选工作区。项目或站点留空时会解除原关联；转移工作区后，原工作区将失去访问权限。"
     : mode === "unassign"
       ? "设备解除分配后，原工作区将失去访问权限。"
@@ -258,12 +263,12 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
     >
       {processing && <Alert type="info" title={`正在处理 ${processing.done} / ${processing.total} 台设备`} style={{ marginBottom: 16 }} />}
       {results.length > 0 && <Space orientation="vertical" style={{ width: "100%" }}>
-        <Alert type={failed.length ? "warning" : "success"} title={`已更新 ${results.length - skipped - failed.length} 台 · 跳过 ${skipped} 台 · 失败 ${failed.length} 台`} />
+        <Alert type={failed.length ? "warning" : "success"} title={`${mode === "capabilities" ? "已应用" : "已更新"} ${results.length - skipped - failed.length} 台 · 跳过 ${skipped} 台 · 失败 ${failed.length} 台`} />
         <Table<Result> size="small" rowKey="id" dataSource={results} pagination={{ pageSize: 5, hideOnSinglePage: true }} columns={[
           { title: "设备", dataIndex: "name", render: (name, item) => <div>{name}{item.assetNo && <div>{item.assetNo}</div>}</div> },
           { title: "结果", render: (_, item) => <>
             <Tag color={item.outcome === "updated" ? "success" : item.outcome === "failed" ? "error" : undefined}>
-              {item.outcome === "updated" ? "已更新" : item.outcome === "failed" ? "失败" : "跳过"}
+              {item.outcome === "updated" ? (mode === "capabilities" ? "已应用" : "已更新") : item.outcome === "failed" ? "失败" : "跳过"}
             </Tag>
             {item.detail}
           </> },
@@ -284,7 +289,14 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
                 .filter(term => term.kind === "ecosystem" && term.status === "active")
                 .map(term => ({ value: term.id, label: term.name_zh }))} />}
             </Form.Item>}
-          </> : mode === "delivery" ? <>
+          </> : mode === "capabilities" ? (
+            <Form.Item name="capabilities" label="要追加的能力" rules={[{ required: true, message: "请至少选择一项能力" }]}>
+              <Select mode="multiple" showSearch optionFilterProp="label" loading={capabilities.isLoading}
+                options={(capabilities.data?.items ?? []).filter(item => item.status === "active").map(item => ({
+                  value: String(item.code), label: String(item.name || item.code),
+                }))} />
+            </Form.Item>
+          ) : mode === "delivery" ? <>
             <Form.Item name="delivery_write" label="更新方式"><Select options={[
               { value: "fill", label: "仅填补空白（默认）" },
               { value: "overwrite", label: "覆盖本次填写的字段" },
