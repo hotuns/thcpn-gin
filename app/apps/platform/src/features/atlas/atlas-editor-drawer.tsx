@@ -30,6 +30,7 @@ import { useLocale } from "@thcpn/i18n";
 import { usePolicyLimit } from "../../shared/config/system-policy";
 import { SlidingTabs } from "./atlas-sliding-tabs";
 import { ATLAS_METRIC_LIMIT, defaultMetricIds } from "./atlas-metric-preferences";
+import { SelectInput } from "../../shared/ui";
 import { MapProductSelect } from "../../shared/data/map-product-select";
 import { matchesAtlasCategory, detectScopeMode, streamCatalog, type AtlasScopeMode } from "./atlas-model";
 import {
@@ -97,6 +98,7 @@ export function AtlasEditorDrawer({
   const [scopeMode, setScopeMode] = useState<AtlasScopeMode>(() => detectScopeMode(config));
   const [deviceSearch, setDeviceSearch] = useState("");
   const [productFilter, setProductFilter] = useState("");
+  const filterTheme = `atlas-filter atlas-filter-${resolveSceneId(config.presentation)}`;
   const [deviceKindFilter, setDeviceKindFilter] = useState("all");
 
   const physicalDevices = useMemo(
@@ -500,15 +502,15 @@ export function AtlasEditorDrawer({
                     </button>
                   )}
                 </label>
-                <select
-                  className="obs-mini-select"
+                <SelectInput
+                  themeClassName={filterTheme}
                   aria-label="筛选设备类型"
                   value={deviceKindFilter}
-                  onChange={(event) => setDeviceKindFilter(event.target.value)}
+                  onValueChange={setDeviceKindFilter}
                 >
                   {deviceBusinessCategories.map(kind => <option key={kind} value={kind}>{t(`platform:deviceList.category.${kind}`)}</option>)}
-                </select>
-                <MapProductSelect admin={adminAtlas} devices={physicalDevices} value={productFilter} onChange={setProductFilter} />
+                </SelectInput>
+                <MapProductSelect themeClassName={filterTheme} admin={adminAtlas} devices={physicalDevices} value={productFilter} onChange={setProductFilter} />
               </div>
 
               <div className="obs-check-list" role="group" aria-label="选择一张图设备范围">

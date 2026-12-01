@@ -50,6 +50,7 @@ import { NetworkOpsScreen } from "./network-ops-screen";
 import { VisualPatrolScreen } from "./visual-patrol-screen";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import "./atlas.css";
+import "./atlas-filters.css";
 import "./atlas-templates.css";
 import "../../shared/observatory/observatory.css";
 import "../../shared/observatory/observatory-decoration.css";
@@ -529,7 +530,7 @@ function AtlasObservatoryController({
     config: liveConfig,
     devices: scoped,
     productFiltered: Boolean(productFilter),
-    productSelector: <MapProductSelect admin={adminAtlas} devices={stations} value={productFilter} onChange={value => {
+    productSelector: <MapProductSelect themeClassName={`atlas-filter atlas-filter-${sceneId}`} admin={adminAtlas} devices={stations} value={productFilter} onChange={value => {
       setProductFilter(value);
       setSelection(null);
       setNodeKey(null);

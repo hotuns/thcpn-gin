@@ -1,0 +1,97 @@
+/* Radix mounts the menu outside the screen. Both surfaces carry the scene palette. */
+.atlas-filter-deep-blue {
+  --filter-bg: #101c29;
+  --filter-ink: #dcebf0;
+  --filter-line: #304555;
+  --filter-accent: #34d399;
+  --filter-radius: 9px;
+}
+
+.atlas-filter-plot-monitor {
+  --filter-bg: #fffef9;
+  --filter-ink: #1e3529;
+  --filter-line: #d2dbd0;
+  --filter-accent: #214e39;
+  --filter-radius: 5px;
+}
+
+.atlas-filter-network-ops {
+  --filter-bg: #161b18;
+  --filter-ink: #f3ece1;
+  --filter-line: #514432;
+  --filter-accent: #e5a95c;
+  --filter-radius: 5px;
+}
+
+.atlas-filter-visual-patrol {
+  --filter-bg: #152720;
+  --filter-ink: #f0fdf4;
+  --filter-line: #384e3a;
+  --filter-accent: #a3e635;
+  --filter-radius: 16px;
+}
+
+.atlas-filter.radix-select-control {
+  height: 30px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.atlas-filter > .shadcn-select-trigger,
+.atlas-filter.shadcn-select-content {
+  background: var(--filter-bg);
+  color: var(--filter-ink);
+  border: 1px solid var(--filter-line);
+  border-radius: var(--filter-radius);
+  font: 500 12px/1.4 "Inter", "PingFang SC", sans-serif;
+}
+
+.atlas-filter > .shadcn-select-trigger {
+  padding-inline: 10px;
+  box-shadow: none;
+}
+
+.atlas-filter > .shadcn-select-trigger:is(:hover, :focus-visible, [data-state="open"]) {
+  border-color: var(--filter-accent);
+}
+
+.atlas-filter > .shadcn-select-trigger:focus-visible {
+  outline: 2px solid var(--filter-accent);
+  outline-offset: 1px;
+}
+
+.atlas-filter.shadcn-select-content {
+  width: max-content;
+  max-width: min(360px, var(--radix-select-content-available-width));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+}
+
+.atlas-filter .shadcn-select-item {
+  min-height: 28px;
+  padding: 5px 10px 5px 28px;
+  border-radius: min(6px, var(--filter-radius));
+  white-space: normal;
+}
+
+.atlas-filter .shadcn-select-item[data-state="checked"],
+.atlas-filter .shadcn-select-scroll {
+  color: var(--filter-accent);
+}
+
+.atlas-filter .shadcn-select-item[data-highlighted] {
+  background: color-mix(in srgb, var(--filter-accent) 16%, var(--filter-bg));
+  color: var(--filter-ink);
+}
+
+.eco-type-switch .obs-sliding-tab:focus-visible,
+.pm-type-pills button:focus-visible,
+.nops-kind-chips button:focus-visible,
+.vpat-kind-bar button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.pm-type-pills button:not([aria-pressed="true"]):hover { background: var(--pm-pine-soft); }
+.nops-kind-chips button:not([aria-pressed="true"]):hover { color: var(--nops-copper); }
+.vpat-kind-bar button:not([aria-pressed="true"]):hover { border-color: var(--vpat-lime); }
+.eco-type-switch .obs-sliding-tab:not([aria-pressed="true"]):hover { color: var(--obs-emerald); }

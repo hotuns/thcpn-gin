@@ -9,10 +9,11 @@ type Props = {
   value: string;
   onChange: (id: string) => void;
   admin?: boolean;
+  themeClassName?: string;
   includeNodes?: boolean;
 };
 
-export function MapProductSelect({ devices, value, onChange, admin = false, includeNodes = false }: Props) {
+export function MapProductSelect({ devices, value, onChange, admin = false, includeNodes = false, themeClassName }: Props) {
   const { locale, t } = useLocale();
   const catalog = useQuery({
     queryKey: admin ? ["admin", "product-catalog"] : ["product-catalog"],
@@ -20,7 +21,7 @@ export function MapProductSelect({ devices, value, onChange, admin = false, incl
     staleTime: 60_000,
   });
   const groups = useMemo(() => deviceProductFilters(devices.map(mapDeviceProduct), catalog.data, locale, includeNodes), [devices, catalog.data, locale, includeNodes]);
-  return <SelectInput className="map-product-select" aria-label={t("platform:deviceList.productFilter")} value={value} onValueChange={onChange}>
+  return <SelectInput themeClassName={themeClassName} className="map-product-select" aria-label={t("platform:deviceList.productFilter")} value={value} onValueChange={onChange}>
     <option value="">{t("platform:deviceList.productFilter")}</option>
     <option value="unset">{t("platform:deviceList.unassignedModel")}</option>
     {groups.flatMap(group => [
