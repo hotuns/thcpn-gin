@@ -1773,52 +1773,17 @@ func upsertTHCPNDataStreamBinding(ctx context.Context, q *sqlc.Queries, sourceID
 		return platform.DataStreamBinding{}, err
 	}
 
-	current, err := q.GetActiveDataStreamBinding(ctx, dataStreamID)
-	if err == nil {
-		updated, err := q.UpdateDataStreamBinding(ctx, sqlc.UpdateDataStreamBindingParams{
-			ID:                current.ID,
-			DataSourceID:      sourceID,
-			AdapterCode:       normalized.AdapterCode,
-			DatabaseName:      normalized.DatabaseName,
-			SchemaName:        normalized.SchemaName,
-			TableName:         normalized.TableName,
-			DeviceKeyField:    normalized.DeviceKeyField,
-			DeviceKeyValue:    normalized.DeviceKeyValue,
-			TimeField:         normalized.TimeField,
-			ValueField:        normalized.ValueField,
-			PayloadType:       normalized.PayloadType,
-			AdapterConfigJson: normalized.AdapterConfigJSON,
-			Status:            normalized.Status,
-		})
-		if err != nil {
-			return platform.DataStreamBinding{}, platform.MapWriteError(err, "update thcpn data stream binding")
-		}
-		return platform.BindingFromSQL(updated), nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return platform.DataStreamBinding{}, apperr.Wrap(apperr.KindInternal, "lookup active data stream binding", err)
-	}
-
-	created, err := q.CreateDataStreamBinding(ctx, sqlc.CreateDataStreamBindingParams{
+	binding, err := q.UpsertTHCPNDataStreamBindingFromSync(ctx, sqlc.UpsertTHCPNDataStreamBindingFromSyncParams{
 		DataStreamID:      dataStreamID,
 		DataSourceID:      sourceID,
-		AdapterCode:       normalized.AdapterCode,
-		DatabaseName:      normalized.DatabaseName,
-		SchemaName:        normalized.SchemaName,
-		TableName:         normalized.TableName,
-		DeviceKeyField:    normalized.DeviceKeyField,
-		DeviceKeyValue:    normalized.DeviceKeyValue,
-		TimeField:         normalized.TimeField,
-		ValueField:        normalized.ValueField,
 		PayloadType:       normalized.PayloadType,
 		AdapterConfigJson: normalized.AdapterConfigJSON,
 		CreatedBy:         actorUserID,
-		CreatedByType:     "system_admin",
 	})
 	if err != nil {
-		return platform.DataStreamBinding{}, platform.MapWriteError(err, "create thcpn data stream binding")
+		return platform.DataStreamBinding{}, platform.MapWriteError(err, "sync thcpn data stream binding")
 	}
-	return platform.BindingFromSQL(created), nil
+	return platform.BindingFromSQL(binding), nil
 }
 func capabilitiesForTHCPNStreams(specs []thcpnStreamSpec) []string {
 	seen := map[string]struct{}{"configurable": {}}

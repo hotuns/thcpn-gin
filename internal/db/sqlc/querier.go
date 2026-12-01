@@ -222,6 +222,7 @@ type Querier interface {
 	UpsertDeviceRelation(ctx context.Context, arg UpsertDeviceRelationParams) (UpsertDeviceRelationRow, error)
 	UpsertLoRaWANV2Metadata(ctx context.Context, arg UpsertLoRaWANV2MetadataParams) error
 	UpsertNumericDeviceSourceRef(ctx context.Context, arg UpsertNumericDeviceSourceRefParams) (UpsertNumericDeviceSourceRefRow, error)
+	UpsertTHCPNDataStreamBindingFromSync(ctx context.Context, arg UpsertTHCPNDataStreamBindingFromSyncParams) (DataStreamBinding, error)
 	UpsertUserTOTPSetup(ctx context.Context, arg UpsertUserTOTPSetupParams) (UserMfaTotp, error)
 }
 

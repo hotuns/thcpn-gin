@@ -501,3 +501,74 @@ func (q *Queries) UpdateDataStreamBinding(ctx context.Context, arg UpdateDataStr
 	)
 	return i, err
 }
+
+const upsertTHCPNDataStreamBindingFromSync = `-- name: UpsertTHCPNDataStreamBindingFromSync :one
+WITH previous_payload AS (
+    -- A source key can switch between a measurement and an image. Only the
+    -- current native payload should participate in reads for that stream.
+    UPDATE data_stream_bindings
+    SET status = 'disabled', updated_at = now()
+    WHERE data_stream_id = $1
+      AND data_source_id = $2
+      AND adapter_code = 'thcpn_legacy_mysql'
+      AND payload_type <> $3
+      AND status = 'active'
+      AND COALESCE(table_name, '') = '' AND COALESCE(device_key_field, '') = ''
+      AND COALESCE(device_key_value, '') = '' AND COALESCE(time_field, '') = ''
+      AND COALESCE(value_field, '') = ''
+)
+INSERT INTO data_stream_bindings (
+    data_stream_id, data_source_id, adapter_code, payload_type, adapter_config_json, created_by, created_by_type
+) VALUES (
+    $1, $2, 'thcpn_legacy_mysql', $3,
+    $4, $5, 'system_admin'
+)
+ON CONFLICT (data_stream_id, data_source_id, adapter_code, payload_type,
+             (COALESCE(table_name, '')), (COALESCE(device_key_field, '')),
+             (COALESCE(device_key_value, '')), (COALESCE(time_field, '')), (COALESCE(value_field, '')))
+DO UPDATE SET
+    adapter_config_json = EXCLUDED.adapter_config_json,
+    status = CASE WHEN data_stream_bindings.status = 'archived' THEN 'archived' ELSE 'active' END,
+    updated_at = now()
+RETURNING id, data_stream_id, data_source_id, database_name, schema_name, table_name, device_key_field, device_key_value, time_field, value_field, payload_type, adapter_config_json, status, created_by, created_at, updated_at, adapter_code, created_by_type
+`
+
+type UpsertTHCPNDataStreamBindingFromSyncParams struct {
+	DataStreamID      uuid.UUID `json:"data_stream_id"`
+	DataSourceID      uuid.UUID `json:"data_source_id"`
+	PayloadType       string    `json:"payload_type"`
+	AdapterConfigJson []byte    `json:"adapter_config_json"`
+	CreatedBy         uuid.UUID `json:"created_by"`
+}
+
+func (q *Queries) UpsertTHCPNDataStreamBindingFromSync(ctx context.Context, arg UpsertTHCPNDataStreamBindingFromSyncParams) (DataStreamBinding, error) {
+	row := q.db.QueryRow(ctx, upsertTHCPNDataStreamBindingFromSync,
+		arg.DataStreamID,
+		arg.DataSourceID,
+		arg.PayloadType,
+		arg.AdapterConfigJson,
+		arg.CreatedBy,
+	)
+	var i DataStreamBinding
+	err := row.Scan(
+		&i.ID,
+		&i.DataStreamID,
+		&i.DataSourceID,
+		&i.DatabaseName,
+		&i.SchemaName,
+		&i.TableName,
+		&i.DeviceKeyField,
+		&i.DeviceKeyValue,
+		&i.TimeField,
+		&i.ValueField,
+		&i.PayloadType,
+		&i.AdapterConfigJson,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AdapterCode,
+		&i.CreatedByType,
+	)
+	return i, err
+}
