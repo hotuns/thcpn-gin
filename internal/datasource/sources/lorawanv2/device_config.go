@@ -241,6 +241,7 @@ func (s *Service) ConfigureDevice(ctx context.Context, request ConfigRequest) (r
 	}
 	nodeIndex := request.NodeIndex
 	var syncErr error
+	state.Platform = "unchanged"
 	if compiled != nil {
 		var upstream struct {
 			ID int64 `json:"id"`
@@ -250,25 +251,22 @@ func (s *Service) ConfigureDevice(ctx context.Context, request ConfigRequest) (r
 		if upstream.ID > 0 {
 			upstreamID = &upstream.ID
 		}
-		if snapshotErr := s.saveLoRaWANV2NodeConfigSnapshot(ctx, id, nodeIndex, upstreamID, *compiled, request.ActorID); snapshotErr != nil {
+		syncErr = s.saveLoRaWANV2NodeConfigSnapshot(ctx, id, nodeIndex, upstreamID, *compiled, request.ActorID)
+		if syncErr != nil {
 			if state.Source == "unchanged" {
 				state.Platform = "failed"
-				_ = s.FinishSourceOperation(operationID, "failed", state, snapshotErr)
-				return response, apperr.Wrap(apperr.KindInternal, "平台指标保存失败，原生配置未改动；请重试保存", snapshotErr)
+				_ = s.FinishSourceOperation(operationID, "failed", state, syncErr)
+				return response, apperr.Wrap(apperr.KindInternal, "平台指标保存失败，原生配置未改动；请重试保存", syncErr)
 			}
-			syncErr = snapshotErr
-		}
-	}
-	input := SyncLoRaWANV2GatewayInput{DataSourceID: ref.DataSourceID, GatewaySN: ref.GatewaySN, ActorUserID: request.ActorID}
-	if syncErr == nil {
-		if compiled != nil {
+		} else {
+			input := SyncLoRaWANV2GatewayInput{DataSourceID: ref.DataSourceID, GatewaySN: ref.GatewaySN, ActorUserID: request.ActorID}
 			syncErr = s.syncLoRaWANV2Node(ctx, input, nodeIndex)
-		} else if kind != "time" {
-			_, syncErr = s.SyncLoRaWANV2Gateway(ctx, input)
+			if syncErr == nil {
+				state.Platform = "synced"
+			}
 		}
 	}
 	status := "completed"
-	state.Platform = "synced"
 	if syncErr != nil {
 		status = "partial"
 		state.Platform = "failed"

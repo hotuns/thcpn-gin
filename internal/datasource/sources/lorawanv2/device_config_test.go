@@ -44,6 +44,17 @@ func TestDeviceConfigPathsAndPartialSnapshotFailure(t *testing.T) {
 	if _, err := s.ConfigureDevice(ctx, request); err != nil || lastPath.Load() != "/device/GW-1/configs" {
 		t.Fatalf("gateway read path=%v: %v", lastPath.Load(), err)
 	}
+	beforeGateway := requests.Load()
+	request.Method = http.MethodPost
+	request.Body = DefaultLoRaWANV2GatewayConfig("GW-1")
+	result, err := s.ConfigureDevice(ctx, request)
+	if err != nil || result.Status != "completed" || result.WriteState == nil || result.WriteState.Source != "accepted" || result.WriteState.Platform != "unchanged" || result.WriteState.Device != "unknown" {
+		t.Fatalf("gateway write: %+v %v", result, err)
+	}
+	if requests.Load() != beforeGateway+1 || lastPath.Load() != "/device/GW-1/config" {
+		t.Fatal("gateway save must only submit its native configuration")
+	}
+	request.Method = http.MethodGet
 	request.Kind = "time"
 	request.NodeIndex = 1
 	request.Latest = true
@@ -66,7 +77,7 @@ func TestDeviceConfigPathsAndPartialSnapshotFailure(t *testing.T) {
 	request.NodeIndex = 1
 	request.Kind = "sensor"
 	request.Body = map[string]any{"mode": "advanced", "wait_time": 60, "content": []any{[]any{"iic", []any{"SHT30", "0x44", []any{"humidity"}}}}, "metrics": []any{map[string]any{"key": "humidity", "name": "湿度"}}}
-	result, err := s.ConfigureDevice(ctx, request)
+	result, err = s.ConfigureDevice(ctx, request)
 	if err != nil || result.WriteState == nil || result.WriteState.Source != "accepted" || result.WriteState.Platform != "failed" || result.Status != "partial" || len(result.Warnings) == 0 {
 		t.Fatalf("lost partial result: %+v %v", result, err)
 	}

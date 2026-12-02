@@ -308,7 +308,9 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       setFeedback(
         partial
           ? "源端已接受，平台同步失败。请恢复同步，不要重复提交。"
-          : "源端已接受，平台已同步；设备是否应用尚未确认。",
+          : kind === "gateway"
+            ? "网关配置已提交。需要更新平台节点和指标时，请手动同步网关。设备是否应用需等待回报。"
+            : "节点时间配置已提交，设备是否应用需等待回报。",
       );
     } catch (error) {
       const detail =

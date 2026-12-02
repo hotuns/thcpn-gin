@@ -733,7 +733,7 @@ export interface paths {
         put?: never;
         /**
          * Save configuration and report source and platform stages separately
-         * @description For LoRaWAN V2 sensor configuration, use metrics to update only platform definitions, or templates/advanced to include native settings. The source receives a new version only when the native content or wait time differs. Each request reconciles only the selected node's platform metrics. Gateway and time configurations retain their source-native object shape.
+         * @description For LoRaWAN V2 sensor configuration, use metrics to update only platform definitions, or templates/advanced to include native settings. The source receives a new version only when the native content or wait time differs. Sensor configuration reconciles only the selected node. Gateway and node time saves return platform=unchanged on success. Full gateway synchronization is a separate manual operation.
          */
         post: {
             parameters: {
