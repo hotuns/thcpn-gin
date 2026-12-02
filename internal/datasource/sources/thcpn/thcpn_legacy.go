@@ -83,6 +83,34 @@ type thcpnBatchAccumulator struct {
 	skipped   int
 }
 
+type observationShardRange struct {
+	thcpnShardTable
+	start, end time.Time
+}
+
+// Route each Beijing calendar month independently: a single query may span
+// both the legacy index and monthly storage. MySQL timestamps have at most
+// microsecond precision and both bounds in the measurement queries are inclusive.
+func observationShardRanges(ctx context.Context, db *sql.DB, cfg thcpnLegacyBindingConfig, start, end time.Time) ([]observationShardRange, error) {
+	var ranges []observationShardRange
+	for from := start; !from.After(end); {
+		next := sourceMonthStart(from).AddDate(0, 1, 0)
+		to := end
+		if !next.After(end) {
+			to = next.Add(-time.Microsecond)
+		}
+		shards, err := queryTHCPNShardTables(ctx, db, cfg, from, to)
+		if err != nil {
+			return nil, err
+		}
+		for _, shard := range shards {
+			ranges = append(ranges, observationShardRange{shard, from, to})
+		}
+		from = next
+	}
+	return ranges, nil
+}
+
 func (r *Runtime) QueryThcpnLegacyMySQLTelemetry(ctx context.Context, source platform.DataSource, req platform.TelemetryQuery) (platform.TelemetryResult, error) {
 	if source.Type != "mysql" {
 		return platform.TelemetryResult{}, apperr.New(apperr.KindDataSource, "thcpn_legacy_mysql adapter requires mysql data source type")
@@ -99,7 +127,7 @@ func (r *Runtime) QueryThcpnLegacyMySQLTelemetry(ctx context.Context, source pla
 		return platform.TelemetryResult{}, err
 	}
 
-	shards, err := queryTHCPNShardTables(ctx, db, cfg, req.Start, req.End)
+	shards, err := observationShardRanges(ctx, db, cfg, req.Start, req.End)
 	if err != nil {
 		return platform.TelemetryResult{}, err
 	}
@@ -109,7 +137,7 @@ func (r *Runtime) QueryThcpnLegacyMySQLTelemetry(ctx context.Context, source pla
 	points := make([]platform.TelemetryPoint, 0, req.Limit)
 	skippedRows := 0
 	for _, shard := range shards {
-		shardResult, err := queryTHCPNShardTelemetry(ctx, db, shard.Name, cfg, req.Start, req.End, req.Limit)
+		shardResult, err := queryTHCPNShardTelemetry(ctx, db, shard.Name, cfg, shard.start, shard.end, req.Limit)
 		if err != nil {
 			return platform.TelemetryResult{}, err
 		}
@@ -136,11 +164,11 @@ func (r *Runtime) QueryThcpnLegacyMySQLTelemetry(ctx context.Context, source pla
 	}
 	return result, nil
 }
-func queryTHCPNAdaptiveTelemetry(ctx context.Context, db *sql.DB, shards []thcpnShardTable, cfg thcpnLegacyBindingConfig, req platform.TelemetryQuery) (platform.TelemetryResult, error) {
+func queryTHCPNAdaptiveTelemetry(ctx context.Context, db *sql.DB, shards []observationShardRange, cfg thcpnLegacyBindingConfig, req platform.TelemetryQuery) (platform.TelemetryResult, error) {
 	collector := platform.NewAdaptiveTelemetryCollector(req.Start, req.End, req.Limit, req.TargetPoints)
 	skippedRows := 0
 	for _, shard := range shards {
-		skipped, err := scanTHCPNShardTelemetry(ctx, db, shard.Name, cfg, req.Start, req.End, collector.Add)
+		skipped, err := scanTHCPNShardTelemetry(ctx, db, shard.Name, cfg, shard.start, shard.end, 0, collector.Add)
 		if err != nil {
 			return platform.TelemetryResult{}, err
 		}
@@ -175,7 +203,7 @@ func (r *Runtime) queryThcpnLegacyMySQLTelemetryBatch(ctx context.Context, sourc
 	if err != nil {
 		return result, err
 	}
-	shards, err := queryTHCPNShardTables(ctx, db, base, req.Start, req.End)
+	shards, err := observationShardRanges(ctx, db, base, req.Start, req.End)
 	if err != nil {
 		return result, err
 	}
@@ -189,7 +217,7 @@ func (r *Runtime) queryThcpnLegacyMySQLTelemetryBatch(ctx context.Context, sourc
 		accumulators = append(accumulators, item)
 	}
 	for _, shard := range shards {
-		rowsRead, scanErr := scanTHCPNShardTelemetryBatch(ctx, db, shard.Name, base, req.Start, req.End, accumulators)
+		rowsRead, scanErr := scanTHCPNShardTelemetryBatch(ctx, db, shard.Name, base, shard.start, shard.end, accumulators)
 		if scanErr != nil {
 			return result, scanErr
 		}
@@ -309,7 +337,7 @@ func (r *Runtime) QueryThcpnLegacyMySQLMedia(ctx context.Context, source platfor
 		return platform.MediaResult{}, err
 	}
 
-	shards, err := queryTHCPNShardTables(ctx, db, cfg, req.Start, req.End)
+	shards, err := observationShardRanges(ctx, db, cfg, req.Start, req.End)
 	if err != nil {
 		return platform.MediaResult{}, err
 	}
@@ -318,12 +346,12 @@ func (r *Runtime) QueryThcpnLegacyMySQLMedia(ctx context.Context, source platfor
 	items := make([]platform.MediaRecord, 0)
 	fetchLimit := req.Page * req.PageSize
 	for _, shard := range shards {
-		count, err := countTHCPNShardMedia(ctx, db, shard.Name, cfg, req.Start, req.End)
+		count, err := countTHCPNShardMedia(ctx, db, shard.Name, cfg, shard.start, shard.end)
 		if err != nil {
 			return platform.MediaResult{}, err
 		}
 		total += count
-		shardItems, err := queryTHCPNShardMedia(ctx, db, shard.Name, cfg, req.Start, req.End, fetchLimit)
+		shardItems, err := queryTHCPNShardMedia(ctx, db, shard.Name, cfg, shard.start, shard.end, fetchLimit)
 		if err != nil {
 			return platform.MediaResult{}, err
 		}
@@ -537,39 +565,14 @@ func monthlyTHCPNShardTables(start time.Time, end time.Time, maxShardTables int)
 	return shards, nil
 }
 func queryTHCPNShardTelemetry(ctx context.Context, db *sql.DB, tableName string, cfg thcpnLegacyBindingConfig, start time.Time, end time.Time, limit int) (thcpnTelemetryShardResult, error) {
-	directValuePath := thcpnJSONDirectPath(cfg.JSONKey)
-	query := fmt.Sprintf(
-		"SELECT %s, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(%s, ?)), JSON_UNQUOTE(JSON_EXTRACT(%s, ?))) FROM %s WHERE %s = ? AND %s IS NULL AND %s = ? AND %s >= ? AND %s <= ? ORDER BY %s ASC LIMIT ?", platform.QuoteMySQLIdentifier(cfg.TimeField), platform.QuoteMySQLIdentifier(cfg.DataField), platform.QuoteMySQLIdentifier(cfg.DataField), platform.QuoteMySQLIdentifier(tableName), platform.QuoteMySQLIdentifier(cfg.DeviceIDField), platform.QuoteMySQLIdentifier(cfg.DeletedAtField), platform.QuoteMySQLIdentifier(cfg.TypeField), platform.QuoteMySQLIdentifier(cfg.TimeField), platform.QuoteMySQLIdentifier(cfg.TimeField), platform.QuoteMySQLIdentifier(cfg.TimeField),
-	)
-	rows, err := db.QueryContext(ctx, query, cfg.ValuePath, directValuePath, cfg.ExternalDeviceID, cfg.RowType, start, end, limit)
-	if err != nil {
-		return thcpnTelemetryShardResult{}, apperr.Wrap(apperr.KindDataSource, "query thcpn telemetry shard", err)
-	}
-	defer rows.Close()
-
-	points := make([]platform.TelemetryPoint, 0)
-	skippedRows := 0
-	for rows.Next() {
-		var point platform.TelemetryPoint
-		var rawValue sql.NullString
-		if err := rows.Scan(&point.Timestamp, &rawValue); err != nil {
-			return thcpnTelemetryShardResult{}, apperr.Wrap(apperr.KindDataSource, "scan thcpn telemetry point", err)
-		}
-		value, ok := parseTHCPNTelemetryValue(rawValue)
-		if !ok {
-			skippedRows++
-			continue
-		}
-		point.Value = value
-		point.Quality = "valid"
-		points = append(points, point)
-	}
-	if err := rows.Err(); err != nil {
-		return thcpnTelemetryShardResult{}, apperr.Wrap(apperr.KindDataSource, "read thcpn telemetry points", err)
-	}
-	return thcpnTelemetryShardResult{Points: points, SkippedRows: skippedRows}, nil
+	var result thcpnTelemetryShardResult
+	skipped, err := scanTHCPNShardTelemetry(ctx, db, tableName, cfg, start, end, limit, func(point platform.TelemetryPoint) {
+		result.Points = append(result.Points, point)
+	})
+	result.SkippedRows = skipped
+	return result, err
 }
-func scanTHCPNShardTelemetry(ctx context.Context, db *sql.DB, tableName string, cfg thcpnLegacyBindingConfig, start time.Time, end time.Time, add func(platform.TelemetryPoint)) (int, error) {
+func scanTHCPNShardTelemetry(ctx context.Context, db *sql.DB, tableName string, cfg thcpnLegacyBindingConfig, start time.Time, end time.Time, limit int, add func(platform.TelemetryPoint)) (int, error) {
 	directValuePath := thcpnJSONDirectPath(cfg.JSONKey)
 	query := fmt.Sprintf(
 		"SELECT %s, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(%s, ?)), JSON_UNQUOTE(JSON_EXTRACT(%s, ?))) FROM %s WHERE %s = ? AND %s IS NULL AND %s = ? AND %s >= ? AND %s <= ? ORDER BY %s ASC", platform.QuoteMySQLIdentifier(cfg.TimeField), platform.QuoteMySQLIdentifier(cfg.DataField), platform.QuoteMySQLIdentifier(cfg.DataField), platform.QuoteMySQLIdentifier(tableName), platform.QuoteMySQLIdentifier(cfg.DeviceIDField), platform.QuoteMySQLIdentifier(cfg.DeletedAtField), platform.QuoteMySQLIdentifier(cfg.TypeField), platform.QuoteMySQLIdentifier(cfg.TimeField), platform.QuoteMySQLIdentifier(cfg.TimeField), platform.QuoteMySQLIdentifier(cfg.TimeField),
@@ -581,6 +584,7 @@ func scanTHCPNShardTelemetry(ctx context.Context, db *sql.DB, tableName string, 
 	defer rows.Close()
 
 	skippedRows := 0
+	validRows := 0
 	for rows.Next() {
 		var point platform.TelemetryPoint
 		var rawValue sql.NullString
@@ -595,6 +599,10 @@ func scanTHCPNShardTelemetry(ctx context.Context, db *sql.DB, tableName string, 
 		point.Value = value
 		point.Quality = "valid"
 		add(point)
+		validRows++
+		if limit > 0 && validRows == limit {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return 0, apperr.Wrap(apperr.KindDataSource, "read thcpn telemetry points", err)
@@ -697,7 +705,7 @@ func (s *Service) InspectionSampleTime(ctx context.Context, id uuid.UUID, device
 	if err != nil {
 		return time.Time{}, err
 	}
-	shards, err := queryTHCPNShardTables(ctx, db, cfg, start, end)
+	shards, err := observationShardRanges(ctx, db, cfg, start, end)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -705,7 +713,7 @@ func (s *Service) InspectionSampleTime(ctx context.Context, id uuid.UUID, device
 	for _, shard := range shards {
 		query := fmt.Sprintf("SELECT MAX(ts) FROM %s WHERE device_id=? AND deleted_at IS NULL AND type='data' AND ts>=? AND ts<=?", platform.QuoteMySQLIdentifier(shard.Name))
 		var at sql.NullTime
-		if err = db.QueryRowContext(ctx, query, ref.ExternalDeviceID, start, end).Scan(&at); err != nil {
+		if err = db.QueryRowContext(ctx, query, ref.ExternalDeviceID, shard.start, shard.end).Scan(&at); err != nil {
 			return time.Time{}, apperr.Wrap(apperr.KindDataSource, "read THCPN raw inspection timestamp", err)
 		}
 		if at.Valid && at.Time.After(latest) {

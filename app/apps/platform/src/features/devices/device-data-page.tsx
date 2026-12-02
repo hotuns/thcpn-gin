@@ -332,6 +332,8 @@ export function DeviceDataPage({
       appliedStreamIds.slice().sort().join(",") ||
     selectedImageStreamIds.slice().sort().join(",") !==
       appliedImageStreamIds.slice().sort().join(",");
+  const trendErrors = [...new Set(telemetryQuery.data?.series.flatMap(series => series.error ? [series.error] : []))];
+  const hasTrendPoints = telemetryQuery.data?.series.some(series => series.points.length);
   const querying = telemetryQuery.isFetching || streamsQuery.isFetching;
   const dataSource = () => withDeviceQuerySource(source, {
     query_start: appliedStartTime,
@@ -526,18 +528,19 @@ export function DeviceDataPage({
                 description={formatApiError(telemetryQuery.error).message}
                 requestId={formatApiError(telemetryQuery.error).requestId}
               />
-            ) : telemetryQuery.data?.series.some(
-                (series) => series.points.length,
-              ) ? (
-              <TelemetryCharts
-                series={[...telemetryQuery.data.series].sort(
-                  (left, right) =>
-                    appliedStreamIds.indexOf(left.data_stream_id) -
-                    appliedStreamIds.indexOf(right.data_stream_id),
-                )}
-                startTime={appliedStartTime}
-                endTime={appliedEndTime}
-              />
+            ) : hasTrendPoints || trendErrors.length ? (
+              <>
+                {trendErrors.length > 0 && <StateView type="error" title={hasTrendPoints ? "部分指标加载失败" : "趋势加载失败"} description={trendErrors.join("；")} />}
+                {hasTrendPoints && telemetryQuery.data && <TelemetryCharts
+                  series={telemetryQuery.data.series.filter(series => series.points.length).sort(
+                    (left, right) =>
+                      appliedStreamIds.indexOf(left.data_stream_id) -
+                      appliedStreamIds.indexOf(right.data_stream_id),
+                  )}
+                  startTime={appliedStartTime}
+                  endTime={appliedEndTime}
+                />}
+              </>
             ) : (
               <StateView
                 type="empty"
