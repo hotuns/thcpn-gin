@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/google/uuid"
 )
@@ -19,4 +21,13 @@ func (s *Service) ListPendingNodeDiscoveries(ctx context.Context, deviceID uuid.
 	query.Set("gateway_sn", ref.GatewaySN)
 	query.Set("status", "pending")
 	return s.LoRaWANV2Request(ctx, ref.DataSourceID, http.MethodGet, "/node-discoveries", query, nil)
+}
+
+func (s *Service) IgnoreNodeDiscovery(ctx context.Context, deviceID uuid.UUID, discoveryID int64) (json.RawMessage, error) {
+	ref, err := s.LoRaWANV2GatewayForDevice(ctx, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	path := "/device/" + url.PathEscape(ref.GatewaySN) + "/node-discoveries/" + strconv.FormatInt(discoveryID, 10) + "/ignore"
+	return s.LoRaWANV2Request(ctx, ref.DataSourceID, http.MethodPost, path, nil, nil)
 }

@@ -45,6 +45,28 @@ export function AdminNodeDiscoveries({ deviceId }: { deviceId: string }) {
     ),
   });
 
+  const ignore = (item: LoRaWANNodeDiscovery) => {
+    modal.confirm({
+      title: "忽略这条节点上报？",
+      content: `节点 ${item.node_sn} 再次上报到网关 ${item.gateway_sn} 的序号 ${item.node_index} 时，将继续忽略绑定请求。当前绑定和配置保持原样。`,
+      okText: "确认忽略",
+      cancelText: "取消",
+      onOk: async () => {
+        setBusy(true);
+        setFeedback(null);
+        try {
+          await api.admin.ignoreNodeDiscovery(deviceId, item.id);
+          void message.success("已忽略该节点在此序号的绑定请求");
+        } catch (error) {
+          setFeedback({ type: "error", text: formatApiError(error).message });
+        } finally {
+          setBusy(false);
+          await refresh();
+        }
+      },
+    });
+  };
+
   const confirm = (item: LoRaWANNodeDiscovery) => {
     const replacing = Boolean(item.current_node_sn && item.current_node_sn.toLowerCase() !== item.node_sn.toLowerCase());
     modal.confirm({
@@ -105,13 +127,13 @@ export function AdminNodeDiscoveries({ deviceId }: { deviceId: string }) {
             {isBoundElsewhere(item) && <Typography.Text>{item.bound_gateway_sn} · 序号 {item.bound_node_index}</Typography.Text>}
           </Space> },
           { title: "最近接收", dataIndex: "last_seen_at", render: opsTime },
-          { title: "操作", width: 100, render: (_, item) => {
+          { title: "操作", width: 152, render: (_, item) => {
             const elsewhere = isBoundElsewhere(item);
-            return <Tooltip title={elsewhere ? "请先核实安装位置，并在原网关解绑节点" : undefined}>
+            return <Space size="small"><Tooltip title={elsewhere ? "请先核实安装位置，并在原网关解绑节点" : undefined}>
               <span><Button size="small" disabled={busy || elsewhere} onClick={() => confirm(item)}>
                 {item.current_node_sn && item.current_node_sn.toLowerCase() !== item.node_sn.toLowerCase() ? "确认更换" : "确认安装"}
               </Button></span>
-            </Tooltip>;
+            </Tooltip><Button size="small" disabled={busy} onClick={() => ignore(item)}>忽略</Button></Space>;
           } },
         ]} />
     </Space>

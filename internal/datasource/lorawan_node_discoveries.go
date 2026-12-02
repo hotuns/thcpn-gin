@@ -39,3 +39,26 @@ func (h *Handler) AdminLoRaWANNodeDiscoveries(c *gin.Context) {
 	}
 	writeLoRaWANV2Payload(c, http.StatusOK, payload)
 }
+
+func (h *Handler) AdminIgnoreLoRaWANNodeDiscovery(c *gin.Context) {
+	actor, ok := auth.ActorFromContext(c)
+	if !ok || !actor.IsSystemAdmin {
+		httpx.WriteAppError(c, apperr.New(apperr.KindUnauthorized, "administrator session required"))
+		return
+	}
+	id, ok := parseUUIDParam(c, "device_id")
+	if !ok {
+		return
+	}
+	discoveryID, err := strconv.ParseInt(c.Param("discovery_id"), 10, 64)
+	if err != nil || discoveryID < 1 {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "无效的节点发现记录编号"))
+		return
+	}
+	payload, err := h.service.LoRaWAN.IgnoreNodeDiscovery(c.Request.Context(), id, discoveryID)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	writeLoRaWANV2Payload(c, http.StatusOK, payload)
+}

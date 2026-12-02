@@ -57,6 +57,10 @@ func TestNodeDiscoveriesAreScopedToTheRequestedGateway(t *testing.T) {
 		}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" && r.URL.Path == "/device/GW-LOCAL/node-discoveries/11/ignore" {
+			fmt.Fprint(w, `{"success":true,"payload":{"status":"ignored"}}`)
+			return
+		}
 		if r.Method != "GET" || r.URL.Path != "/node-discoveries" || r.URL.Query().Get("gateway_sn") != "GW-LOCAL" || r.URL.Query().Get("status") != "pending" || r.URL.Query().Get("page") != "2" || r.URL.Query().Get("page_size") != "10" {
 			t.Errorf("unexpected upstream query: %s %s", r.Method, r.URL)
 			w.WriteHeader(400)
@@ -89,5 +93,13 @@ func TestNodeDiscoveriesAreScopedToTheRequestedGateway(t *testing.T) {
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || len(result.Data) != 1 || result.Data[0].NodeSN != "aabbccddeeff" || result.Data[0].CurrentSN != "112233445566" || result.Data[0].Reason != "slot_occupied" || result.Data[0].Status != "pending" {
 		t.Fatalf("discovery identity lost: %+v %v", result, err)
+	}
+
+	router.POST("/devices/:device_id/lorawan-v2/node-discoveries/:discovery_id/ignore", NewHandler(service, nil).AdminIgnoreLoRaWANNodeDiscovery)
+	response = httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest("POST", "/devices/"+gateway.String()+"/lorawan-v2/node-discoveries/11/ignore?gateway_sn=OTHER", nil))
+	var ignored struct{ Status string }
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &ignored) != nil || ignored.Status != "ignored" {
+		t.Fatalf("ignore: %d %s", response.Code, response.Body.String())
 	}
 }

@@ -1,3 +1,4 @@
+import { Switch } from "antd";
 import { nodeOptionLabel } from "@thcpn/api";
 import { LoRaGatewayStatus } from "./lorawan-gateway-status";
 import { confirmManualSync } from "./manual-sync-confirm";
@@ -121,9 +122,10 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
   const [selectedOtherNodes, setSelectedOtherNodes] = useState<number[]>([]);
   const [sensorResults, setSensorResults] = useState<NodeConfigResult[]>([]);
   const sensorNodeOptions = (nodes.data?.items ?? []).flatMap(item => item.target.kind === "gateway_node" && item.bound ? [{ value: item.target.node_index, label: nodeOptionLabel(item) }] : []);
+  const otherNodeOptions = sensorNodeOptions.filter(item => item.value !== node);
   const nodeSetKey = sensorNodeOptions.map(item => item.value).sort((a,b) => a-b).join(",");
   useEffect(() => {
-    setSelectedOtherNodes(nodeSetKey.split(",").filter(Boolean).map(Number).filter(index => index !== node));
+    setSelectedOtherNodes([]);
     setApplyToOthers(false);
     setSensorResults([]);
   }, [deviceId, node, nodeSetKey]);
@@ -552,8 +554,21 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                     </Form.Item>
                     <div className="lora-config-step"><span className="lora-config-step-number">3</span><div><strong>保存配置</strong><span>只有协议配置或等待时间变化才会下发。</span></div></div>
                     <div className="lora-config-apply-nodes">
-                      <Checkbox checked={applyToOthers && sensorNodeOptions.length > 1} disabled={Boolean(busy) || sensorNodeOptions.length < 2} onChange={event => setApplyToOthers(event.target.checked)}>同时应用到其他节点</Checkbox>
-                      {applyToOthers && sensorNodeOptions.length > 1 ? <Checkbox.Group aria-label="同时应用的节点" disabled={Boolean(busy)} options={sensorNodeOptions.filter(item => item.value !== node)} value={selectedOtherNodes} onChange={values => setSelectedOtherNodes(values.map(Number))} /> : null}
+                      <Space>
+                        <Switch size="small" aria-label="同时应用到其他节点" checked={applyToOthers} disabled={Boolean(busy) || !otherNodeOptions.length}
+                          onChange={enabled => { setApplyToOthers(enabled); setSelectedOtherNodes([]); }} />
+                        同时应用到其他节点
+                      </Space>
+                      {applyToOthers && otherNodeOptions.length > 0 && <>
+                        <Checkbox disabled={Boolean(busy)}
+                          checked={selectedOtherNodes.length === otherNodeOptions.length}
+                          indeterminate={selectedOtherNodes.length > 0 && selectedOtherNodes.length < otherNodeOptions.length}
+                          onChange={event => setSelectedOtherNodes(event.target.checked ? otherNodeOptions.map(item => item.value) : [])}>
+                          全选（{selectedOtherNodes.length}/{otherNodeOptions.length}）
+                        </Checkbox>
+                        <Checkbox.Group aria-label="同时应用的节点" disabled={Boolean(busy)} options={otherNodeOptions}
+                          value={selectedOtherNodes} onChange={values => setSelectedOtherNodes(values.map(Number))} />
+                      </>}
                       <span>应用范围：{sensorTargets.map(index => sensorNodeOptions.find(item => item.value === index)?.label ?? `节点 ${index}`).join("、")}</span>
                     </div>
                     <Button type="primary" disabled={!canSaveSensor} loading={busy === "sensor"} onClick={() => void confirmSensorSave()}>保存配置</Button>

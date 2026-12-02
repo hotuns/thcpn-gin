@@ -517,6 +517,20 @@ paths:
         "200": {description: Parsed rows with line, sn, node_index and optional error; duplicate SN and indexes are marked on all affected rows, content: {application/json: {schema: {$ref: "#/components/schemas/LoRaWANV2Payload"}}}}
         "400": {$ref: "#/components/responses/InvalidArgument"}
         "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v1/admin/devices/{device_id}/lorawan-v2/node-discoveries/{discovery_id}/ignore:
+    parameters:
+      - $ref: "#/components/parameters/DeviceID"
+      - {name: discovery_id, in: path, required: true, schema: {type: integer, minimum: 1}}
+    post:
+      tags: [Admin]
+      summary: 忽略指定节点在该网关和序号上的发现
+      operationId: ignoreAdminLoRaWANNodeDiscovery
+      security: [{bearerAuth: []}]
+      responses:
+        "200": {description: 已忽略, content: {application/json: {schema: {type: object, required: [status], properties: {status: {type: string, enum: [ignored]}}}}}}
+        "400": {$ref: "#/components/responses/InvalidArgument"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/admin/devices/{device_id}/lorawan-v2/node-discoveries:
     parameters:
       - $ref: "#/components/parameters/DeviceID"
