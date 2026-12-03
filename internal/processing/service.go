@@ -363,7 +363,7 @@ func (s *Service) PrepareResultDownload(ctx context.Context, workspaceID, result
 		return "", time.Time{}, apperr.Wrap(apperr.KindInternal, "load processing result", err)
 	}
 	if s.billing != nil {
-		if err = s.billing.RequireProfessional(ctx, workspaceID); err != nil {
+		if err = s.billing.Require(ctx, workspaceID, "processing"); err != nil {
 			return "", time.Time{}, err
 		}
 	}

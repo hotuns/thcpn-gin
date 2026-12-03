@@ -215,9 +215,6 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Job, ResolvedR
 	if err := s.validateUserExportRange(ctx, resolved, requestConfig); err != nil {
 		return Job{}, ResolvedResource{}, err
 	}
-	if err := s.validatePlan(ctx, resolved, requestConfig); err != nil {
-		return Job{}, ResolvedResource{}, err
-	}
 	if input.ResourceType == "device_batch" {
 		if err := s.validateDeviceBatch(ctx, input.RequestedBy, resolved.WorkspaceID, resolved.ResourceID, input.ExportType, requestConfig); err != nil {
 			return Job{}, ResolvedResource{}, err
@@ -247,51 +244,6 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Job, ResolvedR
 		return Job{}, ResolvedResource{}, mapWriteError(err, "create export job")
 	}
 	return jobFromSQL(row), resolved, nil
-}
-
-func (s *Service) validatePlan(ctx context.Context, resolved ResolvedResource, requestConfig []byte) error {
-	if s.billing == nil {
-		return nil
-	}
-	summary, err := s.billing.Summary(ctx, resolved.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	if summary.Plan == billing.PlanProfessional {
-		return nil
-	}
-	if resolved.ResourceType != "device" && resolved.ResourceType != "data_stream" {
-		return apperr.New(apperr.KindPermissionDenied, "professional plan is required for batch or dataset exports")
-	}
-	switch resolved.ExportType {
-	case "telemetry_csv", "telemetry_excel", "carbon_station_zip":
-	default:
-		return apperr.New(apperr.KindPermissionDenied, "professional plan is required for this export type")
-	}
-	var config map[string]any
-	if err := json.Unmarshal(requestConfig, &config); err != nil {
-		return apperr.New(apperr.KindInvalidArgument, "invalid export time range")
-	}
-	start, startOK := exportConfigTime(config, "start_time")
-	end, endOK := exportConfigTime(config, "end_time")
-	if !startOK || !endOK || !end.After(start) {
-		return apperr.New(apperr.KindInvalidArgument, "start_time and end_time are required for base plan exports")
-	}
-	now := time.Now().UTC()
-	days := s.billing.BaseExportDays(ctx)
-	if end.After(now.Add(5*time.Minute)) || start.Before(now.AddDate(0, 0, -days)) || end.Sub(start) > time.Duration(days)*24*time.Hour {
-		return apperr.PlanHistoryLimit("base_export_days", days)
-	}
-	return nil
-}
-
-func exportConfigTime(config map[string]any, key string) (time.Time, bool) {
-	value, ok := config[key].(string)
-	if !ok {
-		return time.Time{}, false
-	}
-	parsed, err := time.Parse(time.RFC3339, value)
-	return parsed.UTC(), err == nil
 }
 
 func (s *Service) Get(ctx context.Context, jobID uuid.UUID) (Job, error) {
@@ -388,7 +340,7 @@ func (s *Service) prepareDownload(ctx context.Context, jobID uuid.UUID, expected
 		if summaryErr != nil {
 			return DownloadResult{}, summaryErr
 		}
-		if summary.Plan == billing.PlanProfessional {
+		if summary.MonthlyDownloadLimitBytes > 0 {
 			resourceID := job.ID
 			var actorUserID *uuid.UUID
 			if actorID != uuid.Nil {

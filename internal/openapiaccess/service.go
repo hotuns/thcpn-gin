@@ -90,10 +90,16 @@ func (s *Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, nam
 	if expiresAt != nil && !expiresAt.After(time.Now().UTC()) {
 		return CreatedAPIKey{}, apperr.New(apperr.KindInvalidArgument, "expires_at must be in the future")
 	}
+	maxKeys := 0
 	if s.billing != nil {
-		if err := s.billing.RequireProfessional(ctx, workspaceID); err != nil {
+		rights, err := s.billing.Effective(ctx, workspaceID)
+		if err != nil {
 			return CreatedAPIKey{}, err
 		}
+		if rights["api_read"] != 1 {
+			return CreatedAPIKey{}, apperr.New(apperr.KindPermissionDenied, "当前组织未开通开放 API")
+		}
+		maxKeys = rights["api_keys"]
 	}
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
@@ -102,9 +108,29 @@ func (s *Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, nam
 	secret := "thcpn_" + base64.RawURLEncoding.EncodeToString(random)
 	prefix := secret[:14]
 	var item APIKey
-	err := s.db.QueryRow(ctx, `INSERT INTO workspace_api_keys(workspace_id,name,key_prefix,secret_hash,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,workspace_id,name,key_prefix,created_by,expires_at,last_used_at,revoked_at,created_at`, workspaceID, name, prefix, hashSecret(secret), userID, expiresAt).Scan(&item.ID, &item.WorkspaceID, &item.Name, &item.KeyPrefix, &item.CreatedBy, &item.ExpiresAt, &item.LastUsedAt, &item.RevokedAt, &item.CreatedAt)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return CreatedAPIKey{}, err
+	}
+	defer tx.Rollback(ctx)
+	if maxKeys > 0 {
+		if _, err = tx.Exec(ctx, `SELECT id FROM workspaces WHERE id=$1 FOR UPDATE`, workspaceID); err != nil {
+			return CreatedAPIKey{}, err
+		}
+		var count int
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM workspace_api_keys WHERE workspace_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`, workspaceID).Scan(&count); err != nil {
+			return CreatedAPIKey{}, err
+		}
+		if count >= maxKeys {
+			return CreatedAPIKey{}, apperr.New(apperr.KindConflict, fmt.Sprintf("当前组织最多可用 %d 个 API 密钥", maxKeys))
+		}
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO workspace_api_keys(workspace_id,name,key_prefix,secret_hash,created_by,expires_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,workspace_id,name,key_prefix,created_by,expires_at,last_used_at,revoked_at,created_at`, workspaceID, name, prefix, hashSecret(secret), userID, expiresAt).Scan(&item.ID, &item.WorkspaceID, &item.Name, &item.KeyPrefix, &item.CreatedBy, &item.ExpiresAt, &item.LastUsedAt, &item.RevokedAt, &item.CreatedAt)
 	if err != nil {
 		return CreatedAPIKey{}, apperr.Wrap(apperr.KindInternal, "create api key", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return CreatedAPIKey{}, err
 	}
 	return CreatedAPIKey{APIKey: item, Secret: secret}, nil
 }
@@ -153,19 +179,25 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (APIKey, erro
 	if item.RevokedAt != nil || (item.ExpiresAt != nil && !item.ExpiresAt.After(now)) {
 		return APIKey{}, apperr.New(apperr.KindUnauthorized, "api key is inactive")
 	}
+	rate := systemsettings.Int(ctx, "api_per_minute", 600)
 	if s.billing != nil {
-		if err = s.billing.RequireProfessional(ctx, item.WorkspaceID); err != nil {
-			return APIKey{}, apperr.New(apperr.KindPermissionDenied, "workspace professional plan is inactive")
+		rights, err := s.billing.Effective(ctx, item.WorkspaceID)
+		if err != nil {
+			return APIKey{}, err
 		}
+		if rights["api_read"] != 1 {
+			return APIKey{}, apperr.New(apperr.KindPermissionDenied, "当前组织未开通开放 API 或授权已到期")
+		}
+		rate = rights["api_per_minute"]
 	}
-	if !s.allow(item.ID, now, ctx) {
-		return APIKey{}, apperr.New(apperr.KindRateLimited, fmt.Sprintf("每个 API 密钥每分钟最多调用 %d 次，请稍后重试", systemsettings.Int(ctx, "api_per_minute", 600)))
+	if !s.allow(item.ID, now, rate) {
+		return APIKey{}, apperr.New(apperr.KindRateLimited, fmt.Sprintf("每个 API 密钥每分钟最多调用 %d 次，请稍后重试", rate))
 	}
 	_, _ = s.db.Exec(ctx, `UPDATE workspace_api_keys SET last_used_at=now(),updated_at=now() WHERE id=$1`, item.ID)
 	_, _ = s.db.Exec(ctx, `INSERT INTO workspace_api_usage_daily(api_key_id,usage_date,request_count,last_used_at) VALUES($1,CURRENT_DATE,1,now()) ON CONFLICT(api_key_id,usage_date) DO UPDATE SET request_count=workspace_api_usage_daily.request_count+1,last_used_at=now()`, item.ID)
 	return item, nil
 }
-func (s *Service) allow(id uuid.UUID, now time.Time, contexts ...context.Context) bool {
+func (s *Service) allow(id uuid.UUID, now time.Time, rate int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	minute := now.Truncate(time.Minute)
@@ -173,7 +205,7 @@ func (s *Service) allow(id uuid.UUID, now time.Time, contexts ...context.Context
 	if !current.minute.Equal(minute) {
 		current = rateWindow{minute: minute}
 	}
-	if current.count >= systemsettings.Int(systemsettings.Context(contexts...), "api_per_minute", 600) {
+	if current.count >= rate {
 		return false
 	}
 	current.count++

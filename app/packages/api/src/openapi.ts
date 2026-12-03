@@ -1917,7 +1917,7 @@ export interface paths {
         /** List Workspace API Keys without secret values */
         get: operations["listWorkspaceApiKeys"];
         put?: never;
-        /** Create a professional Workspace API Key */
+        /** Create an authorized Workspace API Key */
         post: operations["createWorkspaceApiKey"];
         delete?: never;
         options?: never;
@@ -2000,7 +2000,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Query Workspace device telemetry with a professional API Key */
+        /** Query Workspace device telemetry with an authorized API Key */
         get: operations["queryOpenApiDeviceTelemetry"];
         put?: never;
         post?: never;
@@ -2123,7 +2123,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Prepare an export file download with a professional API Key
+         * Prepare an export file download with an authorized API Key
          * @description The export must belong to the API Key Workspace. Its file size consumes the shared monthly allowance or traffic-pack balance.
          */
         get: operations["prepareOpenApiExportDownload"];
@@ -2331,6 +2331,40 @@ export interface paths {
         get: operations["adminGetWorkspaceBillingHistory"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/workspaces/{workspace_id}/billing/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant a service or override an organization entitlement */
+        post: operations["adminGrantEntitlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/workspaces/{workspace_id}/billing/entitlements/{grant_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke an independent grant */
+        post: operations["adminRevokeEntitlement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7902,10 +7936,54 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             updated_at: components["schemas"]["Timestamp"];
         };
+        EntitlementRevocation: {
+            reason: string;
+        };
+        EntitlementGrantRequest: {
+            /** @enum {string} */
+            kind: "addon" | "override";
+            /** @enum {string} */
+            feature: "api_read" | "push" | "original" | "processing" | "batch_export" | "advanced_alerts" | "history_days" | "export_days" | "api_keys" | "api_per_minute" | "monthly_download_gb";
+            /** @description Add-ons enable a flag with 1. Zero means unlimited for history days */
+            value: number;
+            starts_at?: components["schemas"]["Timestamp"];
+            ends_at?: components["schemas"]["Timestamp"];
+            reason: string;
+            reference_no?: string;
+            amount_cents?: number;
+        };
+        EntitlementRecord: {
+            id?: components["schemas"]["UUID"];
+            /** @enum {string} */
+            kind?: "addon" | "override" | "legacy";
+            feature?: string;
+            value?: number;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string | null;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            revoke_reason?: string | null;
+            reason?: string;
+            reference_no?: string;
+            amount_cents?: number;
+        };
         WorkspaceBillingSummary: {
             workspace_id: components["schemas"]["UUID"];
             /** @enum {string} */
             plan: "base" | "professional";
+            /** @enum {string} */
+            subscribed_plan: "base" | "professional";
+            entitlements: {
+                [key: string]: number;
+            };
+            base_rights: {
+                [key: string]: number;
+            };
+            professional_rights: {
+                [key: string]: number;
+            };
             professional_started_at?: components["schemas"]["Timestamp"];
             professional_expires_at?: components["schemas"]["Timestamp"];
             full_history: boolean;
@@ -8112,6 +8190,7 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
         };
         WorkspaceBillingHistory: {
+            entitlement_grants?: components["schemas"]["EntitlementRecord"][];
             plan_grants: components["schemas"]["ProfessionalPlanGrant"][];
             traffic_pack_grants: components["schemas"]["TrafficPackGrant"][];
         };
@@ -12402,6 +12481,71 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceBillingHistory"];
                 };
             };
+        };
+    };
+    adminGrantEntitlement: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reason recorded in the audit log for this system administrator operation. */
+                "X-Admin-Reason": components["parameters"]["AdminReason"];
+            };
+            path: {
+                workspace_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntitlementGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description Change recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+        };
+    };
+    adminRevokeEntitlement: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Reason recorded in the audit log for this system administrator operation. */
+                "X-Admin-Reason": components["parameters"]["AdminReason"];
+            };
+            path: {
+                workspace_id: components["schemas"]["UUID"];
+                grant_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntitlementRevocation"];
+            };
+        };
+        responses: {
+            /** @description Change recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
         };
     };
     adminGrantWorkspaceProfessionalPlan: {

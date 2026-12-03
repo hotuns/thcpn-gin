@@ -173,7 +173,7 @@ func (s *Service) prepareDownload(ctx context.Context, token string, administrat
 		return DownloadResult{}, apperr.New(apperr.KindInternal, "object store signer is not configured")
 	}
 	if !administrator && s.billing != nil {
-		if err := s.billing.RequireProfessional(ctx, target.WorkspaceID); err != nil {
+		if err := s.billing.Require(ctx, target.WorkspaceID, "original"); err != nil {
 			return DownloadResult{}, err
 		}
 		if s.store == nil {
@@ -375,11 +375,11 @@ func (s *Service) professionalDownloadAllowed(ctx context.Context, workspaceID u
 	if !allowed || s.billing == nil {
 		return allowed, nil
 	}
-	summary, err := s.billing.Summary(ctx, workspaceID)
+	rights, err := s.billing.Effective(ctx, workspaceID)
 	if err != nil {
 		return false, err
 	}
-	return summary.Plan == billing.PlanProfessional, nil
+	return rights["original"] == 1, nil
 }
 
 func (s *Service) queryStream(ctx context.Context, stream sqlc.DataStream, start time.Time, end time.Time, page int, pageSize int, downloadAllowed bool, deleteAllowed bool) (ListResult, error) {

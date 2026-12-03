@@ -179,12 +179,12 @@ func (s *Service) validateHistoryWindow(ctx context.Context, input QueryInput) e
 	if err != nil {
 		return mapNotFoundOrInternal(err, "device workspace context not found")
 	}
-	summary, err := s.billing.Summary(ctx, placement.WorkspaceID)
+	rights, err := s.billing.Effective(ctx, placement.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	if summary.Plan == billing.PlanBase && input.StartTime.Before(time.Now().UTC().AddDate(0, 0, -s.billing.BaseHistoryDays(ctx))) {
-		return apperr.PlanHistoryLimit("base_history_days", s.billing.BaseHistoryDays(ctx))
+	if rights["history_days"] > 0 && input.StartTime.Before(time.Now().UTC().AddDate(0, 0, -rights["history_days"])) {
+		return apperr.PlanHistoryLimit("base_history_days", rights["history_days"])
 	}
 	return nil
 }

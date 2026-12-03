@@ -65,12 +65,12 @@ func (s *Service) ValidateDeviceHistory(ctx context.Context, deviceID uuid.UUID,
 		}
 		return MapNotFoundOrInternal(err, "device workspace context not found")
 	}
-	summary, err := s.billing.Summary(ctx, assignment.WorkspaceID)
+	rights, err := s.billing.Effective(ctx, assignment.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	if summary.Plan == billing.PlanBase && start.Before(time.Now().UTC().AddDate(0, 0, -s.billing.BaseHistoryDays())) {
-		return apperr.New(apperr.KindPermissionDenied, "base plan online history is outside the configured window")
+	if rights["history_days"] > 0 && start.Before(time.Now().UTC().AddDate(0, 0, -rights["history_days"])) {
+		return apperr.PlanHistoryLimit("base_history_days", rights["history_days"])
 	}
 	return nil
 }

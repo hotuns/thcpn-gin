@@ -22,7 +22,7 @@ const (
 )
 
 type ProfessionalGate interface {
-	RequireProfessional(context.Context, uuid.UUID) error
+	RequireAdvancedAlerts(context.Context, uuid.UUID) error
 }
 
 type Service struct {
@@ -117,7 +117,7 @@ type EventFilter struct {
 }
 
 func (s *Service) ListRules(ctx context.Context, workspaceID uuid.UUID) ([]Rule, error) {
-	professional := s.billing == nil || s.billing.RequireProfessional(ctx, workspaceID) == nil
+	professional := s.billing == nil || s.billing.RequireAdvancedAlerts(ctx, workspaceID) == nil
 	rows, err := s.db.Query(ctx, `SELECT r.id,r.workspace_id,r.name,r.type,r.severity,r.device_id,d.name,r.data_stream_id,ds.name,ds.unit,
 		r.condition_mode,r.lower_value,r.upper_value,r.duration_seconds,r.recovery_delta,r.offline_after_seconds,r.channels,r.enabled,
 		COALESCE(es.state,'normal'),es.last_evaluated_at,es.last_observed_at,es.last_value,es.last_error,r.created_at,r.updated_at,
@@ -150,7 +150,7 @@ func (s *Service) ListRules(ctx context.Context, workspaceID uuid.UUID) ([]Rule,
 
 func (s *Service) CreateRule(ctx context.Context, workspaceID, actorID uuid.UUID, input RuleInput) (Rule, error) {
 	if s.billing != nil {
-		if err := s.billing.RequireProfessional(ctx, workspaceID); err != nil {
+		if err := s.billing.RequireAdvancedAlerts(ctx, workspaceID); err != nil {
 			return Rule{}, err
 		}
 	}
@@ -182,7 +182,7 @@ func (s *Service) CreateRule(ctx context.Context, workspaceID, actorID uuid.UUID
 
 func (s *Service) UpdateRule(ctx context.Context, workspaceID, ruleID uuid.UUID, input RuleInput) (Rule, error) {
 	if input.Enabled && s.billing != nil {
-		if err := s.billing.RequireProfessional(ctx, workspaceID); err != nil {
+		if err := s.billing.RequireAdvancedAlerts(ctx, workspaceID); err != nil {
 			return Rule{}, err
 		}
 	}

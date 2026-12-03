@@ -1642,7 +1642,7 @@ paths:
     post:
       tags: [Workspaces]
       operationId: createWorkspaceApiKey
-      summary: Create a professional Workspace API Key
+      summary: Create an authorized Workspace API Key
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1703,7 +1703,7 @@ paths:
     get:
       tags: [Telemetry]
       operationId: queryOpenApiDeviceTelemetry
-      summary: Query Workspace device telemetry with a professional API Key
+      summary: Query Workspace device telemetry with an authorized API Key
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: device_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
@@ -1794,7 +1794,7 @@ paths:
     get:
       tags: [ExportJobs]
       operationId: prepareOpenApiExportDownload
-      summary: Prepare an export file download with a professional API Key
+      summary: Prepare an export file download with an authorized API Key
       description: The export must belong to the API Key Workspace. Its file size consumes the shared monthly allowance or traffic-pack balance.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -2033,6 +2033,33 @@ paths:
         - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
       responses:
         "200": { description: Billing history., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceBillingHistory" } } } }
+  /api/v1/admin/workspaces/{workspace_id}/billing/entitlements:
+    post:
+      tags: [Admin]
+      operationId: adminGrantEntitlement
+      summary: Grant a service or override an organization entitlement
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+        - $ref: "#/components/parameters/AdminReason"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementGrantRequest" } } } }
+      responses:
+        "200": { description: Change recorded., content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+  /api/v1/admin/workspaces/{workspace_id}/billing/entitlements/{grant_id}/revoke:
+    post:
+      tags: [Admin]
+      operationId: adminRevokeEntitlement
+      summary: Revoke an independent grant
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+        - { name: grant_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+        - $ref: "#/components/parameters/AdminReason"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementRevocation" } } } }
+      responses:
+        "200": { description: Change recorded., content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
   /api/v1/admin/workspaces/{workspace_id}/billing/grants:
     post:
       tags: [Admin]
@@ -10107,12 +10134,47 @@ components:
           $ref: "#/components/schemas/Timestamp"
         updated_at:
           $ref: "#/components/schemas/Timestamp"
+    EntitlementRevocation:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 5, maxLength: 300 }
+    EntitlementGrantRequest:
+      type: object
+      required: [kind, feature, value, reason]
+      properties:
+        kind: { type: string, enum: [addon, override] }
+        feature: { type: string, enum: [api_read, push, original, processing, batch_export, advanced_alerts, history_days, export_days, api_keys, api_per_minute, monthly_download_gb] }
+        value: { type: integer, minimum: 0, description: Add-ons enable a flag with 1. Zero means unlimited for history days, export days and key count. }
+        starts_at: { $ref: "#/components/schemas/Timestamp" }
+        ends_at: { $ref: "#/components/schemas/Timestamp" }
+        reason: { type: string, minLength: 5, maxLength: 300 }
+        reference_no: { type: string, maxLength: 128 }
+        amount_cents: { type: integer, minimum: 0 }
+    EntitlementRecord:
+      type: object
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        kind: { type: string, enum: [addon, override, legacy] }
+        feature: { type: string }
+        value: { type: integer }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, nullable: true }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        revoke_reason: { type: string, nullable: true }
+        reason: { type: string }
+        reference_no: { type: string }
+        amount_cents: { type: integer }
     WorkspaceBillingSummary:
       type: object
-      required: [workspace_id, plan, full_history, professional_features, unlimited, monthly_download_limit_bytes, monthly_download_used_bytes, monthly_download_remaining_bytes, traffic_pack_balance_bytes, usage_percent, warning_level, notices, professional_annual_price_cents, professional_default_months, base_history_days, base_export_days, traffic_pack_size_bytes, traffic_pack_price_cents]
+      required: [workspace_id, plan, entitlements, base_rights, professional_rights, subscribed_plan, full_history, professional_features, unlimited, monthly_download_limit_bytes, monthly_download_used_bytes, monthly_download_remaining_bytes, traffic_pack_balance_bytes, usage_percent, warning_level, notices, professional_annual_price_cents, professional_default_months, base_history_days, base_export_days, traffic_pack_size_bytes, traffic_pack_price_cents]
       properties:
         workspace_id: { $ref: "#/components/schemas/UUID" }
         plan: { type: string, enum: [base, professional] }
+        subscribed_plan: { type: string, enum: [base, professional] }
+        entitlements: { type: object, additionalProperties: { type: integer } }
+        base_rights: { type: object, additionalProperties: { type: integer } }
+        professional_rights: { type: object, additionalProperties: { type: integer } }
         professional_started_at: { $ref: "#/components/schemas/Timestamp" }
         professional_expires_at: { $ref: "#/components/schemas/Timestamp" }
         full_history: { type: boolean }
@@ -10317,6 +10379,7 @@ components:
       type: object
       required: [plan_grants, traffic_pack_grants]
       properties:
+        entitlement_grants: { type: array, items: { $ref: "#/components/schemas/EntitlementRecord" } }
         plan_grants: { type: array, items: { $ref: "#/components/schemas/ProfessionalPlanGrant" } }
         traffic_pack_grants: { type: array, items: { $ref: "#/components/schemas/TrafficPackGrant" } }
     ProfessionalPlanGrantRequest:

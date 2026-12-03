@@ -144,7 +144,7 @@ func (h *Handler) CreateFromPlan(c *gin.Context) {
 		return
 	}
 	if h.billing != nil {
-		if err := h.billing.RequireProfessional(c.Request.Context(), workspaceID); err != nil {
+		if err := h.billing.Require(c.Request.Context(), workspaceID, "processing"); err != nil {
 			httpx.WriteAppError(c, err)
 			return
 		}

@@ -74,7 +74,7 @@ export function AdminSystemSettings() {
         <Select aria-label="参数组" value={currentGroup} onChange={setActive} style={{ minWidth: 180 }}
           options={groups.map(group => ({ value: group, label: group }))} />
       </Space>
-      {currentGroup === "套餐参数" && <Alert type="info" message={query.data?.billing_enabled ? "套餐功能已启用，以下参数控制基础版时间窗口和专业版下载额度。" : "当前未启用套餐限制。启用并保存后，以下套餐窗口和额度将对用户生效。"} style={{ marginBottom: 16 }} />}
+      {currentGroup === "套餐参数" && <Alert type="info" message={query.data?.billing_enabled ? "套餐限制已启用。组织特殊授权优先于增值服务和套餐默认值。" : "当前未启用套餐限制。启用并保存后，以下套餐窗口和额度将对用户生效。"} style={{ marginBottom: 16 }} />}
       <Form form={form} layout="vertical" preserve onValuesChange={values => Object.keys(values).forEach(name => edited.current.add(name))}>
         <Row gutter={[24, 0]}>{currentFields.map(field => <Col key={field.key} xs={24} xl={12}><Form.Item name={field.key} label={`${field.label}（${field.unit}）`} extra={fieldHelp(field)} getValueProps={field.kind === "switch" ? (value: number) => ({ checked: value === 1 }) : undefined} getValueFromEvent={field.kind === "switch" ? (checked: boolean) => checked ? 1 : 0 : undefined} rules={[{ required: true, message: "请输入配置值" }, { type: "integer", min: field.min, max: field.max, message: `请输入 ${field.min}–${field.max} 的整数` }]}>
           {field.kind === "switch" ? <Switch checkedChildren="启用" unCheckedChildren="关闭" /> : <InputNumber min={field.min} max={field.max} precision={0} controls style={{ width: "100%" }} />}

@@ -71,9 +71,23 @@ var definitions = []Field{
 	{Key: "public_password_attempts", Group: "公开访问与 API", Label: "公开密码尝试次数", Default: 5, Min: 1, Max: 100, Unit: "次", Public: false},
 	{Key: "public_password_window_minutes", Group: "公开访问与 API", Label: "公开密码尝试统计窗口", Default: 15, Min: 1, Max: 1440, Unit: "分钟", Public: false},
 	{Key: "api_per_minute", Group: "公开访问与 API", Label: "每 API 密钥请求频率", Default: 600, Min: 1, Max: 100000, Unit: "次/分钟", Public: false},
+	{Key: "traffic_pack_gb", Group: "套餐参数", Label: "流量包默认容量", Default: 100, Min: 1, Max: 1048576, Unit: "GB"},
+	{Key: "traffic_pack_cents", Group: "套餐参数", Label: "流量包默认价格", Default: 10000, Min: 0, Max: 100000000, Unit: "分"},
+	{Key: "professional_price_cents", Group: "套餐参数", Label: "专业版年费", Default: 200000, Min: 0, Max: 100000000, Unit: "分/组织"},
+	{Key: "billing_api_keys", Group: "套餐参数", Label: "每组织有效 API 密钥上限（0 不限）", Default: 0, Min: 0, Max: 10000, Unit: "个"},
+	{Key: "base_original", Group: "套餐参数", Label: "基础版 · 原图下载", Default: 0, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "base_batch_export", Group: "套餐参数", Label: "基础版 · 批量导出", Default: 0, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "base_processing", Group: "套餐参数", Label: "基础版 · 数据处理", Default: 0, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "base_advanced_alerts", Group: "套餐参数", Label: "基础版 · 高级预警", Default: 0, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "base_api_read", Group: "套餐参数", Label: "基础版 · 开放 API", Default: 0, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "pro_original", Group: "套餐参数", Label: "专业版 · 原图下载", Default: 1, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "pro_batch_export", Group: "套餐参数", Label: "专业版 · 批量导出", Default: 1, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "pro_processing", Group: "套餐参数", Label: "专业版 · 数据处理", Default: 1, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "pro_advanced_alerts", Group: "套餐参数", Label: "专业版 · 高级预警", Default: 1, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
+	{Key: "pro_api_read", Group: "套餐参数", Label: "专业版 · 开放 API", Default: 0, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
 	{Key: "base_history_days", Group: "套餐参数", Label: "基础版最近可查询天数", Default: 90, Min: 1, Max: 36500, Unit: "天", Public: false},
 	{Key: "base_export_days", Group: "套餐参数", Label: "基础版最近可导出天数", Default: 7, Min: 1, Max: 36500, Unit: "天", Public: false},
-	{Key: "monthly_download_gb", Group: "套餐参数", Label: "专业版每月下载额度", Default: 100, Min: 1, Max: 1048576, Unit: "GB", Public: false},
+	{Key: "monthly_download_gb", Group: "套餐参数", Label: "专业版及文件增值服务每月下载额度", Default: 100, Min: 1, Max: 1048576, Unit: "GB", Public: false},
 }
 
 type contextKey struct{}
@@ -123,6 +137,11 @@ func defaults(cfg config.Config) Values {
 		"email_ttl_seconds": cfg.Email.CodeTTLSeconds, "email_cooldown_seconds": cfg.Email.CooldownSeconds, "email_daily_limit": cfg.Email.DailyLimit, "email_verify_attempts": cfg.Email.MaxVerifyAttempts,
 		"base_history_days": cfg.Billing.BaseHistoryDays, "base_export_days": cfg.Billing.BaseExportDays, "monthly_download_gb": int(cfg.Billing.MonthlyDownloadLimitGB),
 	}
+	values["traffic_pack_cents"] = int(cfg.Billing.TrafficPackPriceCents)
+	if cfg.Billing.TrafficPackSizeGB > 0 {
+		values["traffic_pack_gb"] = int(cfg.Billing.TrafficPackSizeGB)
+	}
+	values["professional_price_cents"] = int(cfg.Billing.ProfessionalAnnualPriceCents)
 	if cfg.Billing.Enabled {
 		values["billing_enabled"] = 1
 	}

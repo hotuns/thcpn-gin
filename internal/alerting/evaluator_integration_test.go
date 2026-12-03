@@ -98,7 +98,7 @@ func TestAlertEmailUsesCurrentDeploymentURL(t *testing.T) {
 
 type scanProfessionalGate func(context.Context, uuid.UUID) error
 
-func (f scanProfessionalGate) RequireProfessional(ctx context.Context, workspaceID uuid.UUID) error {
+func (f scanProfessionalGate) RequireAdvancedAlerts(ctx context.Context, workspaceID uuid.UUID) error {
 	return f(ctx, workspaceID)
 }
 

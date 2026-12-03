@@ -74,7 +74,7 @@ export function formatLimitError(value: unknown, english = false): string | unde
         return;
     if (["base_history_days", "base_export_days"].includes(detail.field) && typeof detail.maximum === "number" && detail.maximum > 0) {
         const action = detail.field === "base_history_days" ? (english ? "query" : "查询") : (english ? "export" : "导出");
-        return english ? `The base plan can only ${action} the most recent ${detail.maximum} days. Select a range within this window or upgrade to Professional.${detail.field === "base_export_days" ? " Export end time cannot be in the future." : ""}` : `基础版仅能${action}最近 ${detail.maximum} 天的数据，请调整开始和结束时间，或升级专业版。${detail.field === "base_export_days" ? "导出结束时间不能晚于当前时间。" : ""}`;
+        return english ? `Your organization can only ${action} the most recent ${detail.maximum} days. Select a range within this window.${detail.field === "base_export_days" ? " Export end time cannot be in the future." : ""}` : `当前组织仅能${action}最近 ${detail.maximum} 天的数据，请调整开始和结束时间。${detail.field === "base_export_days" ? "导出结束时间不能晚于当前时间。" : ""}`;
     }
     const field = fields[detail.field];
     const maximum = detail.maximum;

@@ -440,6 +440,8 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 		admin.GET("/workspaces/:workspace_id/billing", liteGate(lite, billingHandler.AdminGet))
 		admin.GET("/billing/workspaces", liteGate(lite, billingHandler.AdminRisks))
 		admin.GET("/workspaces/:workspace_id/billing/history", liteGate(lite, billingHandler.AdminHistory))
+		admin.POST("/workspaces/:workspace_id/billing/entitlements", liteGate(lite, workspaceHandler.RequireAdminReason()), liteGate(lite, billingHandler.AdminEntitlement))
+		admin.POST("/workspaces/:workspace_id/billing/entitlements/:grant_id/revoke", liteGate(lite, workspaceHandler.RequireAdminReason()), liteGate(lite, billingHandler.AdminEntitlement))
 		admin.POST("/workspaces/:workspace_id/billing/grants", liteGate(lite, workspaceHandler.RequireAdminReason()), liteGate(lite, billingHandler.AdminGrantProfessional))
 		admin.POST("/workspaces/:workspace_id/billing/traffic-packs", liteGate(lite, workspaceHandler.RequireAdminReason()), liteGate(lite, billingHandler.AdminAddTrafficPack))
 	}

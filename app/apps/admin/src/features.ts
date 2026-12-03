@@ -1,1 +1,4 @@
-export const billingEnabled = import.meta.env.VITE_BILLING_ENABLED === "true";
+import { adminEdition } from "./edition";
+
+// Administrators can prepare contracts before enabling enforcement.
+export const billingEnabled = adminEdition.showBillingSettings;

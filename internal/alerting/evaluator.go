@@ -109,7 +109,7 @@ func (e *Evaluator) ProcessAvailable(ctx context.Context, limit int) (int, error
 	}
 	processed := 0
 	for _, r := range rules {
-		if e.billing != nil && e.billing.RequireProfessional(ctx, r.WorkspaceID) != nil {
+		if e.billing != nil && e.billing.RequireAdvancedAlerts(ctx, r.WorkspaceID) != nil {
 			continue
 		}
 		obs, err := e.observe(ctx, r)
