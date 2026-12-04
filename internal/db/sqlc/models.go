@@ -1279,6 +1279,34 @@ type WorkspaceDownloadUsage struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type WorkspaceEntitlementGrant struct {
+	ID           uuid.UUID          `json:"id"`
+	WorkspaceID  uuid.UUID          `json:"workspace_id"`
+	Kind         string             `json:"kind"`
+	Feature      string             `json:"feature"`
+	Value        int32              `json:"value"`
+	StartsAt     pgtype.Timestamptz `json:"starts_at"`
+	EndsAt       pgtype.Timestamptz `json:"ends_at"`
+	AmountCents  int64              `json:"amount_cents"`
+	ReferenceNo  string             `json:"reference_no"`
+	Reason       string             `json:"reason"`
+	ActorAdminID *uuid.UUID         `json:"actor_admin_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	RevokedAt    pgtype.Timestamptz `json:"revoked_at"`
+	RevokedBy    *uuid.UUID         `json:"revoked_by"`
+	RevokeReason *string            `json:"revoke_reason"`
+}
+
+type WorkspaceImageUsageDaily struct {
+	UsageDay       pgtype.Date `json:"usage_day"`
+	WorkspaceID    uuid.UUID   `json:"workspace_id"`
+	Kind           string      `json:"kind"`
+	Loads          int64       `json:"loads"`
+	MeasuredBytes  int64       `json:"measured_bytes"`
+	EstimatedBytes int64       `json:"estimated_bytes"`
+	EstimatedLoads int64       `json:"estimated_loads"`
+}
+
 // 用户加入工作区的成员关系，包含角色、权限模板和资源作用域。
 type WorkspaceMember struct {
 	ID           uuid.UUID          `json:"id"`
@@ -1311,6 +1339,8 @@ type WorkspacePlanGrant struct {
 	Reason       string             `json:"reason"`
 	ActorAdminID uuid.UUID          `json:"actor_admin_id"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	DeviceCounts []byte             `json:"device_counts"`
+	GiftedBytes  int64              `json:"gifted_bytes"`
 }
 
 type WorkspaceTrafficPackGrant struct {

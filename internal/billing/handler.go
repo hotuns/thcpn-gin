@@ -25,13 +25,16 @@ func NewHandler(service *Service, checker *permission.Checker, auditService *aud
 }
 
 type grantRequest struct {
-	SourceType     string     `json:"source_type"`
-	ReferenceNo    string     `json:"reference_no"`
-	AmountCents    int64      `json:"amount_cents"`
-	StartsAt       *time.Time `json:"starts_at"`
-	EndsAt         *time.Time `json:"ends_at"`
-	DurationMonths int        `json:"duration_months"`
-	Reason         string     `json:"reason"`
+	PurchaseDate      string     `json:"purchase_date"`
+	DeviceCounts      Rights     `json:"device_counts"`
+	ExpectedGiftBytes *int64     `json:"expected_gift_bytes"`
+	SourceType        string     `json:"source_type"`
+	ReferenceNo       string     `json:"reference_no"`
+	AmountCents       int64      `json:"amount_cents"`
+	StartsAt          *time.Time `json:"starts_at"`
+	EndsAt            *time.Time `json:"ends_at"`
+	DurationMonths    int        `json:"duration_months"`
+	Reason            string     `json:"reason"`
 }
 type trafficPackRequest struct {
 	Bytes       int64  `json:"bytes"`
@@ -143,7 +146,7 @@ func (h *Handler) AdminGrantProfessional(c *gin.Context) {
 		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid request body"))
 		return
 	}
-	result, err := h.service.GrantProfessional(c.Request.Context(), id, adminID, GrantProfessionalInput{SourceType: req.SourceType, ReferenceNo: req.ReferenceNo, AmountCents: req.AmountCents, StartsAt: req.StartsAt, EndsAt: req.EndsAt, DurationMonths: req.DurationMonths, Reason: req.Reason})
+	result, err := h.service.GrantProfessional(c.Request.Context(), id, adminID, GrantProfessionalInput{PurchaseDate: req.PurchaseDate, DeviceCounts: req.DeviceCounts, ExpectedGiftBytes: req.ExpectedGiftBytes, SourceType: req.SourceType, ReferenceNo: req.ReferenceNo, AmountCents: req.AmountCents, StartsAt: req.StartsAt, EndsAt: req.EndsAt, DurationMonths: req.DurationMonths, Reason: req.Reason})
 	if err != nil {
 		h.record(c, id, "billing.professional.grant", audit.ResultFailure, apperr.MessageOf(err))
 		httpx.WriteAppError(c, err)

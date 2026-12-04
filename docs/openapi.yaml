@@ -10252,6 +10252,10 @@ components:
               message: { type: string }
         professional_annual_price_cents: { type: integer, format: int64 }
         professional_default_months: { type: integer, minimum: 1 }
+        gift_only: { type: boolean, description: 当前专业版仅由设备采购赠送生效 }
+        gift_rates_gb: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+        gift_expires_at: { $ref: "#/components/schemas/Timestamp" }
+        paid_expires_at: { $ref: "#/components/schemas/Timestamp" }
         base_history_days: { type: integer, minimum: 1 }
         base_export_days: { type: integer, minimum: 1 }
         traffic_pack_size_bytes: { type: integer, format: int64 }
@@ -10411,6 +10415,16 @@ components:
         workspace_id: { $ref: "#/components/schemas/UUID" }
         source_type: { type: string, enum: [device_order, service_contract, manual_correction] }
         reference_no: { type: string }
+        gifted_bytes: { type: integer, format: int64, minimum: 0 }
+        device_counts:
+          type: object
+          description: 设备订单必填，合计 1 至 10000 台，带相机标准站单独计数
+          additionalProperties: false
+          properties:
+            standard: { type: integer, minimum: 0, maximum: 10000 }
+            camera: { type: integer, minimum: 0, maximum: 10000 }
+            gateway: { type: integer, minimum: 0, maximum: 10000 }
+            carbon: { type: integer, minimum: 0, maximum: 10000 }
         amount_cents: { type: integer, format: int64 }
         starts_at: { $ref: "#/components/schemas/Timestamp" }
         ends_at: { $ref: "#/components/schemas/Timestamp" }
@@ -10442,10 +10456,21 @@ components:
       properties:
         source_type: { type: string, enum: [device_order, service_contract, manual_correction] }
         reference_no: { type: string }
+        purchase_date: { type: string, format: date, description: 设备订单必填，北京时间起算一年，不顺延 }
+        expected_gift_bytes: { type: integer, format: int64, minimum: 0, description: 预览值，若与当前计算不符则拒绝入账 }
+        device_counts:
+          type: object
+          description: 设备订单必填，合计 1 至 10000 台，带相机标准站单独计数
+          additionalProperties: false
+          properties:
+            standard: { type: integer, minimum: 0, maximum: 10000 }
+            camera: { type: integer, minimum: 0, maximum: 10000 }
+            gateway: { type: integer, minimum: 0, maximum: 10000 }
+            carbon: { type: integer, minimum: 0, maximum: 10000 }
         amount_cents: { type: integer, format: int64, minimum: 0 }
         starts_at: { $ref: "#/components/schemas/Timestamp" }
         ends_at: { $ref: "#/components/schemas/Timestamp" }
-        duration_months: { type: integer, minimum: 1, default: 12 }
+        duration_months: { type: integer, minimum: 1, description: 仅适用于服务合同或人工纠正 }
         reason: { type: string, minLength: 5 }
     TrafficPackGrantRequest:
       type: object

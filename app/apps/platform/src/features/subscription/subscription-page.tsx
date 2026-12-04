@@ -32,6 +32,7 @@ export function SubscriptionPage() {
   const windowText = (days: number) => days ? `最近 ${days} 天` : "全部保留期";
   const used = Number(value.monthly_download_used_bytes ?? 0);
   const limit = Number(value.monthly_download_limit_bytes ?? 0);
+  const packOnly = value.gift_only && !value.unlimited && !limit;
   const percent = limit > 0 ? Math.min(100, used * 100 / limit) : 0;
   const price = `¥${(Number(value.professional_annual_price_cents ?? 0) / 100).toLocaleString("zh-CN")}`;
   const createKey = async () => { if (!keyName.trim()) return; try { const item = await api.workspaces.createApiKey(currentId, { name: keyName.trim() }); setCreatedSecret(text(item.secret, "")); setKeyName(""); setMessage(""); await client.invalidateQueries({ queryKey: workspaceQueryKey(currentId, "api-keys") }); } catch (error) { setMessage(formatApiError(error).message); } };
@@ -42,16 +43,16 @@ export function SubscriptionPage() {
       {(value.notices ?? []).map((notice) => <div key={notice.code} className={`notice ${notice.level}`}>{notice.message}{notice.code === "professional_expiring" ? `，剩余 ${value.days_until_expiry} 天` : ""}</div>)}
       <section className={`subscription-hero ${professional ? "is-pro" : ""}`}>
         <div className="subscription-plan-mark"><Sparkles size={22} /></div>
-        <div className="subscription-plan-copy"><span>当前套餐</span><h2>{professional ? "专业版" : "基础版"}</h2><p>{professional ? `服务有效至 ${date(value.professional_expires_at)}，组织全部成员共享权益。` : "永久免费，设备接入、采集和基础查看不受设备数量限制。"}</p></div>
-        <div className="subscription-plan-side"><Badge tone={professional ? "success" : "neutral"}>{professional ? "服务中" : "永久免费"}</Badge><strong>{professional ? price : "¥0"}</strong><span>{professional ? "/ 组织 / 年" : "无需续费"}</span></div>
+        <div className="subscription-plan-copy"><span>当前套餐</span><h2>{professional ? "专业版" : "基础版"}</h2><p>{professional ? `服务有效至 ${date(value.professional_expires_at)}，组织全部成员共享权益。${!value.gift_only && value.paid_expires_at && value.gift_expires_at && Date.parse(value.gift_expires_at) > Date.parse(value.paid_expires_at) ? "付费期至 " + date(value.paid_expires_at) + "，之后转入采购赠送期。" : ""}` : "永久免费，设备接入、采集和基础查看不受设备数量限制。"}</p></div>
+        <div className="subscription-plan-side"><Badge tone={professional ? "success" : "neutral"}>{professional ? "服务中" : "永久免费"}</Badge><strong>{value.gift_only ? "采购赠送" : professional ? price : "¥0"}</strong><span>{value.gift_only ? "组织共享" : professional ? "/ 组织 / 年" : "无需续费"}</span></div>
       </section>
       <div className="subscription-metrics">
-        <Panel><span>本月已下载</span><strong>{bytes(used)}</strong><small>{limit ? `含 ${bytes(limit)} 月度额度` : "基础导出不计流量"}</small></Panel>
-        <Panel><span>套餐剩余额度</span><strong>{bytes(value.monthly_download_remaining_bytes)}</strong><small>自然月重置，不结转</small></Panel>
-        <Panel><span>流量扩展包</span><strong>{bytes(value.traffic_pack_balance_bytes)}</strong><small>月度额度用尽后使用</small></Panel>
+        <Panel><span>月度下载额度</span><strong>{value.unlimited ? "不限" : bytes(limit)}</strong><small>{packOnly ? "采购赠送不含月度额度" : limit ? "自然月重置" : "不扣月度额度"}</small></Panel>
+        <Panel><span>本月额度已用</span><strong>{bytes(used)}</strong><small>{limit ? `剩余 ${bytes(value.monthly_download_remaining_bytes)}` : "仅统计月度额度扣减"}</small></Panel>
+        <Panel><span>流量包余额</span><strong>{bytes(value.traffic_pack_balance_bytes)}</strong><small>{value.unlimited ? "暂停扣减" : packOnly ? "下载从余额扣减" : "月度额度用尽后使用"}</small></Panel>
         <Panel><span>专业版有效期</span><strong>{professional ? `${value.days_until_expiry ?? 0} 天` : "未开通"}</strong><small>{professional ? date(value.professional_expires_at) : "线下合同开通"}</small></Panel>
       </div>
-      <Panel className="subscription-usage"><div className="panel-header"><div><h2 className="panel-title">下载流量</h2></div><strong>{percent.toFixed(1)}%</strong></div><div className="billing-usage-track"><span style={{ width: `${percent}%` }} /></div><div className="billing-usage-meta"><span>{bytes(used)} 已使用</span><span>{limit ? `${bytes(limit)} 月度额度` : "基础导出不计流量"}</span></div></Panel>
+      {limit > 0 && <Panel className="subscription-usage"><div className="panel-header"><div><h2 className="panel-title">下载流量</h2></div><strong>{percent.toFixed(1)}%</strong></div><div className="billing-usage-track"><span style={{ width: `${percent}%` }} /></div><div className="billing-usage-meta"><span>{bytes(used)} 已使用</span><span>{bytes(limit)} 月度额度</span></div></Panel>}
       <Panel>
         <div className="panel-header"><h2 className="panel-title">组织当前权益</h2></div>
         <div className="api-key-list">
@@ -85,9 +86,9 @@ export function SubscriptionPage() {
             <ul>
               <li><Check size={16} /><span>平台保留的完整历史数据</span></li>
               {benefits(value.professional_rights)}
-              <li><Check size={16} /><span>每月 {value.professional_rights.monthly_download_gb} GB 下载额度</span></li>
+              <li><Check size={16} /><span>付费期每月 {value.professional_rights.monthly_download_gb} GB 下载额度</span></li>
             </ul>
-            <div className="pricing-card-action pricing-card-action-primary">{professional ? `已开通 · ${date(value.professional_expires_at)} 到期` : "通过设备订单或服务合同线下开通"}</div>
+            <div className="pricing-card-action pricing-card-action-primary">{value.gift_only ? "采购赠送中，可通过服务合同开通月度额度" : professional ? `已开通 · ${date(value.professional_expires_at)} 到期` : "通过设备订单或服务合同线下开通"}</div>
           </article>
         </div>
         <div className="pricing-footnote"><strong>开放 API 等增值服务可独立开通</strong><span>联系服务人员按组织签约，私有化部署和定制服务单独报价。</span></div>

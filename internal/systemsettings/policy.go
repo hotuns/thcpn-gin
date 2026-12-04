@@ -87,6 +87,10 @@ var definitions = []Field{
 	{Key: "pro_api_read", Group: "套餐参数", Label: "专业版 · 开放 API", Default: 0, Min: 0, Max: 1, Unit: "开关", Kind: "switch"},
 	{Key: "base_history_days", Group: "套餐参数", Label: "基础版最近可查询天数", Default: 90, Min: 1, Max: 36500, Unit: "天", Public: false},
 	{Key: "base_export_days", Group: "套餐参数", Label: "基础版最近可导出天数", Default: 7, Min: 1, Max: 36500, Unit: "天", Public: false},
+	{Key: "gift_standard_gb", Group: "套餐参数", Label: "采购赠送 · 普通标准站", Default: 20, Min: 0, Max: 10000, Unit: "GB/台"},
+	{Key: "gift_camera_gb", Group: "套餐参数", Label: "采购赠送 · 带相机标准站", Default: 100, Min: 0, Max: 10000, Unit: "GB/台"},
+	{Key: "gift_gateway_gb", Group: "套餐参数", Label: "采购赠送 · 组网网关", Default: 20, Min: 0, Max: 10000, Unit: "GB/台"},
+	{Key: "gift_carbon_gb", Group: "套餐参数", Label: "采购赠送 · 碳汇站", Default: 50, Min: 0, Max: 10000, Unit: "GB/台"},
 	{Key: "monthly_download_gb", Group: "套餐参数", Label: "专业版及文件增值服务每月下载额度", Default: 100, Min: 1, Max: 1048576, Unit: "GB", Public: false},
 }
 

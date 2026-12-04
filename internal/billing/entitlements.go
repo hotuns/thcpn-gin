@@ -74,14 +74,15 @@ func (s *Service) Effective(ctx context.Context, id uuid.UUID) (Rights, error) {
 	if !s.Enabled(ctx) {
 		return s.rights(ctx, false, true, nil), nil
 	}
-	var pro, demo bool
+	var pro, demo, gifted bool
 	var grants Rights
-	err = s.db.QueryRow(ctx, `SELECT coalesce(a.professional_started_at<=now() AND a.professional_expires_at>now(),false),w.is_demo_workspace,`+activeRights+`
- FROM workspaces w LEFT JOIN workspace_billing_accounts a ON a.workspace_id=w.id WHERE w.id=$1`, id).Scan(&pro, &demo, &grants)
+	err = s.db.QueryRow(ctx, `SELECT coalesce(a.professional_started_at<=now() AND a.professional_expires_at>now(),false),w.is_demo_workspace,coalesce(`+giftExpiry+`>now(),false),`+activeRights+`
+ FROM workspaces w LEFT JOIN workspace_billing_accounts a ON a.workspace_id=w.id WHERE w.id=$1`, id).Scan(&pro, &demo, &gifted, &grants)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "load effective workspace rights", err)
 	}
-	return s.rights(ctx, pro, demo, grants), nil
+	r, _ := s.planRights(ctx, pro, gifted, demo, grants)
+	return r, nil
 }
 
 func (s *Service) Require(ctx context.Context, id uuid.UUID, key string) error {

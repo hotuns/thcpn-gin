@@ -40,6 +40,11 @@ type Service struct {
 }
 
 type Summary struct {
+	GiftExpiresAt *time.Time `json:"gift_expires_at,omitempty"`
+	PaidExpiresAt *time.Time `json:"paid_expires_at,omitempty"`
+	GiftOnly      bool       `json:"gift_only"`
+	GiftRates     Rights     `json:"gift_rates_gb"`
+
 	Entitlements   Rights `json:"entitlements"`
 	BaseRights     Rights `json:"base_rights"`
 	ProRights      Rights `json:"professional_rights"`
@@ -75,6 +80,9 @@ type Notice struct {
 }
 
 type PlanGrant struct {
+	DeviceCounts Rights `json:"device_counts,omitempty"`
+	GiftedBytes  int64  `json:"gifted_bytes"`
+
 	ID           uuid.UUID `json:"id"`
 	WorkspaceID  uuid.UUID `json:"workspace_id"`
 	SourceType   string    `json:"source_type"`
@@ -111,6 +119,9 @@ type RiskWorkspace struct {
 	Risks         []string  `json:"risks"`
 }
 type GrantProfessionalInput struct {
+	PurchaseDate                    string
+	DeviceCounts                    Rights
+	ExpectedGiftBytes               *int64
 	SourceType, ReferenceNo, Reason string
 	AmountCents                     int64
 	StartsAt, EndsAt                *time.Time
@@ -163,7 +174,7 @@ func (s *Service) Summary(ctx context.Context, workspaceID uuid.UUID) (Summary, 
 	}
 	now := time.Now().UTC()
 	month := monthStart(now)
-	var started, expires *time.Time
+	var started, expires, gift *time.Time
 	var pack, used int64
 	var grants Rights
 	var demo bool
@@ -171,31 +182,42 @@ func (s *Service) Summary(ctx context.Context, workspaceID uuid.UUID) (Summary, 
 		SELECT a.professional_started_at, a.professional_expires_at,
 			COALESCE(a.traffic_pack_balance_bytes, 0),
 			COALESCE((SELECT sum(u.monthly_bytes) FROM workspace_download_usage u WHERE u.workspace_id=$1 AND u.usage_month=$2), 0),
-			w.is_demo_workspace, `+activeRights+`
+			w.is_demo_workspace,`+giftExpiry+`, `+activeRights+`
 		FROM workspaces w LEFT JOIN workspace_billing_accounts a ON a.workspace_id=w.id WHERE w.id=$1
-	`, workspaceID, month).Scan(&started, &expires, &pack, &used, &demo, &grants)
+	`, workspaceID, month).Scan(&started, &expires, &pack, &used, &demo, &gift, &grants)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Summary{}, apperr.New(apperr.KindNotFound, "workspace not found")
 	}
 	if err != nil {
 		return Summary{}, apperr.Wrap(apperr.KindInternal, "load workspace billing", err)
 	}
-	return s.resolve(workspaceID, started, expires, pack, used, now, ctx, grants, demo), nil
+	return s.resolvePlan(workspaceID, started, expires, gift, pack, used, now, ctx, grants, demo), nil
 }
 
 func (s *Service) makeSummary(workspaceID uuid.UUID, started, expires *time.Time, pack, used int64, now time.Time, contexts ...context.Context) Summary {
 	return s.resolve(workspaceID, started, expires, pack, used, now, systemsettings.Context(contexts...), nil, false)
 }
 func (s *Service) resolve(workspaceID uuid.UUID, started, expires *time.Time, pack, used int64, now time.Time, ctx context.Context, grants Rights, demo bool) Summary {
-	professional := started != nil && !started.After(now) && expires != nil && expires.After(now)
+	return s.resolvePlan(workspaceID, started, expires, nil, pack, used, now, ctx, grants, demo)
+}
+func (s *Service) resolvePlan(workspaceID uuid.UUID, started, expires, gift *time.Time, pack, used int64, now time.Time, ctx context.Context, grants Rights, demo bool) Summary {
+	paid := active(started, expires, now)
+	gifted := gift != nil && gift.After(now)
+	professional := paid || gifted
+	paidEnd := expires
+	if gifted && (!paid || gift.After(*expires)) {
+		expires = gift
+	}
+	if !professional && gift != nil && (expires == nil || gift.After(*expires)) {
+		expires = gift
+	}
 	unlimited := demo || !s.Enabled(ctx)
-	rights := s.rights(ctx, professional, unlimited, grants)
-	limit := s.quota(ctx, professional, rights, grants)
+	rights, limit := s.planRights(ctx, paid, gifted, unlimited, grants)
 	remaining := limit - used
 	if remaining < 0 {
 		remaining = 0
 	}
-	result := Summary{Entitlements: rights, BaseRights: s.rights(ctx, false, false, nil), ProRights: s.rights(ctx, true, false, nil), WorkspaceID: workspaceID, Plan: PlanBase, ProfessionalStartedAt: started, ProfessionalExpiresAt: expires,
+	result := Summary{GiftRates: giftRates(ctx), GiftOnly: gifted && !paid, GiftExpiresAt: gift, PaidExpiresAt: paidEnd, Entitlements: rights, BaseRights: s.rights(ctx, false, false, nil), ProRights: s.rights(ctx, true, false, nil), WorkspaceID: workspaceID, Plan: PlanBase, ProfessionalStartedAt: started, ProfessionalExpiresAt: expires,
 		MonthlyDownloadLimitBytes: limit, MonthlyDownloadUsedBytes: used, MonthlyDownloadRemainingBytes: remaining, TrafficPackBalanceBytes: pack, Notices: []Notice{},
 		ProfessionalAnnualPriceCents: int64(systemsettings.Int(ctx, "professional_price_cents", int(s.policy.ProfessionalAnnualPriceCents))), ProfessionalDefaultMonths: s.policy.ProfessionalDefaultMonths,
 		BaseHistoryDays: s.BaseHistoryDays(ctx), BaseExportDays: s.BaseExportDays(ctx),
@@ -294,28 +316,28 @@ func (s *Service) ReserveDownload(ctx context.Context, in ReserveDownloadInput) 
 		return apperr.Wrap(apperr.KindInternal, "begin download reservation", err)
 	}
 	defer tx.Rollback(ctx)
-	var started, expires *time.Time
+	var started, expires, gift *time.Time
 	var pack int64
 	var grants Rights
 	if _, err = tx.Exec(ctx, `INSERT INTO workspace_billing_accounts(workspace_id) VALUES($1) ON CONFLICT DO NOTHING`, in.WorkspaceID); err != nil {
 		return apperr.Wrap(apperr.KindInternal, "initialize account", err)
 	}
-	err = tx.QueryRow(ctx, `SELECT a.professional_started_at,a.professional_expires_at,a.traffic_pack_balance_bytes,`+activeRights+` FROM workspace_billing_accounts a JOIN workspaces w ON w.id=a.workspace_id WHERE w.id=$1 FOR UPDATE OF a`, in.WorkspaceID).Scan(&started, &expires, &pack, &grants)
+	err = tx.QueryRow(ctx, `SELECT a.professional_started_at,a.professional_expires_at,a.traffic_pack_balance_bytes,`+giftExpiry+`,`+activeRights+` FROM workspace_billing_accounts a JOIN workspaces w ON w.id=a.workspace_id WHERE w.id=$1 FOR UPDATE OF a`, in.WorkspaceID).Scan(&started, &expires, &pack, &gift, &grants)
 	if err != nil {
 		return apperr.Wrap(apperr.KindInternal, "lock billing account", err)
 	}
 	now := time.Now().UTC()
-	pro := started != nil && !started.After(now) && expires != nil && expires.After(now)
-	r := s.rights(ctx, pro, false, grants)
+	gifted := gift != nil && gift.After(now)
+	r, limit := s.planRights(ctx, active(started, expires, now), gifted, false, grants)
 	feature := map[string]string{"media": "original", "processing": "processing", "api_file": "api_read"}[in.SourceType]
-	limit := s.quota(ctx, pro, r, grants)
-	if limit == 0 && (in.SourceType == "export" || (in.SourceType == "api_file" && r["api_read"] == 1)) {
+
+	if !gifted && limit == 0 && (in.SourceType == "export" || (in.SourceType == "api_file" && r["api_read"] == 1)) {
 		if err := recordFreeDownload(ctx, tx, in); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)
 	}
-	if limit == 0 || (feature != "" && r[feature] != 1) {
+	if (!gifted && limit == 0) || (feature != "" && r[feature] != 1) {
 		return apperr.New(apperr.KindPermissionDenied, "当前组织未开通该文件下载服务")
 	}
 	var exists bool
@@ -372,14 +394,14 @@ func (s *Service) GrantProfessional(ctx context.Context, workspaceID, adminID uu
 	if in.SourceType != "manual_correction" && in.ReferenceNo == "" {
 		return Summary{}, apperr.New(apperr.KindInvalidArgument, "contract or order reference is required")
 	}
-	if in.SourceType == "device_order" && in.DurationMonths > s.policy.ProfessionalDefaultMonths {
-		return Summary{}, apperr.New(apperr.KindInvalidArgument, "a device order can grant at most one standard professional term")
-	}
 	if len(in.Reason) < 5 {
 		return Summary{}, apperr.New(apperr.KindInvalidArgument, "grant reason must contain at least 5 characters")
 	}
 	if in.AmountCents < 0 {
 		return Summary{}, apperr.New(apperr.KindInvalidArgument, "amount must not be negative")
+	}
+	if in.SourceType == "device_order" {
+		return s.grantPurchase(ctx, workspaceID, adminID, in)
 	}
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -399,6 +421,9 @@ func (s *Service) GrantProfessional(ctx context.Context, workspaceID, adminID uu
 	start := now
 	if in.StartsAt != nil {
 		start = in.StartsAt.UTC()
+	}
+	if in.SourceType == "service_contract" && currentExpiry != nil && currentExpiry.After(now) && start.After(*currentExpiry) {
+		return Summary{}, apperr.New(apperr.KindInvalidArgument, "当前合同尚未到期，请连续续费或在到期后登记新合同")
 	}
 	if in.SourceType != "manual_correction" && currentExpiry != nil && currentExpiry.After(start) {
 		start = *currentExpiry
@@ -420,9 +445,6 @@ func (s *Service) GrantProfessional(ctx context.Context, workspaceID, adminID uu
 	if !end.After(start) {
 		return Summary{}, apperr.New(apperr.KindInvalidArgument, "grant end must be after start")
 	}
-	if in.SourceType == "device_order" && end.After(start.AddDate(0, s.policy.ProfessionalDefaultMonths, 0)) {
-		return Summary{}, apperr.New(apperr.KindInvalidArgument, "a device order can grant at most one standard professional term")
-	}
 	var ref any
 	if in.ReferenceNo != "" {
 		ref = in.ReferenceNo
@@ -435,7 +457,7 @@ func (s *Service) GrantProfessional(ctx context.Context, workspaceID, adminID uu
 		return Summary{}, apperr.Wrap(apperr.KindInternal, "record professional grant", err)
 	}
 	accountStart := start
-	if in.SourceType != "manual_correction" && currentStart != nil && currentStart.Before(start) {
+	if in.SourceType != "manual_correction" && currentStart != nil && currentExpiry != nil && !currentExpiry.Before(start) && currentStart.Before(start) {
 		accountStart = *currentStart
 	}
 	_, err = tx.Exec(ctx, `UPDATE workspace_billing_accounts SET professional_started_at=$2,professional_expires_at=$3,updated_at=now() WHERE workspace_id=$1`, workspaceID, accountStart, end)
@@ -465,21 +487,8 @@ func (s *Service) AddTrafficPack(ctx context.Context, workspaceID, adminID uuid.
 		return Summary{}, apperr.Wrap(apperr.KindInternal, "begin traffic pack transaction", err)
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `INSERT INTO workspace_billing_accounts(workspace_id) SELECT id FROM workspaces WHERE id=$1 ON CONFLICT DO NOTHING`, workspaceID)
-	if err != nil {
-		return Summary{}, apperr.Wrap(apperr.KindInternal, "initialize billing account", err)
-	}
-	var ref any
-	if in.ReferenceNo != "" {
-		ref = in.ReferenceNo
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO workspace_traffic_pack_grants(workspace_id,bytes,price_cents,reference_no,reason,actor_admin_id) VALUES($1,$2,$3,$4,$5,$6)`, workspaceID, in.Bytes, in.PriceCents, ref, in.Reason, adminID)
-	if err != nil {
-		return Summary{}, apperr.Wrap(apperr.KindInternal, "record traffic pack", err)
-	}
-	_, err = tx.Exec(ctx, `UPDATE workspace_billing_accounts SET traffic_pack_balance_bytes=traffic_pack_balance_bytes+$2,updated_at=now() WHERE workspace_id=$1`, workspaceID, in.Bytes)
-	if err != nil {
-		return Summary{}, apperr.Wrap(apperr.KindInternal, "update traffic pack balance", err)
+	if err = creditPack(ctx, tx, workspaceID, adminID, in); err != nil {
+		return Summary{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return Summary{}, apperr.Wrap(apperr.KindInternal, "commit traffic pack", err)
@@ -504,13 +513,13 @@ func (s *Service) History(ctx context.Context, workspaceID uuid.UUID) (History, 
 	if err = rows.Err(); err != nil {
 		return result, err
 	}
-	rows, err = s.db.Query(ctx, `SELECT id,workspace_id,source_type,reference_no,amount_cents,starts_at,ends_at,reason,actor_admin_id,created_at FROM workspace_plan_grants WHERE workspace_id=$1 ORDER BY created_at DESC`, workspaceID)
+	rows, err = s.db.Query(ctx, `SELECT id,workspace_id,source_type,reference_no,amount_cents,starts_at,ends_at,reason,actor_admin_id,created_at,device_counts,gifted_bytes FROM workspace_plan_grants WHERE workspace_id=$1 ORDER BY created_at DESC`, workspaceID)
 	if err != nil {
 		return result, apperr.Wrap(apperr.KindInternal, "list plan grants", err)
 	}
 	for rows.Next() {
 		var x PlanGrant
-		if err = rows.Scan(&x.ID, &x.WorkspaceID, &x.SourceType, &x.ReferenceNo, &x.AmountCents, &x.StartsAt, &x.EndsAt, &x.Reason, &x.ActorAdminID, &x.CreatedAt); err != nil {
+		if err = rows.Scan(&x.ID, &x.WorkspaceID, &x.SourceType, &x.ReferenceNo, &x.AmountCents, &x.StartsAt, &x.EndsAt, &x.Reason, &x.ActorAdminID, &x.CreatedAt, &x.DeviceCounts, &x.GiftedBytes); err != nil {
 			rows.Close()
 			return result, err
 		}
@@ -540,7 +549,7 @@ func (s *Service) AdminRiskWorkspaces(ctx context.Context, filter string) ([]Ris
 	}
 	now := time.Now().UTC()
 	rows, err := s.db.Query(ctx, `SELECT w.id,w.name,a.professional_started_at,a.professional_expires_at,
-		COALESCE(a.traffic_pack_balance_bytes,0),COALESCE(sum(u.monthly_bytes),0),w.is_demo_workspace,`+activeRights+`
+		COALESCE(a.traffic_pack_balance_bytes,0),COALESCE(sum(u.monthly_bytes),0),w.is_demo_workspace,`+giftExpiry+`,`+activeRights+`
 		FROM workspaces w LEFT JOIN workspace_billing_accounts a ON a.workspace_id=w.id
 		LEFT JOIN workspace_download_usage u ON u.workspace_id=w.id AND u.usage_month=$1
 		GROUP BY w.id,w.name,a.professional_started_at,a.professional_expires_at,a.traffic_pack_balance_bytes ORDER BY w.name`, monthStart(now))
@@ -552,14 +561,14 @@ func (s *Service) AdminRiskWorkspaces(ctx context.Context, filter string) ([]Ris
 	for rows.Next() {
 		var id uuid.UUID
 		var name string
-		var started, expires *time.Time
+		var started, expires, gift *time.Time
 		var pack, used int64
 		var demo bool
 		var grants Rights
-		if err = rows.Scan(&id, &name, &started, &expires, &pack, &used, &demo, &grants); err != nil {
+		if err = rows.Scan(&id, &name, &started, &expires, &pack, &used, &demo, &gift, &grants); err != nil {
 			return nil, apperr.Wrap(apperr.KindInternal, "scan billing workspace", err)
 		}
-		summary := s.resolve(id, started, expires, pack, used, now, ctx, grants, demo)
+		summary := s.resolvePlan(id, started, expires, gift, pack, used, now, ctx, grants, demo)
 		risks := []string{}
 		if summary.ProfessionalExpiresAt != nil && !summary.ProfessionalExpiresAt.After(now) {
 			risks = append(risks, "professional_expired")

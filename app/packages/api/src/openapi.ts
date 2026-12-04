@@ -8075,6 +8075,13 @@ export interface components {
             /** Format: int64 */
             professional_annual_price_cents: number;
             professional_default_months: number;
+            /** @description 当前专业版仅由设备采购赠送生效 */
+            gift_only?: boolean;
+            gift_rates_gb?: {
+                [key: string]: number;
+            };
+            gift_expires_at?: components["schemas"]["Timestamp"];
+            paid_expires_at?: components["schemas"]["Timestamp"];
             base_history_days: number;
             base_export_days: number;
             /** Format: int64 */
@@ -8234,6 +8241,15 @@ export interface components {
             source_type: "device_order" | "service_contract" | "manual_correction";
             reference_no?: string;
             /** Format: int64 */
+            gifted_bytes?: number;
+            /** @description 设备订单必填，合计 1 至 10000 台，带相机标准站单独计数 */
+            device_counts?: {
+                standard?: number;
+                camera?: number;
+                gateway?: number;
+                carbon?: number;
+            };
+            /** Format: int64 */
             amount_cents: number;
             starts_at: components["schemas"]["Timestamp"];
             ends_at: components["schemas"]["Timestamp"];
@@ -8262,12 +8278,29 @@ export interface components {
             /** @enum {string} */
             source_type: "device_order" | "service_contract" | "manual_correction";
             reference_no?: string;
+            /**
+             * Format: date
+             * @description 设备订单必填，北京时间起算一年，不顺延
+             */
+            purchase_date?: string;
+            /**
+             * Format: int64
+             * @description 预览值，若与当前计算不符则拒绝入账
+             */
+            expected_gift_bytes?: number;
+            /** @description 设备订单必填，合计 1 至 10000 台，带相机标准站单独计数 */
+            device_counts?: {
+                standard?: number;
+                camera?: number;
+                gateway?: number;
+                carbon?: number;
+            };
             /** Format: int64 */
             amount_cents?: number;
             starts_at?: components["schemas"]["Timestamp"];
             ends_at?: components["schemas"]["Timestamp"];
-            /** @default 12 */
-            duration_months: number;
+            /** @description 仅适用于服务合同或人工纠正 */
+            duration_months?: number;
             reason: string;
         };
         TrafficPackGrantRequest: {
