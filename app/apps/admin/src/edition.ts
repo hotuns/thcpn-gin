@@ -29,6 +29,7 @@ const FULL_ADMIN_NAV_KEYS = [
   "demoAccounts",
   "announcements",
   "billing",
+  "traffic",
   "logs",
   "administrators",
   "settings",

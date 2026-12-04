@@ -100,6 +100,7 @@ const AdminWorkspacesPage = lazy(() =>
     default: module.AdminWorkspacesPage,
   })),
 );
+const AdminTrafficPage = lazy(() => import("./admin-traffic"));
 const AdminBillingPage = lazy(() =>
   import("./admin-control").then((module) => ({
     default: module.AdminBillingPage,
@@ -153,6 +154,7 @@ const allAdminNav = [
   { to: "/admin/metadata", key: "metadata", icon: TableProperties, group: "configuration" },
   { to: "/admin/processing-plans", key: "processingPlans", icon: Workflow, group: "configuration" },
   { to: "/admin/users", key: "users", icon: UserRound, group: "accounts" },
+  { to: "/admin/traffic", key: "traffic", icon: Activity, group: "accounts" },
   { to: "/admin/workspaces", key: "workspaces", icon: Network, group: "accounts" },
   { to: "/admin/demo-accounts", key: "demoAccounts", icon: MonitorUp, group: "accounts" },
   { to: "/admin/announcements", key: "announcements", icon: Megaphone, group: "accounts" },
@@ -678,6 +680,7 @@ function AdminRoot() {
         <Route path="logs" element={<AdminLogsPage />} />
         {!adminEdition.lite && (
           <>
+            <Route path="traffic" element={<AdminTrafficPage />} />
             <Route path="workspaces" element={<AdminWorkspacesPage />} />
             <Route path="workspaces/:workspaceId" element={<AdminWorkspaceDetailPage />} />
             {billingEnabled ? <Route path="billing" element={<AdminBillingPage />} /> : null}

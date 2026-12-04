@@ -433,6 +433,26 @@ export type DeviceDeletion = {
   operation_id?: string;
 };
 
+export type WorkspaceTrafficRow = Schema<"WorkspaceTrafficRow">;
+export type BrowserImageUsage = Schema<"BrowserImageUsage">;
+
+// Capture only successful media responses from the signed-in platform application.
+let imageListener: ((data: unknown) => void) | undefined;
+export function observeImageResponses(listener: (data: unknown) => void) {
+  imageListener = listener;
+  return () => { if (imageListener === listener) imageListener = undefined; };
+}
+
+// Optional analytics must never trigger the interactive refresh/logout flow.
+export async function reportImageUsage(workspace: string, usage: BrowserImageUsage) {
+  const token = authStorage.read()?.accessToken;
+  if (!token || isAdminContext()) return;
+  await fetch(`${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspace)}/traffic/images`, {
+    method: "POST", keepalive: true, body: JSON.stringify(usage),
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+  });
+}
+
 async function request<T>(
   path: string,
   init: RequestInit = {},
@@ -447,6 +467,7 @@ async function request<T>(
   )
     headers.set("Content-Type", "application/json");
   const adminRequest = isAdminContext();
+  const observe = !adminRequest && /\/(media|profile|snapshot)(?:[/?]|$)/.test(path) ? imageListener : undefined;
   const storage = adminRequest ? adminAuthStorage : authStorage;
   const tokens = storage.read();
   if (tokens?.accessToken)
@@ -461,6 +482,7 @@ async function request<T>(
   }
   try {
     const { body } = await parseResponse(response);
+    if (observe && imageListener === observe) observe(body);
     return body as T;
   } catch (error) {
     if (
@@ -1304,6 +1326,7 @@ export const api = {
       addTrafficPack: (id: string, reason: string, payload: JsonRecord) => adminReasonRequest<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/traffic-packs`, "POST", reason, payload),
       billingRisks: (risk?: string) => request<ListResponse<JsonRecord>>(`/api/v1/admin/billing/workspaces${queryString({ risk })}`),
     },
+    traffic: (start: string, end: string) => request<{ items: WorkspaceTrafficRow[] }>(`/api/v1/admin/traffic${queryString({ start, end })}`),
     permissionsCatalog: () => request<JsonRecord>("/api/v1/admin/permissions/catalog"),
     processingPlans: {
       processors: () => request<ListResponse<ProcessingProcessor>>("/api/v1/admin/processing/processors"),

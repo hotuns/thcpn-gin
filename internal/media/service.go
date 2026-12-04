@@ -172,6 +172,16 @@ func (s *Service) prepareDownload(ctx context.Context, token string, administrat
 	if s.signer == nil {
 		return DownloadResult{}, apperr.New(apperr.KindInternal, "object store signer is not configured")
 	}
+	mediaURL, external := externalMediaURL(target.ObjectKey)
+	expiresAt := time.Now().Add(mediaURLTTL)
+	if !external {
+		signed, err := s.signer.SignObjectURL(target.ObjectKey, mediaURLTTL)
+		if err != nil {
+			return DownloadResult{}, err
+		}
+		mediaURL = signed.URL
+		expiresAt = signed.ExpiresAt
+	}
 	if !administrator && s.billing != nil {
 		if err := s.billing.Require(ctx, target.WorkspaceID, "original"); err != nil {
 			return DownloadResult{}, err
@@ -194,16 +204,6 @@ func (s *Service) prepareDownload(ctx context.Context, token string, administrat
 		if err = s.billing.ReserveDownload(ctx, billing.ReserveDownloadInput{WorkspaceID: target.WorkspaceID, SourceType: "media", ResourceID: &resourceID, ObjectKey: target.ObjectKey, Bytes: info.SizeBytes, ActorUserID: actorUserID, IdempotencyKey: "media:" + target.MediaID + ":" + uuid.NewString()}); err != nil {
 			return DownloadResult{}, err
 		}
-	}
-	mediaURL, external := externalMediaURL(target.ObjectKey)
-	expiresAt := time.Now().Add(mediaURLTTL)
-	if !external {
-		signed, err := s.signer.SignObjectURL(target.ObjectKey, mediaURLTTL)
-		if err != nil {
-			return DownloadResult{}, err
-		}
-		mediaURL = signed.URL
-		expiresAt = signed.ExpiresAt
 	}
 	return DownloadResult{
 		DataStreamID: target.DataStreamID,

@@ -1,3 +1,4 @@
+import { useImageTraffic } from "./image-traffic";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@thcpn/api";
 import { useAuth } from "@thcpn/auth";
@@ -123,6 +124,7 @@ export function Shell() {
   >(null);
   const { user, signOut } = useAuth();
   const workspace = useWorkspace();
+  useImageTraffic(platformEdition.lite ? null : workspace.currentId);
   const exitEditorForWorkspace = useRef<(() => boolean) | null>(null);
   const switchWorkspace = (nextId: string) => {
     if (nextId === workspace.currentId) return true;

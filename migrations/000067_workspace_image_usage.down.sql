@@ -1,0 +1,2 @@
+DROP INDEX workspace_download_usage_created_idx;
+DROP TABLE workspace_image_usage_daily;

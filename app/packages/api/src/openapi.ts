@@ -2303,6 +2303,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/traffic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily organization usage including unmetered downloads and image previews */
+        get: operations["adminWorkspaceTraffic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/traffic/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report aggregated browser image loads for operational statistics only */
+        post: operations["reportWorkspaceImageUsage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/billing/workspaces": {
         parameters: {
             query?: never;
@@ -7969,6 +8003,36 @@ export interface components {
             reference_no?: string;
             amount_cents?: number;
         };
+        BrowserImageUsage: {
+            /** @enum {string} */
+            kind: "thumbnail" | "preview";
+            loads: number;
+            /** Format: int64 */
+            measured_bytes: number;
+            /** Format: int64 */
+            estimated_bytes: number;
+            estimated_loads: number;
+        };
+        WorkspaceTrafficRow: {
+            workspace_id: components["schemas"]["UUID"];
+            workspace_name: string;
+            demo: boolean;
+            /** @description Beijing date or empty for an inactive workspace */
+            day: string;
+            /** @enum {string} */
+            kind: "" | "thumbnail" | "preview" | "media" | "export" | "processing" | "api_file";
+            /** Format: int64 */
+            count: number;
+            /**
+             * Format: int64
+             * @description Total including estimated bytes
+             */
+            bytes: number;
+            /** Format: int64 */
+            estimated_bytes: number;
+            /** Format: int64 */
+            estimated_count: number;
+        };
         WorkspaceBillingSummary: {
             workspace_id: components["schemas"]["UUID"];
             /** @enum {string} */
@@ -12439,6 +12503,59 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceBillingSummary"];
                 };
             };
+        };
+    };
+    adminWorkspaceTraffic: {
+        parameters: {
+            query: {
+                /** @description First Beijing date inclusive */
+                start: string;
+                /** @description Last Beijing date inclusive (max 366 days) */
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Daily totals with zero rows for inactive workspaces */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WorkspaceTrafficRow"][];
+                    };
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+        };
+    };
+    reportWorkspaceImageUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserImageUsage"];
+            };
+        };
+        responses: {
+            /** @description Counted without debiting any download allowance */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidArgument"];
         };
     };
     adminListWorkspaceBillingRisks: {

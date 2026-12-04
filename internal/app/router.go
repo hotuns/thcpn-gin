@@ -359,6 +359,7 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	authed.POST("/workspaces", liteGate(lite, workspaceHandler.Create))
 	authed.PATCH("/workspaces/:workspace_id", workspaceHandler.UpdateName)
 	if billingHandler != nil {
+		authed.POST("/workspaces/:workspace_id/traffic/images", liteGate(lite, billingHandler.ReportImageUsage))
 		authed.GET("/workspaces/:workspace_id/billing", liteGate(lite, billingHandler.Get))
 	}
 	authed.GET("/workspaces/:workspace_id/api-keys", openAPIHandler.List)
@@ -438,6 +439,7 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.POST("/workspaces/:workspace_id/transfer-owner", workspaceHandler.RequireAdminReason(), workspaceHandler.AdminTransferOwner)
 	if billingHandler != nil {
 		admin.GET("/workspaces/:workspace_id/billing", liteGate(lite, billingHandler.AdminGet))
+		admin.GET("/traffic", liteGate(lite, billingHandler.AdminTraffic))
 		admin.GET("/billing/workspaces", liteGate(lite, billingHandler.AdminRisks))
 		admin.GET("/workspaces/:workspace_id/billing/history", liteGate(lite, billingHandler.AdminHistory))
 		admin.POST("/workspaces/:workspace_id/billing/entitlements", liteGate(lite, workspaceHandler.RequireAdminReason()), liteGate(lite, billingHandler.AdminEntitlement))

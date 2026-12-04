@@ -267,9 +267,6 @@ func (s *Service) ReserveDownload(ctx context.Context, in ReserveDownloadInput) 
 	if settingsErr != nil {
 		return settingsErr
 	}
-	if !s.Enabled(ctx) {
-		return nil
-	}
 
 	if in.WorkspaceID == uuid.Nil || in.Bytes <= 0 || strings.TrimSpace(in.ObjectKey) == "" || strings.TrimSpace(in.IdempotencyKey) == "" {
 		return apperr.New(apperr.KindInvalidArgument, "valid download reservation details are required")
@@ -279,6 +276,9 @@ func (s *Service) ReserveDownload(ctx context.Context, in ReserveDownloadInput) 
 	default:
 		return apperr.New(apperr.KindInvalidArgument, "invalid download source type")
 	}
+	if !s.Enabled(ctx) {
+		return recordFreeDownload(ctx, s.db, in)
+	}
 	var demo bool
 	if err := s.db.QueryRow(ctx, `SELECT is_demo_workspace FROM workspaces WHERE id=$1`, in.WorkspaceID).Scan(&demo); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -287,7 +287,7 @@ func (s *Service) ReserveDownload(ctx context.Context, in ReserveDownloadInput) 
 		return apperr.Wrap(apperr.KindInternal, "load workspace download policy", err)
 	}
 	if demo {
-		return nil
+		return recordFreeDownload(ctx, s.db, in)
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -309,6 +309,12 @@ func (s *Service) ReserveDownload(ctx context.Context, in ReserveDownloadInput) 
 	r := s.rights(ctx, pro, false, grants)
 	feature := map[string]string{"media": "original", "processing": "processing", "api_file": "api_read"}[in.SourceType]
 	limit := s.quota(ctx, pro, r, grants)
+	if limit == 0 && (in.SourceType == "export" || (in.SourceType == "api_file" && r["api_read"] == 1)) {
+		if err := recordFreeDownload(ctx, tx, in); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
 	if limit == 0 || (feature != "" && r[feature] != 1) {
 		return apperr.New(apperr.KindPermissionDenied, "当前组织未开通该文件下载服务")
 	}

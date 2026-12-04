@@ -2013,6 +2013,38 @@ paths:
         - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
       responses:
         "200": { description: Billing state., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceBillingSummary" } } } }
+  /api/v1/admin/traffic:
+    get:
+      tags: [Admin]
+      operationId: adminWorkspaceTraffic
+      summary: Daily organization usage including unmetered downloads and image previews
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: start, in: query, required: true, description: First Beijing date inclusive, schema: { type: string, format: date } }
+        - { name: end, in: query, required: true, description: Last Beijing date inclusive (max 366 days), schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Daily totals with zero rows for inactive workspaces
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/WorkspaceTrafficRow" } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+  /api/v1/workspaces/{workspace_id}/traffic/images:
+    post:
+      tags: [Workspaces]
+      operationId: reportWorkspaceImageUsage
+      summary: Report aggregated browser image loads for operational statistics only
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BrowserImageUsage" } } } }
+      responses:
+        "204": { description: Counted without debiting any download allowance }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
   /api/v1/admin/billing/workspaces:
     get:
       tags: [Admin]
@@ -10165,6 +10197,28 @@ components:
         reason: { type: string }
         reference_no: { type: string }
         amount_cents: { type: integer }
+    BrowserImageUsage:
+      type: object
+      required: [kind, loads, measured_bytes, estimated_bytes, estimated_loads]
+      properties:
+        kind: { type: string, enum: [thumbnail, preview] }
+        loads: { type: integer, minimum: 1, maximum: 500 }
+        measured_bytes: { type: integer, format: int64, minimum: 0 }
+        estimated_bytes: { type: integer, format: int64, minimum: 0 }
+        estimated_loads: { type: integer, minimum: 0, maximum: 500 }
+    WorkspaceTrafficRow:
+      type: object
+      required: [workspace_id, workspace_name, demo, day, kind, count, bytes, estimated_bytes, estimated_count]
+      properties:
+        workspace_id: { $ref: "#/components/schemas/UUID" }
+        workspace_name: { type: string }
+        demo: { type: boolean }
+        day: { type: string, description: Beijing date or empty for an inactive workspace }
+        kind: { type: string, enum: ["", thumbnail, preview, media, export, processing, api_file] }
+        count: { type: integer, format: int64 }
+        bytes: { type: integer, format: int64, description: Total including estimated bytes }
+        estimated_bytes: { type: integer, format: int64 }
+        estimated_count: { type: integer, format: int64 }
     WorkspaceBillingSummary:
       type: object
       required: [workspace_id, plan, entitlements, base_rights, professional_rights, subscribed_plan, full_history, professional_features, unlimited, monthly_download_limit_bytes, monthly_download_used_bytes, monthly_download_remaining_bytes, traffic_pack_balance_bytes, usage_percent, warning_level, notices, professional_annual_price_cents, professional_default_months, base_history_days, base_export_days, traffic_pack_size_bytes, traffic_pack_price_cents]

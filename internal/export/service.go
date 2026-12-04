@@ -335,25 +335,19 @@ func (s *Service) prepareDownload(ctx context.Context, jobID uuid.UUID, expected
 	if job.FileObjectKey == nil || strings.TrimSpace(*job.FileObjectKey) == "" {
 		return DownloadResult{}, apperr.New(apperr.KindConflict, "export file is not available")
 	}
-	if sourceType != "admin_export" && s.billing != nil && job.FileSizeBytes != nil && *job.FileSizeBytes > 0 {
-		summary, summaryErr := s.billing.Summary(ctx, job.WorkspaceID)
-		if summaryErr != nil {
-			return DownloadResult{}, summaryErr
-		}
-		if summary.MonthlyDownloadLimitBytes > 0 {
-			resourceID := job.ID
-			var actorUserID *uuid.UUID
-			if actorID != uuid.Nil {
-				actorUserID = &actorID
-			}
-			if err := s.billing.ReserveDownload(ctx, billing.ReserveDownloadInput{WorkspaceID: job.WorkspaceID, SourceType: sourceType, ResourceID: &resourceID, ObjectKey: *job.FileObjectKey, Bytes: *job.FileSizeBytes, ActorUserID: actorUserID, IdempotencyKey: sourceType + ":" + job.ID.String() + ":" + uuid.NewString()}); err != nil {
-				return DownloadResult{}, err
-			}
-		}
-	}
 	signed, err := s.signer.SignObjectURL(*job.FileObjectKey, time.Until(job.ExpiresAt))
 	if err != nil {
 		return DownloadResult{}, err
+	}
+	if sourceType != "admin_export" && s.billing != nil && job.FileSizeBytes != nil && *job.FileSizeBytes > 0 {
+		resourceID := job.ID
+		var actorUserID *uuid.UUID
+		if actorID != uuid.Nil {
+			actorUserID = &actorID
+		}
+		if err := s.billing.ReserveDownload(ctx, billing.ReserveDownloadInput{WorkspaceID: job.WorkspaceID, SourceType: sourceType, ResourceID: &resourceID, ObjectKey: *job.FileObjectKey, Bytes: *job.FileSizeBytes, ActorUserID: actorUserID, IdempotencyKey: sourceType + ":" + job.ID.String() + ":" + uuid.NewString()}); err != nil {
+			return DownloadResult{}, err
+		}
 	}
 	return DownloadResult{ExportJobID: job.ID, URL: signed.URL, ExpiresAt: signed.ExpiresAt}, nil
 }
