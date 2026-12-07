@@ -116,6 +116,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/devices/{device_id}/sim-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query device SIM usage as a system administrator
+         * @description Uses a valid reported LoRaWAN V2 ICCID before the registered ICCID. History covers the previous three months. Day requires a Beijing date in the previous 30 days.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    view?: "overview" | "history" | "day";
+                    date?: string;
+                };
+                header?: never;
+                path: {
+                    device_id: components["schemas"]["UUID"];
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description SIM package and usage reported by TiBiot */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminSIMUsage"];
+                    };
+                };
+                /** @description Invalid date or view */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Missing credentials or ICCID */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description SIM or gateway service unavailable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/devices/{device_id}/lorawan-v2/info": {
         parameters: {
             query?: never;
@@ -7144,6 +7209,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/tibiot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看物联卡接口账号及配置状态 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 仅返回账号及配置状态，不返回密码或签名摘要 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TiBiotSettings"];
+                    };
+                };
+            };
+        };
+        /** 保存物联卡接口账号和密码 */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        username: string;
+                        /** Format: password */
+                        password: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description 仅返回账号及配置状态，不返回密码或签名摘要 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TiBiotSettings"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** 清除物联卡接口配置 */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description 仅返回账号及配置状态，不返回密码或签名摘要 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TiBiotSettings"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settings/history": {
         parameters: {
             query?: never;
@@ -7246,6 +7395,38 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TiBiotSettings: {
+            username: string;
+            configured: boolean;
+        };
+        AdminSIMUsage: {
+            iccid: string;
+            /** @enum {string} */
+            source: "manual" | "reported";
+            /** Format: date-time */
+            queried_at: string;
+            usage: {
+                warning?: string;
+                current?: string;
+                card?: {
+                    cardStatus?: string;
+                    operator?: string;
+                    cardType?: string;
+                    packageName?: string;
+                    totalFlow?: string;
+                    cardFlow?: string;
+                    packageTime?: string;
+                };
+                history?: components["schemas"]["SIMFlowRecord"][];
+                day?: components["schemas"]["SIMFlowRecord"];
+            };
+        };
+        SIMFlowRecord: {
+            years?: string;
+            cardFlow?: string;
+            syncTime?: string;
+            syncStatus?: number;
+        };
         DeviceInspectionTemplate: {
             /** Format: uuid */
             id?: string;

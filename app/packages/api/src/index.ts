@@ -1308,6 +1308,9 @@ export const api = {
     saveInspectionTemplate: (item: InspectionTemplate) => jsonRequest<InspectionTemplate>("/api/v1/admin/device-inspection/templates","PUT",item),
     acknowledgeInspection: (id: string, note: string) => jsonRequest<void>(`/api/v1/admin/device-inspection/events/${encodeURIComponent(id)}/acknowledge`,"POST",{note}),
     settings: {
+      sim: () => request<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot"),
+      saveSIM: (input: {username:string; password:string}) => jsonRequest<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot","PUT",input),
+      clearSIM: () => request<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot",{method:"DELETE"}),
       get: () => request<SystemSettings>("/api/v1/admin/settings"),
       update: (values:Record<string,number>, reason:string) => jsonRequest<SystemSettings>("/api/v1/admin/settings","PUT",{values,reason}),
       updateDeployment: (publicBaseUrl:string, reason:string) => jsonRequest<SystemSettings>("/api/v1/admin/settings","PUT",{public_base_url:publicBaseUrl,reason}),
@@ -1443,6 +1446,8 @@ export const api = {
     nodeTimeConfigDetail: (id: string, index: number, configId: number) => request<LoRaWANV2TimeConfig>(`/api/v1/admin/devices/${encodeURIComponent(id)}/nodes/${index}/time-configs/${configId}`),
     lorawanConnection: (id:string) => request<LoRaWANGatewayConnection>(`/api/v1/admin/devices/${encodeURIComponent(id)}/lorawan-v2/connection`),
     lorawanActivity: (id:string) => request<LoRaWANGatewayActivity>(`/api/v1/admin/devices/${encodeURIComponent(id)}/lorawan-v2/activity`),
+    simUsage: (id: string, view: "overview" | "history" | "day", date?: string) =>
+      request<Schema<"AdminSIMUsage">>(`/api/v1/admin/devices/${encodeURIComponent(id)}/sim-usage?${new URLSearchParams({ view, ...(date ? { date } : {}) })}`),
     lorawanInfo: (id: string) => request<LoRaWANV2GatewayInfo | null>(`/api/v1/admin/devices/${encodeURIComponent(id)}/lorawan-v2/info`),
     deviceNodes: (id: string, scope: "bound" | "history" | "all" = "bound") => request<Schema<"GatewayNodeList">>(`/api/v1/admin/devices/${encodeURIComponent(id)}/nodes${queryString({scope})}`),
     nodeRuntime: (id:string, indices?:number[]) => request<{items:NodeRuntime[];refreshed_at:string}>(`/api/v1/admin/devices/${encodeURIComponent(id)}/nodes/runtime${queryString({node_indices:indices?.join(",")})}`),

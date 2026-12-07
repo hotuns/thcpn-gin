@@ -1113,12 +1113,14 @@ type SystemAnnouncement struct {
 }
 
 type SystemSetting struct {
-	Singleton     bool               `json:"singleton"`
-	ValuesJson    []byte             `json:"values_json"`
-	Version       int64              `json:"version"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	UpdatedBy     *uuid.UUID         `json:"updated_by"`
-	PublicBaseUrl *string            `json:"public_base_url"`
+	Singleton      bool               `json:"singleton"`
+	ValuesJson     []byte             `json:"values_json"`
+	Version        int64              `json:"version"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy      *uuid.UUID         `json:"updated_by"`
+	PublicBaseUrl  *string            `json:"public_base_url"`
+	TibiotUsername *string            `json:"tibiot_username"`
+	TibiotSecret   []byte             `json:"tibiot_secret"`
 }
 
 type SystemSettingsHistory struct {

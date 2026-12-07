@@ -2,6 +2,7 @@ package systemsettings
 
 import (
 	"context"
+	"crypto/cipher"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -15,6 +16,7 @@ import (
 )
 
 type Service struct {
+	simCipher      cipher.AEAD
 	db             *pgxpool.Pool
 	defaults       Values
 	billingEnabled bool
@@ -54,7 +56,7 @@ type Actor struct {
 func New(db *pgxpool.Pool, cfg config.Config) *Service {
 	publicBaseURL, _ := config.NormalizePublicBaseURL(cfg.Deployment.PublicBaseURL)
 	lite := cfg.Deployment.Lite()
-	return &Service{db: db, defaults: defaults(cfg), billingEnabled: cfg.Billing.Enabled && !lite, lite: lite, publicBaseURL: publicBaseURL}
+	return &Service{db: db, simCipher: simCipher(cfg.Auth.AdminJWTSecret), defaults: defaults(cfg), billingEnabled: cfg.Billing.Enabled && !lite, lite: lite, publicBaseURL: publicBaseURL}
 }
 func clone(values Values) Values {
 	result := Values{}

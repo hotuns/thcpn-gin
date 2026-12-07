@@ -16,6 +16,7 @@ import (
 	"thcpn-gin/internal/config"
 	"thcpn-gin/internal/systemsettings"
 	"thcpn-gin/internal/testdb"
+	"thcpn-gin/internal/tibiot"
 )
 
 func TestSystemSettingsAdministratorBoundary(t *testing.T) {
@@ -97,4 +98,61 @@ func TestSystemSettingsAdministratorBoundary(t *testing.T) {
 	if err = json.Unmarshal(w.Body.Bytes(), &policy); err != nil || policy.PublicBaseURL != "" {
 		t.Fatalf("public address not reset to unconfigured state: %s %v", w.Body.String(), err)
 	}
+	t.Run("SIM credentials are admin only and write only", func(t *testing.T) {
+		const path = "/api/v1/admin/settings/tibiot"
+		const secret = "example-credential"
+		const user = "sim-account"
+		digest := tibiot.PasswordDigest(secret)
+		for _, method := range []string{"GET", "PUT", "DELETE"} {
+			if r := request(method, path, "{}", outsider.AccessToken); r.Code != 401 {
+				t.Fatal(method, r.Code)
+			}
+		}
+		call := func(method, body string, want int) string {
+			t.Helper()
+			r := request(method, path, body, token.AccessToken)
+			response := r.Body.String()
+			if r.Code != want || strings.Contains(response, secret) || strings.Contains(response, digest) {
+				t.Fatalf("unexpected response or leaked secret: %s %d", method, r.Code)
+			}
+			return response
+		}
+		if !strings.Contains(call("GET", "", 200), `"configured":false`) {
+			t.Fatal("expected empty settings")
+		}
+		call("PUT", `{"username":"sim-account","password":"example-credential"}`, 200)
+		if !strings.Contains(call("GET", "", 200), `"configured":true`) {
+			t.Fatal("not saved")
+		}
+		call("PUT", `{"username":"other","password":""}`, 400)
+		name, got, e := svc.SIMCredentials(t.Context())
+		if e != nil || name != user || got != digest {
+			t.Fatal("unexpected signing credentials", e)
+		}
+		var encrypted []byte
+		if err := pool.QueryRow(t.Context(), "SELECT tibiot_secret FROM system_settings").Scan(&encrypted); err != nil || len(encrypted) == 0 || strings.Contains(string(encrypted), secret) || strings.Contains(string(encrypted), digest) {
+			t.Fatal("secret not protected")
+		}
+		for _, url := range []string{"/api/v1/system/policy", "/api/v1/admin/settings", "/api/v1/admin/settings/history"} {
+			data := request("GET", url, "", token.AccessToken).Body.String()
+			if strings.Contains(data, user) || strings.Contains(data, secret) || strings.Contains(data, digest) {
+				t.Fatal("configuration leaked", url)
+			}
+		}
+		call("PUT", `{"username":"replaced","password":"new-secret"}`, 200)
+		if name, got, e = svc.SIMCredentials(t.Context()); e != nil || name != "replaced" || got != tibiot.PasswordDigest("new-secret") {
+			t.Fatal("rotation failed", e)
+		}
+		call("DELETE", "", 200)
+		if name, got, e = svc.SIMCredentials(t.Context()); e != nil || name != "" || got != "" {
+			t.Fatal("clear failed", e)
+		}
+		var count int
+		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM audit_logs WHERE action='system.settings.tibiot' AND reason IN ('更新物联卡接口凭据','清除物联卡接口凭据')`).Scan(&count); err != nil || count != 3 {
+			t.Fatal("audit", count, err)
+		}
+		testdb.Apply(t, pool, "../../migrations/000070_tibiot_settings.down.sql")
+		testdb.Apply(t, pool, "../../migrations/000070_tibiot_settings.up.sql")
+	})
+
 }

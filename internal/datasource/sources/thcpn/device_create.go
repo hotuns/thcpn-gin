@@ -94,6 +94,13 @@ func (s *Service) syncCreatedTHCPNDevice(ctx context.Context, source sqlc.DataSo
 	if err != nil {
 		return THCPNStandardStationSyncResult{}, err
 	}
+	// Carry the manually entered ICCID through creation and retry only.
+	if card := result.ExternalDevice.ICCID; card != nil {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET iccid=upper(btrim($2::text))
+   WHERE id=$1 AND iccid IS NULL AND upper(btrim($2::text)) ~ '^[0-9A-F]{19,20}$'`, result.Device.ID, *card); err != nil {
+			return THCPNStandardStationSyncResult{}, apperr.Wrap(apperr.KindInternal, "save initial SIM ICCID", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return THCPNStandardStationSyncResult{}, apperr.Wrap(apperr.KindInternal, "commit created thcpn device sync", err)
 	}

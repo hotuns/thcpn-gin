@@ -1,6 +1,7 @@
 // Governance records contain extensible permission and resource metadata.
 // @ts-nocheck
 import { EntitlementManager } from "./entitlement-manager";
+import { AdminSIMSettings } from "./admin-sim-settings";
 import { AdminSystemSettings, SettingsHistory } from "./admin-system-settings";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -381,6 +382,7 @@ export function AdminSettingsPage() {
   });
   const items = [
     { key: "policy", label: "业务参数", children: <AdminSystemSettings /> },
+    { key: "tibiot", label: "物联卡", children: <AdminSIMSettings /> },
     { key: "deployment", label: "部署地址", children: <AdminDeploymentSettings onHistory={() => select("history")} /> },
     ...(adminEdition.showLoginVisualSettings ? [{ key: "appearance", label: "登录页外观", children: <LoginVisualSettings /> }] : []),
     { key: "health", label: "运行状态", children: <ServiceStatus active={params.get("tab") === "health"} /> },

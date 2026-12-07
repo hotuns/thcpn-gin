@@ -32,6 +32,7 @@ const (
 )
 
 type Handler struct {
+	sim           simReader
 	service       *Service
 	checker       *permission.Checker
 	audit         *audit.Service

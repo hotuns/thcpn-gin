@@ -103,6 +103,24 @@ paths:
           content:
             application/json:
               schema: {oneOf: [{$ref: "#/components/schemas/LoRaWANV2ReportedInfo"}, {type: "null"}]}
+  /api/v1/admin/devices/{device_id}/sim-usage:
+    get:
+      tags: [Devices]
+      summary: Query device SIM usage as a system administrator
+      description: Uses a valid reported LoRaWAN V2 ICCID before the registered ICCID. History covers the previous three months. Day requires a Beijing date in the previous 30 days.
+      parameters:
+        - {in: path, name: device_id, required: true, schema: { $ref: "#/components/schemas/UUID" }}
+        - {in: query, name: view, schema: { type: string, enum: [overview, history, day], default: overview }}
+        - {in: query, name: date, schema: { type: string, format: date }}
+      responses:
+        "200":
+          description: SIM package and usage reported by TiBiot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminSIMUsage" }
+        "400": {description: Invalid date or view}
+        "409": {description: Missing credentials or ICCID}
+        "502": {description: SIM or gateway service unavailable}
   /api/v1/admin/devices/{device_id}/lorawan-v2/info:
     get: *loraDeviceInfo
   /api/v1/devices/{device_id}/nodes/{node_index}/time-config:
@@ -8548,6 +8566,37 @@ paths:
               schema: {$ref: '#/components/schemas/SystemSettings'}
         '400': {$ref: '#/components/responses/InvalidArgument'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/admin/settings/tibiot:
+    get:
+      tags: [SystemAdmin]
+      security: [{bearerAuth: []}]
+      summary: 查看物联卡接口账号及配置状态
+      responses: &simSettingsResponses
+        '200':
+          description: 仅返回账号及配置状态，不返回密码或签名摘要
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TiBiotSettings'}
+    put:
+      tags: [SystemAdmin]
+      security: [{bearerAuth: []}]
+      summary: 保存物联卡接口账号和密码
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string, minLength: 1, maxLength: 128}
+                password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 512}
+      responses: *simSettingsResponses
+    delete:
+      tags: [SystemAdmin]
+      security: [{bearerAuth: []}]
+      summary: 清除物联卡接口配置
+      responses: *simSettingsResponses
   /api/v1/admin/settings/history:
     get:
       tags: [SystemAdmin]
@@ -8967,6 +9016,45 @@ components:
                   message: internal error
                   request_id: req_123
   schemas:
+    TiBiotSettings:
+      type: object
+      required: [username, configured]
+      properties:
+        username: {type: string}
+        configured: {type: boolean}
+    AdminSIMUsage:
+      type: object
+      required: [iccid, source, usage, queried_at]
+      properties:
+        iccid: {type: string}
+        source: {type: string, enum: [manual, reported]}
+        queried_at: {type: string, format: date-time}
+        usage:
+          type: object
+          properties:
+            warning: {type: string}
+            current: {type: string}
+            card:
+              type: object
+              properties:
+                cardStatus: {type: string}
+                operator: {type: string}
+                cardType: {type: string}
+                packageName: {type: string}
+                totalFlow: {type: string}
+                cardFlow: {type: string}
+                packageTime: {type: string}
+            history:
+              type: array
+              items: { $ref: "#/components/schemas/SIMFlowRecord" }
+            day: { $ref: "#/components/schemas/SIMFlowRecord" }
+    SIMFlowRecord:
+      type: object
+      properties:
+        years: {type: string}
+        cardFlow: {type: string}
+        syncTime: {type: string}
+        syncStatus: {type: integer}
     DeviceInspectionTemplate:
       type: object
       required: [family, metric_code, unit, kind, consecutive, enabled]
@@ -10943,7 +11031,7 @@ components:
         tags: {type: array, items: {type: string}, description: Custom tags in the requested workspace}
         iccid:
           type: string
-          pattern: '^[0-9]{19,20}$'
+          pattern: '^[0-9A-Fa-f]{19,20}$'
           description: Administrator-maintained SIM card ICCID.
         id:
           $ref: "#/components/schemas/UUID"
@@ -11964,7 +12052,7 @@ components:
         hardware_sn: {type: string, maxLength: 128, description: Registered factory serial number; empty clears it and omission preserves it}
         iccid:
           type: string
-          pattern: '^([0-9]{19,20})?$'
+          pattern: '^([0-9A-Fa-f]{19,20})?$'
           description: Administrator-maintained SIM card ICCID. Empty string clears it; omitted value preserves it.
         name:
           type: string

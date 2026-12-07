@@ -23,6 +23,7 @@ func settingsMiddleware(service *systemsettings.Service) gin.HandlerFunc {
 	}
 }
 func registerSystemSettings(api, admin *gin.RouterGroup, service *systemsettings.Service, auditService *audit.Service) {
+	registerSIMSettings(admin, service)
 	// Only public product constraints and the public site address are exposed.
 	api.GET("/system/policy", func(c *gin.Context) {
 		snapshot, err := service.Load(c.Request.Context())

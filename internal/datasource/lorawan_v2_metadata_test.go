@@ -118,6 +118,7 @@ func TestLoRaWANV2MetadataReadPermissionsAndContracts(t *testing.T) {
 			t.Fatal("reported ICCID lost leading zeros")
 		}
 	}
+	assertSIMLookup(t, h, gateway, "00123456789012345678", "reported")
 	var manual string
 	if err := db.QueryRow(ctx, `SELECT iccid FROM devices WHERE id=$1`, gateway).Scan(&manual); err != nil || manual != "11111111111111111111" {
 		t.Fatal("reported ICCID overwrote manual record", err)

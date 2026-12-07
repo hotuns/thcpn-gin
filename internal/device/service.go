@@ -1084,7 +1084,7 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 		return Device{}, apperr.New(apperr.KindInvalidArgument, "product identifier is set during device creation and cannot be edited")
 	}
 	if input.ICCID != nil {
-		normalized, err := normalizeICCID(*input.ICCID)
+		normalized, err := NormalizeICCID(*input.ICCID)
 		if err != nil {
 			return Device{}, err
 		}
