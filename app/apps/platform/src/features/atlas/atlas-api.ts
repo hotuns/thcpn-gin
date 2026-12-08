@@ -21,11 +21,12 @@ export const atlasApi = {
   },
   get devices() {
     return adminAtlas ? {
-      map: (_scope: string) => api.admin.deviceMap(true),
+      map: (_scope: string) => api.admin.deviceMap(false),
       nodes: api.admin.deviceNodes,
       nodeRuntime: api.admin.nodeRuntime,
       runtime: api.admin.deviceRuntime,
       profile: api.admin.deviceProfile,
+      liveSession: api.admin.cameraLive,
     } : api.devices;
   },
   get dataStreams() {

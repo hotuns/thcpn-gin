@@ -43,6 +43,22 @@ export function located(device: Pick<DeviceMapItem, "latitude" | "longitude">) {
 }
 
 /**
+ * Returns true only for top-level stations and gateways (excluding both V1 `gateway_node`
+ * child devices and V2 indexed nodes carrying `gateway_device_id`).
+ */
+export function isAtlasStation(
+  device: Pick<DeviceMapItem, "device_type" | "gateway_device_id">,
+): boolean {
+  return !device.gateway_device_id && device.device_type !== "gateway_node";
+}
+
+export function isCameraStation(
+  device: Pick<DeviceMapItem, "device_type" | "business_type">,
+): boolean {
+  return device.device_type === "camera" || resolveDeviceBusinessType(device) === "camera";
+}
+
+/**
  * Scopes devices (including virtual LoRaWAN nodes whose parent gateway matches)
  * by configured `site_ids` or `device_ids`, plus optional text search & category filter.
  */

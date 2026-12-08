@@ -518,6 +518,28 @@
   color: #f1f5f9;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+.pm-chart-stage .eco-trend-viewer {
+  flex: 1;
+  min-height: 0;
+  padding: 2px;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.pm-chart-stage .eco-trend-viewer .eco-section-heading {
+  display: none;
+}
+
+.pm-chart-stage .eco-trend-viewer.is-full-height .eco-trend-plot {
+  flex: 1;
+  min-height: 120px;
+  height: 100%;
+  overflow: hidden;
 }
 
 .pm-time-tabs {

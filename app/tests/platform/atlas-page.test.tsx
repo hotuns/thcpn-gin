@@ -316,7 +316,7 @@ it("creates a new view from any of the 4 scene preset templates with live WYSIWY
   expect(host.querySelector(".nops-dock")).not.toBeNull();
   expect(host.querySelector(".eco-screen")?.getAttribute("data-scene")).toBe("network-ops");
   expect(host.querySelector("h1")?.textContent).toBe("组网拓扑与链路指挥舱");
-  expect(host.querySelectorAll(".map-marker")).toHaveLength(2); // filtered to gateway + gateway_node!
+  expect(host.querySelectorAll(".map-marker")).toHaveLength(1); // top-level shows gateway only (excludes gateway_node)
 
   await click("创建并保存", host.querySelector(".obs-editor-drawer")!);
   await eventually(() =>
@@ -344,9 +344,10 @@ it("previews title, site scope, module toggles, and inline metric pins live in t
   });
 
   const { host } = await mount("/atlas/blue");
-  await eventually(() => expect(host.querySelectorAll(".map-marker")).toHaveLength(5));
+  await eventually(() => expect(host.querySelectorAll(".map-marker")).toHaveLength(4));
 
-  // Preserve inspector interaction state across live edits
+  // Explicitly select standalone station and preserve inspector interaction state across live edits
+  await click("standalone设备", host.querySelector('[data-testid="map"]')!);
   await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="inspector"]')!.click());
   expect(host.querySelector('[data-testid="inspector"]')?.textContent).toContain("· 1");
 
@@ -444,7 +445,7 @@ it("supports save-as copy and confirmed deletion from the switcher or drawer", a
   await eventually(() => expect(archive).toHaveBeenCalledWith("forest", "blue"));
 });
 
-it("resolves a virtual map node through its real gateway before opening its inspector", async () => {
+it("hides child nodes at top level and expands gateway nodes only after selecting a gateway", async () => {
   const virtual = {
     ...devices[2],
     device_id: "gateway:device-1:node:3",
@@ -459,16 +460,42 @@ it("resolves a virtual map node through its real gateway before opening its insp
     unlocated: 0,
     unclassified: 0,
   });
+  vi.mocked(api.devices.nodes).mockResolvedValue({
+    items: [
+      {
+        key: "gateway:device-1:node:3",
+        name: "林下节点 3",
+        custom_name: "",
+        node_sn: "LR-003",
+        can_rename: false,
+        streams: [],
+        target: { kind: "gateway_node", gateway_device_id: "device-1", node_index: 3 },
+      },
+    ],
+  });
+
   const { host } = await mount("/atlas/blue");
-  await eventually(() => expect(host.querySelectorAll(".map-marker")).toHaveLength(6));
-  const row = Array.from(host.querySelectorAll<HTMLButtonElement>(".map-marker")).find((item) =>
-    item.textContent?.includes("虚拟节点 3"),
-  )!;
-  await act(async () => row.click());
+  // Only the 4 top-level stations/gateways appear on the map (neither V1 gateway_node nor V2 virtual node)
+  await eventually(() => expect(host.querySelectorAll(".map-marker")).toHaveLength(4));
+  expect(host.querySelector(".eco-node-table")).toBeNull();
+  expect(host.querySelector('[data-testid="inspector"]')).toBeNull();
+
+  // Select the gateway -> expands its child nodes in the directory & opens gateway inspector
+  await click("gateway设备", host.querySelector('[data-testid="map"]')!);
+  await eventually(() => expect(host.querySelector(".eco-node-table")).not.toBeNull());
+  expect(host.textContent).toContain("林下节点 3");
   expect(host.querySelector('[data-testid="inspector"]')?.getAttribute("data-device-id")).toBe("device-1");
+
+  // Select child node -> inspector focuses that node
+  await act(async () => host.querySelector<HTMLButtonElement>(".eco-node-table button")!.click());
   expect(host.querySelector('[data-testid="inspector"]')?.getAttribute("data-node-key")).toBe(
     "gateway:device-1:node:3",
   );
+
+  // Collapse back to top-level device list
+  await click("返回设备列表", host);
+  expect(host.querySelector(".eco-node-table")).toBeNull();
+  expect(host.querySelector('[data-testid="inspector"]')).toBeNull();
 });
 
 it.each([

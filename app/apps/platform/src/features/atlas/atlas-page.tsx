@@ -1,4 +1,3 @@
-import { MapProductSelect } from "../../shared/data/map-product-select";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
 import {
   Component,
@@ -12,7 +11,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { mapDeviceProduct, matchesDeviceProduct, formatApiError, formatApiErrorText, type AtlasView } from "@thcpn/api";
+import { formatApiError, formatApiErrorText, type AtlasView } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
 import { useLocale } from "@thcpn/i18n";
 import { useObservatoryMotion } from "../../shared/observatory/observatory-motion";
@@ -31,6 +30,7 @@ import { AtlasEmpty, AtlasError } from "./atlas-device";
 import {
   ATLAS_TEMPLATE,
   atlasCategory,
+  isAtlasStation,
   matchesAtlasCategory,
   defaultAtlasConfig,
   scopeDevices,
@@ -132,7 +132,7 @@ function AtlasObservatoryController({
 
   const client = useQueryClient();
 
-  const [selection, setSelection] = useState<string | null>(null);
+  const [selection, setSelection] = useState<string>("");
   const [kindOverride, setKindOverride] = useState<string | null>(null);
   const [nodeKey, setNodeKey] = useState<string | null>(null);
   const [present, setPresent] = useState(false);
@@ -203,31 +203,23 @@ function AtlasObservatoryController({
   }, [liveConfig.default_kind]);
 
   const rows = devicesQuery.data?.items ?? [];
-  const [productFilter, setProductFilter] = useState("");
-  const scopeRows = useMemo(
-    () => scopeDevices(rows, liveConfig),
-    [rows, liveConfig.site_ids, liveConfig.device_ids],
+  const stations = useMemo(() => rows.filter(isAtlasStation), [rows]);
+  const scoped = useMemo(
+    () => scopeDevices(stations, liveConfig),
+    [stations, liveConfig.site_ids, liveConfig.device_ids],
   );
-
-  const stations = useMemo(() => scopeRows.filter(device => !device.gateway_device_id), [scopeRows]);
-  const scoped = useMemo(() => {
-    if (!productFilter) return scopeRows;
-    const stationIds = new Set(stations
-      .filter(device => matchesDeviceProduct(mapDeviceProduct(device), productFilter))
-      .map(device => device.device_id));
-    return scopeRows.filter(device => stationIds.has(device.gateway_device_id || device.device_id));
-  }, [scopeRows, stations, productFilter]);
 
   const visible = useMemo(
     () => scoped.filter(device => matchesAtlasCategory(device, kind)),
     [scoped, kind],
   );
 
-  const selected =
-    scoped.find((d) => d.device_id === selection) ??
-    (selection === "" ? undefined : visible[0]);
+  const selected = selection
+    ? scoped.find((d) => d.device_id === selection) ??
+      rows.find((d) => d.device_id === selection && Boolean(d.gateway_device_id))
+    : undefined;
   const selectedGateway = selected?.gateway_device_id
-    ? rows.find((device) => device.device_id === selected.gateway_device_id)
+    ? stations.find((device) => device.device_id === selected.gateway_device_id)
     : undefined;
   const inspectorDevice = selectedGateway ?? selected;
   const activeNodeKey =
@@ -471,7 +463,7 @@ function AtlasObservatoryController({
         onNameChange={(name) => setDraft((prev) => (prev ? { ...prev, name } : prev))}
         config={draft.config}
         onConfigChange={(config) => setDraft((prev) => (prev ? { ...prev, config } : prev))}
-        devices={rows}
+        devices={stations}
         inspectorDevice={inspectorDevice}
         motionEnabled={motion.enabled}
         busy={busy}
@@ -529,18 +521,12 @@ function AtlasObservatoryController({
     boardId: activeBoard?.id ?? "preset",
     config: liveConfig,
     devices: scoped,
-    productFiltered: Boolean(productFilter),
-    productSelector: <MapProductSelect themeClassName={`atlas-filter atlas-filter-${sceneId}`} admin={adminAtlas} devices={stations} value={productFilter} onChange={value => {
-      setProductFilter(value);
-      setSelection(null);
-      setNodeKey(null);
-    }} />,
     selectedDevice: inspectorDevice,
     selectedNodeKey: activeNodeKey,
     kind,
     onKindChange: (nextKind) => {
       setKindOverride(nextKind);
-      setSelection(null);
+      setSelection("");
       setNodeKey(null);
     },
     onSelect,

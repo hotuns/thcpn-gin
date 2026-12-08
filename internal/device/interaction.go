@@ -179,6 +179,38 @@ func (s *Service) ListGatewayNodes(ctx context.Context, gatewayID uuid.UUID) ([]
 	if err != nil {
 		return nil, err
 	}
+	childCoords := map[uuid.UUID][2]*float64{}
+	if len(children) > 0 {
+		childIDs := make([]uuid.UUID, len(children))
+		for i, c := range children {
+			childIDs[i] = c.Device.ID
+		}
+		coordRows, err := s.db.Query(ctx, `SELECT d.id,
+			CASE WHEN dp.latitude IS NOT NULL AND dp.longitude IS NOT NULL THEN dp.latitude WHEN st.latitude IS NOT NULL AND st.longitude IS NOT NULL THEN st.latitude END,
+			CASE WHEN dp.latitude IS NOT NULL AND dp.longitude IS NOT NULL THEN dp.longitude WHEN st.latitude IS NOT NULL AND st.longitude IS NOT NULL THEN st.longitude END
+			FROM devices d
+			LEFT JOIN device_profiles dp ON dp.device_id = d.id
+			LEFT JOIN device_assignments own ON own.device_id = d.id AND own.status = 'active'
+			LEFT JOIN sites st ON st.id = own.site_id
+			WHERE d.id = ANY($1::uuid[])`, childIDs)
+		if err != nil {
+			return nil, err
+		}
+		for coordRows.Next() {
+			var cid uuid.UUID
+			var lat, lon *float64
+			if err := coordRows.Scan(&cid, &lat, &lon); err != nil {
+				coordRows.Close()
+				return nil, err
+			}
+			childCoords[cid] = [2]*float64{lat, lon}
+		}
+		coordErr := coordRows.Err()
+		coordRows.Close()
+		if coordErr != nil {
+			return nil, coordErr
+		}
+	}
 	nodes := make([]GatewayNode, 0, len(children))
 	streams := datastream.NewService(s.db)
 	for _, child := range children {
@@ -194,6 +226,7 @@ func (s *Service) ListGatewayNodes(ctx context.Context, gatewayID uuid.UUID) ([]
 				active = append(active, stream)
 			}
 		}
+		coords := childCoords[id]
 		nodes = append(nodes, GatewayNode{
 			Key:               target.Key(),
 			Name:              child.Device.Name,
@@ -203,6 +236,8 @@ func (s *Service) ListGatewayNodes(ctx context.Context, gatewayID uuid.UUID) ([]
 			ProductName:       child.Device.ProductName,
 			ProductSeriesID:   child.Device.ProductSeriesID,
 			ProductSeriesName: child.Device.ProductSeriesName,
+			Latitude:          coords[0],
+			Longitude:         coords[1],
 			CustomName:        child.Device.Name,
 			Target:            target,
 			Streams:           active,

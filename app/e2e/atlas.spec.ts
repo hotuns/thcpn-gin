@@ -37,10 +37,12 @@ test('atlas direct observatory entry, preset template switching and WYSIWYG draw
   await page.route('https://*.tianditu.gov.cn/**', route => route.fulfill({ contentType: 'image/png', body: raster }));
   await page.route('https://s3.amazonaws.com/elevation-tiles-prod/**', route => route.abort());
 
-  // Direct entry into Observatory screen without intermediate management wall
+  // Direct entry into Observatory screen: initially shows gateways/stations only; click gateway to expand nodes
   await page.goto('/atlas');
   await expect(page.locator('.eco-screen')).toBeVisible();
   await expect(page.getByRole('heading', { name: '生态观测一张图' })).toBeVisible();
+  await expect(page.locator('.atlas-network-overlay')).toHaveCount(0);
+  await page.locator('.obs-device-row', { hasText: '青山组网观测站' }).click();
   await page.getByRole('combobox', { name: '选择节点', exact: true }).selectOption({ label: '林下节点 1' });
   await expect(page.locator('.eco-observation-row')).toHaveCount(2);
   await expect(page.locator('.atlas-network-overlay')).toBeVisible({ timeout: 25000 });

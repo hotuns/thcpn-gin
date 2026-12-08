@@ -1,4 +1,5 @@
-import { matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { isAtlasStation, isCameraStation, matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { AtlasCameraPlayer } from "./atlas-camera-player";
 import { deviceBusinessCategories, type DeviceMapItem } from "@thcpn/api";
 import { useLocale } from "@thcpn/i18n";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
@@ -70,11 +71,11 @@ export function VisualPatrolScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "PHENOCAM & FIELD IMAGERY STUDIO");
-  const isScoped = adminAtlas || Boolean(props.productFiltered) || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
 
   const { t } = useLocale();
   const physical = useMemo(
-    () => props.devices.filter((d) => !d.gateway_device_id),
+    () => props.devices.filter(isAtlasStation),
     [props.devices],
   );
   const filteredDevices = useMemo(
@@ -214,7 +215,6 @@ export function VisualPatrolScreen(props: AtlasScreenProps) {
                 </div>
               </div>
 
-              {props.productSelector}
               <select
                 className="vpat-sr-select"
                 aria-label="选择观测设备"
@@ -236,7 +236,8 @@ export function VisualPatrolScreen(props: AtlasScreenProps) {
                       type="button"
                       key={item.device_id}
                       className={`vpat-station-card${active ? " is-active" : ""}`}
-                      onClick={() => props.onSelect(item.device_id)}
+                      aria-pressed={active}
+                      onClick={() => props.onSelect(active ? "" : item.device_id)}
                     >
                       <span className="vpat-card-icon">
                         {item.device_type === "camera" ? (
@@ -373,11 +374,18 @@ function PatrolGalleryStudio(
     onLivePinCodes: props.onLivePinCodes,
   });
 
-  const [sourceMode, setSourceMode] = useState<"captured" | "asset">("captured");
+  const isCamera = isCameraStation(props.device);
+  const [sourceMode, setSourceMode] = useState<"live" | "captured" | "asset">(() =>
+    isCamera ? "live" : "captured",
+  );
   const [cameraStream, setCameraStream] = useState("all");
   const [activeIndex, setActiveIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showTrendDrawer, setShowTrendDrawer] = useState(false);
+
+  useEffect(() => {
+    setSourceMode(isCamera ? "live" : "captured");
+  }, [props.device.device_id, isCamera]);
 
   const { isGateway, nodes, nodeKey, metrics, selected, visible, results, range } = model;
 
@@ -518,26 +526,33 @@ function PatrolGalleryStudio(
             ariaLabel="图片来源"
             motionEnabled={props.motion.enabled}
             value={sourceMode}
-            onChange={(v) => setSourceMode(v as "captured" | "asset")}
+            onChange={(v) => setSourceMode(v as "live" | "captured" | "asset")}
             items={[
+              ...(isCamera ? [{ value: "live", label: "实时视频" }] : []),
               { value: "captured", label: `实景采集 (${capturedQuery.data?.total ?? 0})` },
               { value: "asset", label: `资产照片 (${profileQuery.data?.images.length ?? 0})` },
             ]}
           />
 
-          <SlidingTabs
-            className="vpat-time-tabs"
-            ariaLabel="时间范围"
-            motionEnabled={props.motion.enabled}
-            value={String(model.hours)}
-            onChange={(v) => model.setHours(Number(v))}
-            items={TIME_RANGES.map((r) => ({ value: r.value, label: r.label }))}
-          />
+          {sourceMode !== "live" && (
+            <SlidingTabs
+              className="vpat-time-tabs"
+              ariaLabel="时间范围"
+              motionEnabled={props.motion.enabled}
+              value={String(model.hours)}
+              onChange={(v) => model.setHours(Number(v))}
+              items={TIME_RANGES.map((r) => ({ value: r.value, label: r.label }))}
+            />
+          )}
         </div>
       </div>
 
-      {/* Giant Hero Photo Stage + Contact Sheet */}
-      {props.config.show_images !== false && (
+      {/* Giant Hero Live Video / Photo Stage + Contact Sheet */}
+      {isCamera && sourceMode === "live" ? (
+        <div className="vpat-photo-stage-wrap" data-testid="filmstrip">
+          <AtlasCameraPlayer device={props.device} />
+        </div>
+      ) : props.config.show_images !== false && (
         <div className="vpat-photo-stage-wrap" data-testid="filmstrip">
           <div className="vpat-hero-frame">
             {currentPhoto ? (

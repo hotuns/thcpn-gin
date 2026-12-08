@@ -1,4 +1,5 @@
-import { matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { isAtlasStation, isCameraStation, matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { AtlasCameraPlayer } from "./atlas-camera-player";
 import { deviceBusinessCategories, resolveDeviceBusinessType, formatApiError, isMeasurement, type DeviceMapItem } from "@thcpn/api";
 import { useLocale } from "@thcpn/i18n";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
@@ -68,12 +69,12 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "FIELD NOTES · 样地长期生态定位观测");
-  const isScoped = adminAtlas || Boolean(props.productFiltered) || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
   const showOverview = props.config.show_overview !== false && !mapPriority;
 
   const { t } = useLocale();
   const physical = useMemo(
-    () => props.devices.filter((d) => !d.gateway_device_id),
+    () => props.devices.filter(isAtlasStation),
     [props.devices],
   );
   const q = search.trim().toLocaleLowerCase();
@@ -214,7 +215,6 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
               ))}
             </div>
 
-            {props.productSelector}
             <label className="pm-search">
               <Search size={13} />
               <input
@@ -253,7 +253,7 @@ export function PlotMonitorScreen(props: AtlasScreenProps) {
                     key={item.device_id}
                     className={`pm-station-row${active ? " is-active" : ""}`}
                     aria-pressed={active}
-                    onClick={() => props.onSelect(item.device_id)}
+                    onClick={() => props.onSelect(active ? "" : item.device_id)}
                   >
                     <div className="pm-station-row-main">
                       <strong>{item.name}</strong>
@@ -462,7 +462,9 @@ function PlotCenterAndLedger(
               />
             </div>
             <div className="pm-chart-stage">
-              {metrics.length > 0 ? (
+              {isCameraStation(props.device) && !metrics.length ? (
+                <AtlasCameraPlayer device={props.device} />
+              ) : metrics.length > 0 ? (
                 <EcoTrendViewer
                   fullHeight
                   motionEnabled={props.motion.enabled}

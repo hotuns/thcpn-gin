@@ -21,6 +21,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.obs-inspector-tabs.obs-sliding-tabs.is-triple {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .obs-inspector-tabs .obs-sliding-tab {
   min-height: 30px;
   font-size: 12px;
@@ -243,48 +247,40 @@
   color: var(--obs-muted);
 }
 
-/* ---- All Metrics Grouped Compact List (transitions.dev #21 Accordion) ---- */
-.obs-metric-groups {
+/* ---- Multi-Curve Metric Carousel Deck ---- */
+.obs-curve-deck {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.obs-metric-group {
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.065);
-  overflow: hidden;
-}
-
-.obs-metric-group-head {
-  appearance: none;
-  width: 100%;
+.obs-curve-deck-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 11px;
-  border: 0;
-  background: rgba(255, 255, 255, 0.025);
-  color: var(--obs-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color var(--duration-quick) ease, color var(--duration-quick) ease;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 2px 1px;
 }
 
-.obs-metric-group-head:hover {
-  background: rgba(255, 255, 255, 0.055);
-  color: #ffffff;
-}
-
-.obs-metric-group-head > span {
-  display: inline-flex;
+.obs-curve-deck-title {
+  display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
-.obs-metric-group-head small {
+.obs-curve-deck-title h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--obs-secondary);
+  white-space: nowrap;
+}
+
+.obs-curve-deck-title > small {
   padding: 1px 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.07);
@@ -293,115 +289,397 @@
   font-variant-numeric: tabular-nums;
 }
 
-.obs-acc-chevron {
-  color: var(--obs-subtle);
-  transition: transform var(--duration-fast) var(--ease-smooth-out);
+.obs-curve-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.065);
 }
 
-.obs-metric-group[data-open="true"] .obs-acc-chevron {
-  transform: scaleY(-1);
+.obs-curve-filter button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--obs-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color var(--duration-quick) ease, color var(--duration-quick) ease;
 }
 
-.obs-acc-panel {
+.obs-curve-filter button:hover {
+  color: var(--obs-ink);
+}
+
+.obs-curve-filter button[aria-pressed="true"] {
+  background: rgba(52, 211, 153, 0.16);
+  color: var(--obs-emerald);
+}
+
+.obs-curve-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.obs-curve-ctrl-btn {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--obs-muted);
   display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows var(--duration-fast) var(--ease-smooth-out);
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    background-color var(--duration-quick) ease,
+    border-color var(--duration-quick) ease,
+    color var(--duration-quick) ease;
 }
 
-.obs-metric-group[data-open="true"] .obs-acc-panel {
-  grid-template-rows: 1fr;
+.obs-curve-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
 }
 
-.obs-acc-panel-inner {
-  overflow: hidden;
+.obs-curve-ctrl-btn.is-active {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: var(--obs-emerald);
+}
+
+.obs-curve-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+.obs-curve-pager button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--obs-secondary);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color var(--duration-quick) ease, color var(--duration-quick) ease;
+}
+
+.obs-curve-pager button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.obs-curve-pager span {
+  padding: 0 4px;
+  font-size: 10.5px;
+  color: var(--obs-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.obs-curve-stack {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 8px;
+  animation: obs-curve-slide-in 220ms var(--ease-smooth-out) both;
 }
 
-.obs-compact-row {
+@keyframes obs-curve-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.obs-curve-card {
+  position: relative;
+  flex: 1;
+  min-height: 112px;
+  max-height: 176px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    box-shadow var(--duration-fast) ease;
+}
+
+.obs-curve-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--metric-accent, var(--obs-emerald));
+  opacity: 0.35;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.obs-curve-card:hover {
+  background: rgba(255, 255, 255, 0.052);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.obs-curve-card:hover::before,
+.obs-curve-card[data-focused="true"]::before {
+  opacity: 0.95;
+}
+
+.obs-curve-card[data-focused="true"] {
+  border-color: color-mix(in srgb, var(--metric-accent, #34d399) 46%, transparent);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.062), rgba(255, 255, 255, 0.025));
+}
+
+.obs-curve-card-head {
   display: flex;
   align-items: center;
-  gap: 4px;
-  min-height: 36px;
-  padding: 0 6px 0 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.045);
-  transition: background-color var(--duration-quick) ease;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
-.obs-compact-row:hover {
-  background: rgba(255, 255, 255, 0.055);
-}
-
-.obs-compact-row[data-focused="true"] {
-  background: rgba(52, 211, 153, 0.08);
-}
-
-.obs-compact-main {
+.obs-curve-card-trigger {
   appearance: none;
-  flex: 1;
-  min-width: 0;
-  height: 36px;
   border: 0;
   background: transparent;
   padding: 0;
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   color: var(--obs-ink);
   text-align: left;
   cursor: pointer;
 }
 
-.obs-compact-name {
-  flex: 1;
-  min-width: 0;
+.obs-curve-card-name {
   font-size: 12px;
+  font-weight: 550;
   color: var(--obs-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color var(--duration-quick) ease;
 }
 
-.obs-compact-row:hover .obs-compact-name {
+.obs-curve-card:hover .obs-curve-card-name {
   color: #ffffff;
 }
 
-.obs-sparkline {
-  width: 52px;
-  height: 18px;
+.obs-curve-tag {
+  font-style: normal;
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--obs-muted);
   flex-shrink: 0;
-  display: block;
 }
 
-.obs-sparkline-empty {
-  opacity: 0.2;
-  border-bottom: 1px dashed rgba(255, 255, 255, 0.35);
-  height: 1px;
+.obs-curve-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
-.obs-compact-value {
+.obs-curve-card-value {
   display: inline-flex;
   align-items: baseline;
-  justify-content: flex-end;
   gap: 3px;
-  min-width: 72px;
-  flex-shrink: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.obs-compact-value strong {
-  font-size: 13px;
-  font-weight: 600;
+.obs-curve-card-value strong {
+  font-size: 13.5px;
+  font-weight: 650;
   color: var(--obs-ink);
 }
 
-.obs-compact-value small {
+.obs-curve-card-value small {
   font-size: 10px;
   color: var(--obs-muted);
-  max-width: 34px;
+  max-width: 36px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.obs-curve-plot-btn {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  width: 100%;
+  flex: 1;
+  min-height: 64px;
+  display: flex;
+  cursor: pointer;
+  text-align: left;
+}
+
+.obs-curve-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 64px;
+  border-radius: 8px;
+  background: rgba(4, 10, 18, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  overflow: hidden;
+}
+
+.obs-curve-plot-area {
+  position: absolute;
+  inset: 0 4px 14px 0;
+}
+
+.obs-curve-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.obs-curve-live-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 3px rgba(7, 13, 20, 0.72), 0 0 8px var(--metric-accent, #34d399);
+  pointer-events: none;
+}
+
+.obs-curve-axis-y {
+  position: absolute;
+  top: 3px;
+  bottom: 16px;
+  left: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.obs-curve-axis-y span {
+  font-size: 9.5px;
+  line-height: 1;
+  color: rgba(148, 163, 184, 0.72);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(4, 10, 18, 0.9);
+}
+
+.obs-curve-axis-x {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.obs-curve-axis-x span {
+  font-size: 9.5px;
+  line-height: 1.1;
+  color: rgba(148, 163, 184, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.obs-curve-canvas.is-empty {
+  display: grid;
+  place-items: center;
+}
+
+.obs-curve-grid-bg {
+  position: absolute;
+  inset: 0 0 14px 0;
+  background-image:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 100% 22px, 48px 100%;
+  opacity: 0.75;
+}
+
+.obs-curve-empty-label {
+  position: relative;
+  z-index: 1;
+  margin-bottom: 10px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 10.5px;
+  color: var(--obs-subtle);
+}
+
+.obs-curve-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 2px 0 1px;
+  flex-shrink: 0;
+}
+
+.obs-curve-dot {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  transition:
+    width var(--duration-fast) var(--ease-smooth-out),
+    background-color var(--duration-fast) ease;
+}
+
+.obs-curve-dot:hover {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.obs-curve-dot.is-active {
+  width: 18px;
+  background: var(--obs-emerald);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.45);
 }
 
 .obs-pin-btn {
@@ -409,8 +687,8 @@
   border: 0;
   background: transparent;
   color: var(--obs-subtle);
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 7px;
   display: grid;
   place-items: center;
@@ -424,7 +702,7 @@
     transform var(--duration-quick) var(--ease-smooth-out);
 }
 
-.obs-compact-row:hover .obs-pin-btn,
+.obs-curve-card:hover .obs-pin-btn,
 .obs-pin-btn[aria-pressed="true"] {
   opacity: 1;
 }
@@ -661,7 +939,8 @@
 .eco-trend-viewer.is-full-height .eco-trend-plot {
   flex: 1;
   height: auto;
-  min-height: 260px;
+  min-height: 160px;
+  overflow: hidden;
 }
 
 .eco-data-state {
@@ -874,4 +1153,259 @@
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   overflow-y: auto;
   max-height: 54vh;
+}
+
+/* ---- Live Camera Playback Deck (Atlas Video Stations) ---- */
+.obs-identity-asset {
+  font-size: 11px;
+  color: var(--obs-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.obs-camera-deck {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.obs-camera-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.obs-camera-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--obs-muted);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.obs-camera-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--obs-subtle);
+}
+
+.obs-camera-status.is-live {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.32);
+}
+
+.obs-camera-status.is-live i {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+}
+
+.obs-camera-status.is-busy {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.32);
+}
+
+.obs-camera-status.is-busy i {
+  background: #38bdf8;
+}
+
+.obs-camera-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.obs-camera-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  color: var(--obs-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-quick) ease,
+    border-color var(--duration-quick) ease,
+    color var(--duration-quick) ease;
+}
+
+.obs-camera-btn.is-icon {
+  width: 26px;
+  padding: 0;
+}
+
+.obs-camera-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(52, 211, 153, 0.4);
+  color: #ffffff;
+}
+
+.obs-camera-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.obs-camera-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.12);
+  border: 1px solid rgba(244, 63, 94, 0.32);
+  color: #fecdd3;
+  font-size: 11.5px;
+}
+
+.obs-camera-error button {
+  appearance: none;
+  border: 1px solid rgba(254, 205, 211, 0.35);
+  background: rgba(244, 63, 94, 0.2);
+  color: #fff1f2;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.obs-camera-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 196px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(4, 9, 16, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.obs-camera-player-host {
+  width: 100%;
+  height: 100%;
+  min-height: 196px;
+}
+
+.obs-camera-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  color: var(--obs-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.obs-camera-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.obs-camera-meta > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  min-width: 0;
+}
+
+.obs-camera-meta small {
+  font-size: 10px;
+  color: var(--obs-subtle);
+}
+
+.obs-camera-meta b {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--obs-ink);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.obs-camera-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(4, 8, 14, 0.78);
+  backdrop-filter: blur(10px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.obs-camera-modal {
+  width: min(920px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(9, 15, 23, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+}
+
+.obs-camera-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.obs-camera-modal-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.obs-camera-modal-head strong {
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.obs-camera-modal-head small {
+  font-size: 11.5px;
+  color: var(--obs-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.obs-camera-modal-stage {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #040910;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }

@@ -1,4 +1,4 @@
-import { matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
+import { isAtlasStation, matchesAtlasCategory, located, seriesSummary } from "./atlas-model";
 import { deviceBusinessCategories, formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { useLocale } from "@thcpn/i18n";
 import { adminAtlas, atlasApi as api } from "./atlas-api";
@@ -65,11 +65,11 @@ export function NetworkOpsScreen(props: AtlasScreenProps) {
   const subtitle =
     props.config.description?.trim() ||
     (selected ? `${selected.name} · ${coordLabel}` : "FIELD TOPOLOGY & SIGNAL COMMAND");
-  const isScoped = adminAtlas || Boolean(props.productFiltered) || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
+  const isScoped = adminAtlas || Boolean(props.config.site_ids?.length || props.config.device_ids?.length);
 
   const { t } = useLocale();
   const physical = useMemo(
-    () => props.devices.filter((d) => !d.gateway_device_id),
+    () => props.devices.filter(isAtlasStation),
     [props.devices],
   );
   const filteredPhysical = useMemo(
@@ -196,7 +196,6 @@ export function NetworkOpsScreen(props: AtlasScreenProps) {
             ))}
           </div>
 
-          {props.productSelector}
           <div className="nops-station-pills">
             {filteredPhysical.slice(0, 8).map((item) => {
               const active = selected?.device_id === item.device_id;
@@ -205,7 +204,8 @@ export function NetworkOpsScreen(props: AtlasScreenProps) {
                   type="button"
                   key={item.device_id}
                   className={`nops-station-pill${active ? " is-active" : ""}`}
-                  onClick={() => props.onSelect(item.device_id)}
+                  aria-pressed={active}
+                  onClick={() => props.onSelect(active ? "" : item.device_id)}
                 >
                   {item.device_type === "gateway" ? (
                     <Network size={12} />

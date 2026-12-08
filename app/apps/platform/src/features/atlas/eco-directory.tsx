@@ -1,13 +1,14 @@
 import { deviceBusinessCategories, resolveDeviceBusinessType, formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { useLocale } from "@thcpn/i18n";
-import { matchesAtlasCategory } from "./atlas-model";
+import { isAtlasStation, matchesAtlasCategory } from "./atlas-model";
 import { atlasApi as api } from "./atlas-api";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TopologyGlyph } from "@thcpn/device-map";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import {
   Activity,
+  ArrowLeft,
   ChevronRight,
   Database,
   Gauge,
@@ -40,7 +41,6 @@ export function EcoDirectory({
   onSelectNode,
   kind,
   onKindChange,
-  productSelector,
   scoped = false,
   showOverview = true,
   motionEnabled = false,
@@ -52,7 +52,6 @@ export function EcoDirectory({
   selectedNodeKey: string;
   onSelect: (id: string) => void;
   onSelectNode: (key: string) => void;
-  productSelector?: ReactNode;
   kind: string;
   onKindChange: (kind: string) => void;
   scoped?: boolean;
@@ -62,7 +61,7 @@ export function EcoDirectory({
 }) {
   const [search, setSearch] = useState("");
   const { t } = useLocale();
-  const physical = useMemo(() => devices.filter((device) => !device.gateway_device_id), [devices]);
+  const physical = useMemo(() => devices.filter(isAtlasStation), [devices]);
   const ids = physical.map((device) => device.device_id).sort();
 
   const overview = useQuery({
@@ -219,7 +218,19 @@ export function EcoDirectory({
       >
         <div className="obs-section-head">
           <h2 className="eco-panel-title">{gateway ? "组网设备" : "观测设备"}</h2>
-          <span className="obs-count-pill">{choices.length}</span>
+          {gateway ? (
+            <button
+              type="button"
+              className="obs-collapse-gateway-btn"
+              onClick={() => onSelect("")}
+              aria-label="返回设备列表"
+            >
+              <ArrowLeft size={12} aria-hidden="true" />
+              <span>返回列表</span>
+            </button>
+          ) : (
+            <span className="obs-count-pill">{choices.length}</span>
+          )}
         </div>
 
         <SlidingTabs
@@ -240,7 +251,6 @@ export function EcoDirectory({
           }))}
         />
 
-        {productSelector}
         <div className="eco-device-picker">
           <label className="eco-device-search">
             <Search size={13} aria-hidden="true" />
@@ -322,7 +332,15 @@ export function EcoDirectory({
                   </tr>
                 </thead>
                 <tbody>
-                  {nodes.data?.items.map((node) => {
+                  {(nodes.data?.items ?? [])
+                    .filter(
+                      (node) =>
+                        !term ||
+                        `${node.name} ${node.asset_no ?? ""} ${node.node_sn ?? ""}`
+                          .toLocaleLowerCase()
+                          .includes(term),
+                    )
+                    .map((node) => {
                     const reading = nodeRuntime.data?.items.find((item) => item.key === node.key);
                     const signal = nodeRuntime.isError || reading?.error ? undefined : reading?.rssi;
                     const Icon =

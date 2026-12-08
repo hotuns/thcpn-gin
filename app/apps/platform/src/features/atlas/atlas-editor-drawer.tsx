@@ -17,8 +17,6 @@ import {
 } from "lucide-react";
 import {
   deviceBusinessCategories,
-  mapDeviceProduct,
-  matchesDeviceProduct,
   resolveDeviceBusinessType,
   isMeasurement,
   type AtlasConfig,
@@ -31,8 +29,7 @@ import { usePolicyLimit } from "../../shared/config/system-policy";
 import { SlidingTabs } from "./atlas-sliding-tabs";
 import { ATLAS_METRIC_LIMIT, defaultMetricIds } from "./atlas-metric-preferences";
 import { SelectInput } from "../../shared/ui";
-import { MapProductSelect } from "../../shared/data/map-product-select";
-import { matchesAtlasCategory, detectScopeMode, streamCatalog, type AtlasScopeMode } from "./atlas-model";
+import { isAtlasStation, matchesAtlasCategory, detectScopeMode, streamCatalog, type AtlasScopeMode } from "./atlas-model";
 import {
   applyTemplatePreset,
   atlasTemplate,
@@ -97,12 +94,11 @@ export function AtlasEditorDrawer({
 
   const [scopeMode, setScopeMode] = useState<AtlasScopeMode>(() => detectScopeMode(config));
   const [deviceSearch, setDeviceSearch] = useState("");
-  const [productFilter, setProductFilter] = useState("");
   const filterTheme = `atlas-filter atlas-filter-${resolveSceneId(config.presentation)}`;
   const [deviceKindFilter, setDeviceKindFilter] = useState("all");
 
   const physicalDevices = useMemo(
-    () => devices.filter((item) => !item.gateway_device_id),
+    () => devices.filter(isAtlasStation),
     [devices],
   );
 
@@ -283,10 +279,10 @@ export function AtlasEditorDrawer({
     const q = deviceSearch.trim().toLocaleLowerCase();
     return physicalDevices.filter(
       (d) =>
-        matchesAtlasCategory(d, deviceKindFilter) && matchesDeviceProduct(mapDeviceProduct(d), productFilter) &&
+        matchesAtlasCategory(d, deviceKindFilter) &&
         (!q || `${d.name} ${d.asset_no ?? ""}`.toLocaleLowerCase().includes(q)),
     );
-  }, [physicalDevices, deviceSearch, deviceKindFilter, productFilter]);
+  }, [physicalDevices, deviceSearch, deviceKindFilter]);
 
   const timeOptions = [
     ...(maxTrendHours >= 24 ? [{ value: "24", label: a("day") }] : []),
@@ -510,7 +506,6 @@ export function AtlasEditorDrawer({
                 >
                   {deviceBusinessCategories.map(kind => <option key={kind} value={kind}>{t(`platform:deviceList.category.${kind}`)}</option>)}
                 </SelectInput>
-                <MapProductSelect themeClassName={filterTheme} admin={adminAtlas} devices={physicalDevices} value={productFilter} onChange={setProductFilter} />
               </div>
 
               <div className="obs-check-list" role="group" aria-label="选择一张图设备范围">
