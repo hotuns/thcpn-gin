@@ -1,7 +1,7 @@
 import "./data-selectors-mobile.css";
 import { useEffect, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ChevronsUpDown } from "lucide-react";
 import { useLocale } from "@thcpn/i18n";
 import { api, deviceBusinessCategories, resolveDeviceBusinessType, type ProductBusinessType, type Device } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
@@ -13,13 +13,19 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/primitives/popove
 import { Tabs, TabsList, TabsTrigger } from "../ui/primitives/tabs";
 
 export type DeviceOption = Pick<Device, "id" | "name" | "device_type"> &
-  Partial<Pick<Device, "asset_no" | "topology_role" | "tags" | "business_type" | "source_family">>;
+  Partial<Pick<Device, "asset_no" | "topology_role" | "tags" | "business_type" | "source_family" | "child_count">>;
 export type DeviceOptionCategory = "all" | ProductBusinessType | "gateway_node";
 
 const topology = (device: DeviceOption) => device.topology_role || device.device_type;
 
-export const deviceOptionCategory = (device: DeviceOption): ProductBusinessType =>
-  resolveDeviceBusinessType({ ...device, device_type: topology(device) });
+export const deviceOptionCategory = (device: DeviceOption): ProductBusinessType => {
+  const role = topology(device);
+  const resolved = resolveDeviceBusinessType({ ...device, device_type: role });
+  if (resolved === "network" && role !== "gateway" && role !== "gateway_node") {
+    return role === "camera" ? "camera" : role === "carbon_sink" ? "carbon" : "standalone";
+  }
+  return resolved;
+};
 
 export function filterDeviceOptions(
   devices: DeviceOption[],
@@ -28,11 +34,21 @@ export function filterDeviceOptions(
   tagsByDevice: Map<string, string[]> = new Map(),
 ) {
   const normalized = keyword.trim().toLowerCase();
-  return devices.filter((device) =>
-    (category === "all" || (category === "gateway_node" ? topology(device) === "gateway_node" : deviceOptionCategory(device) === category)) &&
-    (!normalized || [device.name, device.asset_no ?? "", device.id, ...(device.tags ?? []), ...(tagsByDevice.get(device.id) ?? [])]
-      .some((item) => item.toLowerCase().includes(normalized))),
-  );
+  return devices.filter((device) => {
+    const role = topology(device);
+    const matchesCategory =
+      category === "all"
+        ? true
+        : category === "gateway_node"
+          ? role === "gateway_node"
+          : role !== "gateway_node" && deviceOptionCategory(device) === category;
+    if (!matchesCategory) return false;
+    return (
+      !normalized ||
+      [device.name, device.asset_no ?? "", device.id, ...(device.tags ?? []), ...(tagsByDevice.get(device.id) ?? [])]
+        .some((item) => item.toLowerCase().includes(normalized))
+    );
+  });
 }
 
 type DeviceComboboxProps = {
@@ -69,8 +85,10 @@ export function DeviceCombobox(props: DeviceComboboxProps) {
   const [open, setOpen] = useState(false);
   const [keyword, setKeyword] = useState("");
   const [category, setCategory] = useState<DeviceOptionCategory>("all");
-  useEffect(() => { setOpen(false); setKeyword(""); setCategory("all"); }, [currentId]);
-  const gateways = useMemo(() => devices.filter((item) => topology(item) === "gateway"), [devices]);
+  const [expandedGateways, setExpandedGateways] = useState<string[]>([]);
+  useEffect(() => { setOpen(false); setKeyword(""); setCategory("all"); setExpandedGateways([]); }, [currentId]);
+  const topLevelDevices = useMemo(() => devices.filter((item) => topology(item) !== "gateway_node"), [devices]);
+  const gateways = useMemo(() => topLevelDevices.filter((item) => topology(item) === "gateway"), [topLevelDevices]);
   const selectedIds = props.multiple ? props.value : props.value ? [props.value] : [];
   const selectedNeedsChildren = selectedIds.some((id) => !devices.some((device) => device.id === id));
   const childQueries = useQueries({
@@ -85,41 +103,75 @@ export function DeviceCombobox(props: DeviceComboboxProps) {
     gateway.id,
     includeNodes ? (childQueries[index]?.data?.items ?? []).map((item) => item.device) : [],
   ]));
-  const options = Array.from(new Map([
+  const allOptions = Array.from(new Map([
     ...Array.from(childrenByGateway.values()).flat(), ...devices,
   ].map((item) => [item.id, item])).values());
+  const options = includeNodes ? allOptions : topLevelDevices;
   const selectedSet = new Set(selectedIds);
   const maxSelected = props.multiple ? props.maxSelected ?? Infinity : 1;
   const atLimit = selectedIds.length >= maxSelected;
-  const selected = options.filter((item) => selectedSet.has(item.id));
+  const selected = allOptions.filter((item) => selectedSet.has(item.id));
+  const expandedSet = new Set(expandedGateways);
+  const hasKeyword = keyword.trim().length > 0;
   const matches = filterDeviceOptions(options, keyword, category);
   const matchingIds = new Set(matches.map((item) => item.id));
   const groupedChildren = new Set<string>();
   const childrenToRender = new Map<string, DeviceOption[]>();
-  for (const gateway of gateways) {
-    if (category !== "all" && deviceOptionCategory(gateway) !== category) continue;
-    const children = childrenByGateway.get(gateway.id) ?? [];
-    const gatewayMatches = matchingIds.has(gateway.id);
-    const shown = children.filter(child =>
-      matchingIds.has(child.id) || (gatewayMatches && (category === "all" || deviceOptionCategory(child) === category)),
-    );
-    if (!gatewayMatches && !shown.length) continue;
-    childrenToRender.set(gateway.id, shown);
-    shown.forEach(child => groupedChildren.add(child.id));
+  if (includeNodes && category !== "gateway_node") {
+    for (const gateway of gateways) {
+      if (category !== "all" && deviceOptionCategory(gateway) !== category) continue;
+      const children = childrenByGateway.get(gateway.id) ?? [];
+      const gatewayMatches = matchingIds.has(gateway.id);
+      const matchedChildren = hasKeyword ? filterDeviceOptions(children, keyword, "all") : [];
+      const isExpanded = expandedSet.has(gateway.id) || matchedChildren.length > 0;
+      const shown = isExpanded
+        ? (hasKeyword && matchedChildren.length > 0 ? matchedChildren : children)
+        : [];
+      if (!gatewayMatches && !shown.length) continue;
+      if (shown.length > 0) {
+        childrenToRender.set(gateway.id, shown);
+        shown.forEach((child) => groupedChildren.add(child.id));
+      }
+    }
   }
-  const rootOptions = options.filter(device => !groupedChildren.has(device.id) && (matchingIds.has(device.id) || childrenToRender.has(device.id)));
+  const rootOptions =
+    category === "gateway_node"
+      ? options.filter((device) => topology(device) === "gateway_node" && matchingIds.has(device.id))
+      : topLevelDevices.filter(
+          (device) => matchingIds.has(device.id) || childrenToRender.has(device.id),
+        );
   const categoryLabel = (id: DeviceOptionCategory) => id === "gateway_node" ? t("platform:deviceList.nodeFilter") : t(`platform:deviceList.category.${id}`);
-  const grouped = deviceBusinessCategories.filter(id => id !== "all").map(id => ({
-    id, items: rootOptions.filter(device => deviceOptionCategory(device) === id),
-  })).filter(group => group.items.length > 0);
-  const visibleIds = [...new Set([...rootOptions.map(device => device.id), ...groupedChildren])];
-  const availableCategories: DeviceOptionCategory[] = deviceBusinessCategories.filter(id => id === "all" || options.some(device => deviceOptionCategory(device) === id));
-  if (options.some(device => topology(device) === "gateway_node")) availableCategories.push("gateway_node");
+  const grouped =
+    category === "gateway_node"
+      ? rootOptions.length > 0
+        ? [{ id: "gateway_node" as DeviceOptionCategory, items: rootOptions }]
+        : []
+      : deviceBusinessCategories
+          .filter((id) => id !== "all")
+          .map((id) => ({
+            id: id as DeviceOptionCategory,
+            items: rootOptions.filter((device) => deviceOptionCategory(device) === id),
+          }))
+          .filter((group) => group.items.length > 0);
+  const visibleIds = [...new Set([...rootOptions.map((device) => device.id), ...groupedChildren])];
+  const availableCategories: DeviceOptionCategory[] = deviceBusinessCategories.filter(
+    (id) => id === "all" || topLevelDevices.some((device) => deviceOptionCategory(device) === id),
+  );
+  if (includeNodes && options.some((device) => topology(device) === "gateway_node")) {
+    availableCategories.push("gateway_node");
+  }
+  const toggleGatewayExpand = (gatewayId: string) => {
+    setExpandedGateways((current) =>
+      current.includes(gatewayId)
+        ? current.filter((item) => item !== gatewayId)
+        : [...current, gatewayId],
+    );
+  };
   const busy = loading || childQueries.some((query) => query.isFetching);
   const childError = childQueries.some((query) => query.isError);
   const changeOpen = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (nextOpen) { setKeyword(""); setCategory("all"); }
+    if (nextOpen) { setKeyword(""); setCategory("all"); setExpandedGateways([]); }
   };
   const selectDevice = (id: string) => {
     if (disabled) return;
@@ -174,11 +226,39 @@ export function DeviceCombobox(props: DeviceComboboxProps) {
       {childError && <div className="device-selector-status" role="alert">部分节点加载失败<Button type="button" variant="ghost" size="sm" onClick={() => childQueries.filter((query) => query.isError).forEach((query) => void query.refetch())}>重试</Button></div>}
       <CommandList className="device-option-results" aria-label={ariaLabel}>
         {!visibleIds.length && !busy && <CommandEmpty>{options.length ? "没有匹配的设备，请调整搜索或分类" : "暂无可选设备"}</CommandEmpty>}
-        {grouped.map(group => <CommandGroup key={group.id} heading={`${categoryLabel(group.id)} · ${group.items.length}`} className="device-option-group">
-          {group.items.map(device => childrenToRender.has(device.id)
-            ? <div key={device.id} className="device-option-gateway">{renderDevice(device)}{childrenToRender.get(device.id)?.map(child => renderDevice(child, true))}</div>
-            : renderDevice(device))}
-        </CommandGroup>)}
+        {grouped.map((group) => (
+          <CommandGroup key={group.id} heading={`${categoryLabel(group.id)} · ${group.items.length}`} className="device-option-group">
+            {group.items.map((device) => {
+              const gatewayChildren = includeNodes && topology(device) === "gateway" ? (childrenByGateway.get(device.id) ?? []) : [];
+              const canExpand = includeNodes && category !== "gateway_node" && topology(device) === "gateway" && gatewayChildren.length > 0;
+              if (!canExpand) return renderDevice(device);
+              const renderedChildren = childrenToRender.get(device.id) ?? [];
+              const expanded = renderedChildren.length > 0;
+              return (
+                <div key={device.id} className="device-option-gateway">
+                  <div className="device-option-gateway-row">
+                    {renderDevice(device)}
+                    <button
+                      type="button"
+                      className="device-option-expand"
+                      aria-expanded={expanded}
+                      aria-label={expanded ? `收起 ${device.name} 节点` : `展开 ${device.name} 节点`}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        toggleGatewayExpand(device.id);
+                      }}
+                    >
+                      {expanded ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}
+                      <span>{gatewayChildren.length}</span>
+                    </button>
+                  </div>
+                  {renderedChildren.map((child) => renderDevice(child, true))}
+                </div>
+              );
+            })}
+          </CommandGroup>
+        ))}
       </CommandList>
       {props.multiple && variant !== "inline" && <div className="device-selector-footer" onKeyDown={(event) => event.stopPropagation()}><Button type="button" onClick={() => setOpen(false)}>完成</Button></div>}
     </Command>

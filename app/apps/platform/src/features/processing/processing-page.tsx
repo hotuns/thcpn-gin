@@ -18,6 +18,7 @@ import { renderPhotoToolbar } from "../devices/device-media";
 import { DataRangeFields, validDataRange } from "../../shared/data/data-builder";
 import { defaultRange } from "../exports/export-model";
 import { DeviceCombobox } from "../../shared/data/device-combobox";
+import { gatewayNodeDisplayLabel, useDeviceNodeSelection } from "../../shared/data/gateway-node-picker";
 
 const statusLabel: Record<string, string> = { active: "运行中", paused: "已暂停", archived: "已归档" };
 const statusTone = (status: string) => status === "active" ? "success" : status === "paused" ? "warning" : "neutral";
@@ -298,18 +299,20 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
   const [planId, setPlanId] = useState(plans[0]?.id ?? "");
   const [targetType, setTargetType] = useState<"device" | "site">("device");
   const [targetId, setTargetId] = useState("");
+  const [targetNodeKey, setTargetNodeKey] = useState("");
   const [startMode, setStartMode] = useState("now");
   const [startAt, setStartAt] = useState("");
   const [sourceDevices, setSourceDevices] = useState<Record<string, string>>({});
+  const [sourceNodes, setSourceNodes] = useState<Record<string, string>>({});
   const [sourceStreams, setSourceStreams] = useState<Record<string, string>>({});
   const [sourceConfigs, setSourceConfigs] = useState<Record<string, JsonRecord>>({});
   const [roi, setRoi] = useState<CalibrationBoard>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dirty = Boolean(
-    name || description || planId !== plans[0]?.id || targetType !== "device" || targetId ||
+    name || description || planId !== plans[0]?.id || targetType !== "device" || targetId || targetNodeKey ||
     startMode !== "now" || startAt || roi || Object.values(sourceDevices).some(Boolean) ||
-    Object.values(sourceStreams).some(Boolean)
+    Object.values(sourceNodes).some(Boolean) || Object.values(sourceStreams).some(Boolean)
   );
   const { cancel, complete } = useEditorNavigation(dirty, busy);
   const stepContent = useRef<HTMLElement>(null);
@@ -321,17 +324,30 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
   const calibrationSlots = slots.filter((slot) => slot.ui?.calibration_board);
   const finalStep = processingSteps.length;
 
+  const targetSelection = useDeviceNodeSelection({
+    workspaceId,
+    devices: devices.data?.items ?? [],
+    deviceId: targetType === "device" ? targetId : "",
+    nodeKey: targetNodeKey,
+    enabled: targetType === "device",
+    loadStreams: false,
+  });
+  const resolvedTargetId = targetType === "device" ? targetSelection.effectiveDeviceId : targetId;
+
   useEffect(() => {
     if (targetType === "device" && targetId) {
       setSourceDevices(Object.fromEntries(slots.map((slot) => [slot.code, targetId])));
+      setSourceNodes(Object.fromEntries(slots.map((slot) => [slot.code, targetNodeKey])));
     }
-  }, [targetId, targetType, planId]);
+  }, [targetId, targetNodeKey, targetType, planId]);
 
   const selectPlan = (id: string) => {
     if (planId === id) return;
     setPlanId(id);
     setTargetId("");
+    setTargetNodeKey("");
     setSourceDevices({});
+    setSourceNodes({});
     setSourceStreams({});
     setSourceConfigs({});
     setRoi(undefined);
@@ -343,13 +359,13 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
   };
 
   const canContinue = Boolean(selected)
-    && (step !== 2 || Boolean(targetId) && slots.every((slot) => sourceStreams[slot.code]))
+    && (step !== 2 || Boolean(resolvedTargetId) && slots.every((slot) => sourceStreams[slot.code]))
     && (step !== 3 || (!requiresRoi || Boolean(roi)) && calibrationSlots.every((slot) =>
       !slot.ui?.calibration_board?.required || Boolean(sourceConfigs[slot.code]?.calibration_board)));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || step !== finalStep || !selected || !targetId || !name.trim()) return;
+    if (busy || step !== finalStep || !selected || !resolvedTargetId || !name.trim()) return;
     setBusy(true);
     setError("");
     try {
@@ -358,7 +374,7 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
         description,
         plan_id: selected.id,
         target_type: targetType,
-        target_id: targetId,
+        target_id: resolvedTargetId,
         interaction: roi ? { roi } : {},
         start_at: startMode === "now" ? new Date().toISOString() : new Date(startAt).toISOString(),
         inputs: slots.map((slot) => ({
@@ -404,14 +420,38 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
           <div className="form-grid two">
             <label className="field">
               <span className="field-label">结果目标</span>
-              <SelectInput value={targetType} onChange={(event) => { setTargetType(event.target.value as typeof targetType); setTargetId(""); }}>
+              <SelectInput
+                value={targetType}
+                onChange={(event) => {
+                  setTargetType(event.target.value as typeof targetType);
+                  setTargetId("");
+                  setTargetNodeKey("");
+                  setSourceDevices({});
+                  setSourceNodes({});
+                  setSourceStreams({});
+                  setSourceConfigs({});
+                  setRoi(undefined);
+                }}
+              >
                 <option value="device">设备</option><option value="site">站点</option>
               </SelectInput>
             </label>
             <label className="field">
               <span className="field-label">目标资源</span>
               {targetType === "device" ? (
-                <DeviceCombobox devices={devices.data?.items ?? []} value={targetId} onChange={setTargetId} includeNodes loading={devices.isLoading} ariaLabel="搜索目标设备" />
+                <DeviceCombobox
+                  devices={devices.data?.items ?? []}
+                  value={targetId}
+                  onChange={(value) => {
+                    setTargetId(value);
+                    setTargetNodeKey("");
+                    setSourceStreams({});
+                    setSourceConfigs({});
+                    setRoi(undefined);
+                  }}
+                  loading={devices.isLoading}
+                  ariaLabel="搜索目标设备"
+                />
               ) : (
                 <SelectInput required value={targetId} onChange={(event) => setTargetId(event.target.value)}>
                   <option value="">请选择</option>
@@ -420,19 +460,53 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
               )}
             </label>
           </div>
+          {targetType === "device" && targetSelection.isGateway && (
+            <label className="field">
+              <span className="field-label">目标节点</span>
+              <SelectInput
+                required
+                aria-label="选择目标节点"
+                value={targetNodeKey}
+                disabled={targetSelection.nodesQuery.isLoading || !targetSelection.nodes.length}
+                onChange={(event) => {
+                  setTargetNodeKey(event.target.value);
+                  setSourceStreams({});
+                  setSourceConfigs({});
+                  setRoi(undefined);
+                }}
+              >
+                <option value="">
+                  {targetSelection.nodesQuery.isLoading
+                    ? "正在加载网关节点…"
+                    : targetSelection.nodes.length
+                      ? "请选择网关下的节点"
+                      : "该网关下暂无可选节点"}
+                </option>
+                {targetSelection.nodes.map((node) => (
+                  <option key={node.key} value={node.key}>{gatewayNodeDisplayLabel(node)}</option>
+                ))}
+              </SelectInput>
+            </label>
+          )}
           <div className="processing-inputs">
             <div className="section-label">输入绑定</div>
             {slots.map((slot) => (
               <InputBinding
                 key={slot.code}
+                workspaceId={workspaceId}
                 slot={slot}
                 devices={devices.data?.items ?? []}
                 deviceId={sourceDevices[slot.code] ?? ""}
+                nodeKey={sourceNodes[slot.code] ?? ""}
                 streamId={sourceStreams[slot.code] ?? ""}
                 config={sourceConfigs[slot.code] ?? {}}
                 showDevice={targetType === "site"}
                 showCalibration={false}
-                onDevice={(value) => setSourceDevices((current) => ({ ...current, [slot.code]: value }))}
+                onDevice={(value) => {
+                  setSourceDevices((current) => ({ ...current, [slot.code]: value }));
+                  setSourceNodes((current) => ({ ...current, [slot.code]: "" }));
+                }}
+                onNode={(value) => setSourceNodes((current) => ({ ...current, [slot.code]: value }))}
                 onStream={(value) => {
                   setSourceStreams((current) => ({ ...current, [slot.code]: value }));
                   setSourceConfigs((current) => ({ ...current, [slot.code]: {} }));
@@ -481,7 +555,9 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
             <Activity size={15}/>
             <div>
               <strong>{selected?.name}</strong>
-              <small>{targetType === "device" ? "设备" : "站点"} · {slots.length} 个输入 · 输出 {(selected?.processor_manifest.outputs ?? []).map((output) => output.name).join("、")}</small>
+              <small>
+                {targetType === "device" ? (targetSelection.targetDisplayName || "设备") : "站点"} · {slots.length} 个输入 · 输出 {(selected?.processor_manifest.outputs ?? []).map((output) => output.name).join("、")}
+              </small>
             </div>
           </div>
         </>}
@@ -520,9 +596,121 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
 type InputSlot = NonNullable<ProcessingProcessor["manifest"]["inputs"]>[number];
 type CalibrationBoard = { shape: "rectangle"; x: number; y: number; width: number; height: number; reference_media_id: string; reference_width: number; reference_height: number };
 
-function InputBinding({ slot, devices, deviceId, streamId, config, showDevice = true, showCalibration = true, onDevice, onStream, onConfig }: { slot: InputSlot; devices:Device[]; deviceId:string;streamId:string;config:JsonRecord;showDevice?:boolean;showCalibration?:boolean;onDevice:(value:string)=>void;onStream:(value:string)=>void;onConfig:(value:JsonRecord)=>void }) {
-  const streams = useQuery({ queryKey: ["data-streams", deviceId], queryFn: () => api.dataStreams.list(deviceId), enabled: Boolean(deviceId) });
-  return <div className="processing-input-binding"><div className={`processing-input-row ${showDevice ? "" : "without-device"}`}><div><strong>{slot.name}</strong><span className="mono">{slot.code} · {slot.kind}</span></div>{showDevice&&<DeviceCombobox devices={devices} value={deviceId} includeNodes onChange={(value)=>{onDevice(value);onStream("");}} ariaLabel={`搜索${slot.name}来源设备`}/>}<SelectInput required value={streamId} onChange={(e) => onStream(e.target.value)}><option value="">选择数据流</option>{streams.data?.items.filter((item) => item.type === "image").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectInput></div>{showCalibration && slot.ui?.calibration_board && streamId ? <CalibrationBoardPicker streamId={streamId} label={slot.ui.calibration_board.label ?? "标定板"} value={config.calibration_board as CalibrationBoard | undefined} onChange={(value) => onConfig({...config, calibration_board: value})} /> : null}</div>;
+function InputBinding({
+  workspaceId,
+  slot,
+  devices,
+  deviceId,
+  nodeKey,
+  streamId,
+  config,
+  showDevice = true,
+  showCalibration = true,
+  onDevice,
+  onNode,
+  onStream,
+  onConfig,
+}: {
+  workspaceId: string;
+  slot: InputSlot;
+  devices: Device[];
+  deviceId: string;
+  nodeKey: string;
+  streamId: string;
+  config: JsonRecord;
+  showDevice?: boolean;
+  showCalibration?: boolean;
+  onDevice: (value: string) => void;
+  onNode: (value: string) => void;
+  onStream: (value: string) => void;
+  onConfig: (value: JsonRecord) => void;
+}) {
+  const streamType = slot.kind === "telemetry" || slot.kind === "timeseries" ? "telemetry" : "image";
+  const selection = useDeviceNodeSelection({
+    workspaceId,
+    devices,
+    deviceId,
+    nodeKey,
+    enabled: Boolean(deviceId),
+    loadStreams: true,
+    streamType,
+  });
+  const showNodeSelect = showDevice && selection.isGateway;
+  const waitingForNode = selection.isGateway && !selection.selectedNode;
+  const streamPlaceholder = !deviceId
+    ? "请先选择来源设备"
+    : waitingForNode
+      ? "请先选择节点"
+      : selection.streamsLoading
+        ? "正在加载数据流…"
+        : selection.streams.length
+          ? "选择数据流"
+          : `暂无可用的${streamType === "telemetry" ? "数值" : "图像"}数据流`;
+
+  return (
+    <div className="processing-input-binding">
+      <div className={`processing-input-row ${showDevice ? (showNodeSelect ? "has-node" : "") : "without-device"}`}>
+        <div>
+          <strong>{slot.name}</strong>
+          <span className="mono">{slot.code} · {slot.kind}</span>
+        </div>
+        {showDevice && (
+          <DeviceCombobox
+            devices={devices}
+            value={deviceId}
+            onChange={(value) => {
+              onDevice(value);
+              onStream("");
+            }}
+            ariaLabel={`搜索${slot.name}来源设备`}
+          />
+        )}
+        {showNodeSelect && (
+          <SelectInput
+            required
+            aria-label={`选择${slot.name}来源节点`}
+            value={nodeKey}
+            disabled={selection.nodesQuery.isLoading || !selection.nodes.length}
+            onChange={(event) => {
+              onNode(event.target.value);
+              onStream("");
+            }}
+          >
+            <option value="">
+              {selection.nodesQuery.isLoading
+                ? "正在加载节点…"
+                : selection.nodes.length
+                  ? "选择网关节点"
+                  : "暂无可选节点"}
+            </option>
+            {selection.nodes.map((node) => (
+              <option key={node.key} value={node.key}>{gatewayNodeDisplayLabel(node)}</option>
+            ))}
+          </SelectInput>
+        )}
+        <SelectInput
+          required
+          aria-label={`选择${slot.name}数据流`}
+          value={streamId}
+          disabled={!deviceId || waitingForNode || selection.streamsLoading}
+          onChange={(e) => onStream(e.target.value)}
+        >
+          <option value="">{streamPlaceholder}</option>
+          {selection.streams.map((item) => (
+            <option key={item.id} value={item.id}>{item.name}</option>
+          ))}
+        </SelectInput>
+      </div>
+      {showCalibration && slot.ui?.calibration_board && streamId ? (
+        <CalibrationBoardPicker
+          streamId={streamId}
+          label={slot.ui.calibration_board.label ?? "标定板"}
+          value={config.calibration_board as CalibrationBoard | undefined}
+          onChange={(value) => onConfig({ ...config, calibration_board: value })}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 function CalibrationBoardPicker({ streamId, label, value, onChange }: { streamId: string; label: string; value?: CalibrationBoard; onChange: (value: CalibrationBoard) => void }) {

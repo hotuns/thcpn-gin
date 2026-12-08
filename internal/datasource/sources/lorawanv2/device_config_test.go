@@ -232,3 +232,27 @@ func TestNodeSensorSaveOnlyWritesNativeChanges(t *testing.T) {
 	assertSave(1, advanced(30, 2), "accepted", 2) // Native protocol changed.
 	assertSave(4, advanced(20, 1), "accepted", 3) // First source configuration.
 }
+
+func TestValidateNodeTimeSchedule(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"0,30 *", "0,30 *", true},
+		{" 10,20,10   8,12,18 ", "10,20 8,12,18", true},
+		{"* *", "* *", true},
+		{"60 *", "", false},
+		{"0 24", "", false},
+		{"*/5 * * * *", "", false},
+		{"", "", false},
+	} {
+		got, err := ValidateNodeTimeSchedule(tc.in)
+		if tc.ok && (err != nil || got != tc.want) {
+			t.Fatalf("ValidateNodeTimeSchedule(%q) = %q, %v; want %q, nil", tc.in, got, err, tc.want)
+		}
+		if !tc.ok && err == nil {
+			t.Fatalf("ValidateNodeTimeSchedule(%q) = %q, nil; want error", tc.in, got)
+		}
+	}
+}

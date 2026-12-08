@@ -513,6 +513,34 @@
   padding-top: 3px;
   border-top: 1px solid var(--soft-line);
 }
+.device-option-gateway-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.device-option-gateway-row .device-option-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.device-option-expand {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--soft-line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.device-option-expand:hover {
+  background: var(--surface-subtle, rgba(0, 0, 0, 0.04));
+  color: var(--ink);
+}
 .device-option-child {
   position: relative;
   padding-left: 26px;

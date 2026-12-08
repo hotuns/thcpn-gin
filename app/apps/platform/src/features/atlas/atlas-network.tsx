@@ -60,21 +60,25 @@ export function AtlasNetwork({
       >
         <defs>
           <linearGradient id="obs-lora-arc" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.92" />
-            <stop offset="100%" stopColor="#34d399" stopOpacity="0.96" />
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.72" />
+            <stop offset="100%" stopColor="#34d399" stopOpacity="0.78" />
           </linearGradient>
         </defs>
 
         {center &&
           projected.map(({ node, point }, index) => (
-            <g key={node.key}>
+            <g
+              key={node.key}
+              className="atlas-network-link"
+              data-selected={selectedNodeKey === node.key}
+            >
               <path className="atlas-network-glow" d={networkArc(point, center)} />
               <path className="atlas-network-arc" d={networkArc(point, center)} />
               <path
                 className="atlas-network-packet"
                 pathLength="100"
                 d={networkArc(point, center)}
-                style={{ animationDelay: `${index * -0.55}s` }}
+                style={{ animationDelay: `${index * -0.7}s` }}
               />
             </g>
           ))}

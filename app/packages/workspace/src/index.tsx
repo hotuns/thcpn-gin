@@ -1,19 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, type AccessibleWorkspace } from "@thcpn/api";
-
-type WorkspaceContextValue = {
-  workspaces: AccessibleWorkspace[];
-  current: AccessibleWorkspace | null;
-  currentId: string | null;
-  setCurrentId: (id: string) => void;
-  loading: boolean;
-  error: unknown;
-  refresh: () => Promise<void>;
-};
+import { WorkspaceContext, type WorkspaceContextValue } from "./context";
 
 const storageKey = "thcpn.workspace.current";
-const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export const resolveWorkspaceId = (persistedId: string | null, workspaces: Array<{ id: string }>) => {
   if (!workspaces.length) return null;

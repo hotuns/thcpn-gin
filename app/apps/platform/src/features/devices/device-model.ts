@@ -53,8 +53,15 @@ const businessTypeLabelMap: Record<ProductBusinessType, string> = {
 };
 
 export const deviceBusinessCategory = (
-  device: Pick<Device, "business_type" | "device_type" | "source_family">,
-): ProductBusinessType => resolveDeviceBusinessType(device);
+  device: Pick<Device, "business_type" | "device_type" | "source_family" | "topology_role">,
+): ProductBusinessType => {
+  const role = deviceCategory(device);
+  const resolved = resolveDeviceBusinessType({ ...device, device_type: role });
+  if (resolved === "network" && role !== "gateway") {
+    return role === "camera" ? "camera" : role === "carbon_sink" ? "carbon" : "standalone";
+  }
+  return resolved;
+};
 
 export const deviceModelLabel = (
   device: Pick<Device, "business_type" | "device_type" | "source_family">,

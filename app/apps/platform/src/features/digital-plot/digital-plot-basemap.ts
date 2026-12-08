@@ -30,7 +30,7 @@ export function createPlotSatelliteStyle(options?: {
           type: "raster",
           tiles: tiles("img"),
           tileSize: 256,
-          maxzoom: 18,
+          maxzoom: 17,
           attribution: "天地图 GS(2024)0650号",
         },
         ...(withLabels
@@ -39,7 +39,7 @@ export function createPlotSatelliteStyle(options?: {
                 type: "raster",
                 tiles: tiles("cia"),
                 tileSize: 256,
-                maxzoom: 18,
+                maxzoom: 17,
               },
             }
           : {}),

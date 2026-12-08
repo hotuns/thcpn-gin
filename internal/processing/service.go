@@ -492,9 +492,20 @@ func (s *Service) validateInputCapabilities(ctx context.Context, workspaceID uui
 		err := s.db.QueryRow(ctx, `
 SELECT EXISTS (
   SELECT 1 FROM data_streams ds
+  JOIN devices d ON d.id=ds.device_id
   WHERE ds.id=$1 AND ds.status='active'
-    AND (EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=ds.device_id AND da.workspace_id=$2 AND da.status='active')
-      OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd WHERE dsd.device_id=ds.device_id AND dsd.workspace_id=$2))
+    AND (
+      EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=d.id AND da.workspace_id=$2 AND da.status='active')
+      OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd WHERE dsd.device_id=d.id AND dsd.workspace_id=$2)
+      OR (d.device_type='gateway_node' AND EXISTS (
+        SELECT 1 FROM device_relations dr
+        WHERE dr.child_device_id=d.id AND dr.relation_type='gateway_node' AND dr.status='active'
+          AND (
+            EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=dr.parent_device_id AND da.workspace_id=$2 AND da.status='active')
+            OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd WHERE dsd.device_id=dr.parent_device_id AND dsd.workspace_id=$2)
+          )
+      ))
+    )
     AND ($3='' OR EXISTS (SELECT 1 FROM device_capabilities dc WHERE dc.device_id=ds.device_id AND dc.capability_code=$3))
 )`, input.SourceID, workspaceID, required).Scan(&allowed)
 		if err != nil {
@@ -518,6 +529,14 @@ func (s *Service) validateTarget(ctx context.Context, workspaceID uuid.UUID, tar
 			SELECT 1 FROM devices d WHERE d.id=$1 AND (
 				EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=d.id AND da.workspace_id=$2 AND da.status='active')
 				OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd WHERE dsd.device_id=d.id AND dsd.workspace_id=$2)
+				OR (d.device_type='gateway_node' AND EXISTS (
+					SELECT 1 FROM device_relations dr
+					WHERE dr.child_device_id=d.id AND dr.relation_type='gateway_node' AND dr.status='active'
+						AND (
+							EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=dr.parent_device_id AND da.workspace_id=$2 AND da.status='active')
+							OR EXISTS (SELECT 1 FROM demo_showcase_devices dsd WHERE dsd.device_id=dr.parent_device_id AND dsd.workspace_id=$2)
+						)
+				))
 			)
 		)`, targetID, workspaceID).Scan(&allowed)
 	} else {

@@ -329,7 +329,17 @@ func (s *Service) validateRule(ctx context.Context, workspaceID uuid.UUID, in *R
 		return apperr.New(apperr.KindInvalidArgument, "recovery_delta must not be negative")
 	}
 	var assigned bool
-	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM device_assignments WHERE device_id=$1 AND workspace_id=$2 AND status='active')`, in.DeviceID, workspaceID).Scan(&assigned); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM devices d
+		WHERE d.id=$1 AND (
+			EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=d.id AND da.workspace_id=$2 AND da.status='active')
+			OR (d.device_type='gateway_node' AND EXISTS (
+				SELECT 1 FROM device_relations dr
+				JOIN device_assignments da ON da.device_id=dr.parent_device_id AND da.workspace_id=$2 AND da.status='active'
+				WHERE dr.child_device_id=d.id AND dr.relation_type='gateway_node' AND dr.status='active'
+			))
+		)
+	)`, in.DeviceID, workspaceID).Scan(&assigned); err != nil {
 		return err
 	}
 	if !assigned {

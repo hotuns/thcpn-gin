@@ -261,7 +261,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update LoRaWAN V2 node collection time schedule
+         * @description Requires device configure permission (non-demo). Validates two-field schedule "<minutes> <hours>" and writes to LoRaWAN V2 source.
+         */
+        patch: operations["updateDeviceLoRaWANNodeTimeConfig"];
         trace?: never;
     };
     "/api/v1/admin/devices/{device_id}/nodes/{node_index}/time-config": {
@@ -10960,6 +10964,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    updateDeviceLoRaWANNodeTimeConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+                node_index: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Daily schedule '<minutes> <hours>', e.g. '0,30 *' or '0 8,12,18' */
+                    content: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved node time configuration */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoRaWANV2TimeConfig"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listAtlasViews: {
         parameters: {
             query?: never;

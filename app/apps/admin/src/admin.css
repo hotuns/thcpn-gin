@@ -129,7 +129,6 @@
 .admin-device-list-filters > .ant-input-search { flex: 1 1 240px; min-width: 0; width: auto; }
 .admin-device-list-filters > .ant-select { min-width: 128px; }
 @media (min-width: 768px) {
-  .device-insight-toolbar > .admin-device-product-filter,
   .admin-device-list-filters > .admin-device-product-filter { flex: none; width: clamp(240px, 20vw, 320px); max-width: 100%; }
 }
 .admin-device-list-filters > .admin-device-sort { min-width: 172px; }

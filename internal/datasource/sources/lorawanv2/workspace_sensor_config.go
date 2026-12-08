@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/datasource/platform"
 
@@ -111,4 +112,66 @@ func (s *Service) UpdateWorkspaceSensorConfig(ctx context.Context, deviceID, act
 		return ConfigResult{}, apperr.New(apperr.KindConflict, "该序号的绑定节点已更换，请重新读取后核对")
 	}
 	return s.ConfigureDevice(ctx, ConfigRequest{DeviceID: deviceID, ActorID: actorID, NodeIndex: index, Kind: "sensor", Method: http.MethodPost, Body: body, ExpectedConfigID: input.ExpectedVersion})
+}
+
+// ValidateNodeTimeSchedule validates the LoRaWAN V2 daily schedule "<minutes> <hours>",
+// where each field is "*" or comma-separated integers within 0..59 and 0..23.
+func ValidateNodeTimeSchedule(content string) (string, error) {
+	fields := strings.Fields(strings.TrimSpace(content))
+	if len(fields) != 2 {
+		return "", apperr.New(apperr.KindInvalidArgument, "采集时间格式应为“分钟 小时”，例如 0,30 * 或 10 8,12,18")
+	}
+	validateField := func(raw string, max int, label string) (string, error) {
+		if raw == "*" {
+			return "*", nil
+		}
+		parts := strings.Split(raw, ",")
+		seen := make(map[int]bool, len(parts))
+		out := make([]string, 0, len(parts))
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if part == "" || len(part) > 2 {
+				return "", apperr.New(apperr.KindInvalidArgument, label+"格式无效")
+			}
+			v, err := strconv.Atoi(part)
+			if err != nil || v < 0 || v > max {
+				return "", apperr.New(apperr.KindInvalidArgument, label+"必须在 0 到 "+strconv.Itoa(max)+" 之间")
+			}
+			if !seen[v] {
+				seen[v] = true
+				out = append(out, strconv.Itoa(v))
+			}
+		}
+		if len(out) == 0 {
+			return "", apperr.New(apperr.KindInvalidArgument, label+"不能为空")
+		}
+		return strings.Join(out, ","), nil
+	}
+	minutes, err := validateField(fields[0], 59, "分钟")
+	if err != nil {
+		return "", err
+	}
+	hours, err := validateField(fields[1], 23, "小时")
+	if err != nil {
+		return "", err
+	}
+	return minutes + " " + hours, nil
+}
+
+func (s *Service) UpdateWorkspaceNodeTimeConfig(ctx context.Context, deviceID, actorID uuid.UUID, index int, content string) (ConfigResult, error) {
+	normalized, err := ValidateNodeTimeSchedule(content)
+	if err != nil {
+		return ConfigResult{}, err
+	}
+	if _, _, err := s.workspaceSensorNode(ctx, deviceID, index); err != nil {
+		return ConfigResult{}, err
+	}
+	return s.ConfigureDevice(ctx, ConfigRequest{
+		DeviceID:  deviceID,
+		ActorID:   actorID,
+		NodeIndex: index,
+		Kind:      "time",
+		Method:    http.MethodPost,
+		Body:      map[string]any{"content": normalized},
+	})
 }

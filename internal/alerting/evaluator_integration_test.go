@@ -201,3 +201,47 @@ func TestEvaluatorRotatesAcrossBatches(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateRuleAllowsTHCPNGatewayChildNodeInheritedAssignment(t *testing.T) {
+	db := testdb.Open(t, 0)
+	ctx := t.Context()
+	admin := testdb.Admin(t, db)
+	user, ws, source, gateway, child, stream := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	must := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(`INSERT INTO users(id,name,email) VALUES($1,'U',$2)`, user, user.String()+"@test.local")
+	must(`INSERT INTO workspaces(id,type,name,owner_user_id) VALUES($1,'personal','WS',$2)`, ws, user)
+	must(`INSERT INTO workspace_members(workspace_id,user_id,role_id,scope_id,template_code) SELECT $1,$2,id,$1,'owner' FROM roles WHERE code='owner' AND workspace_id IS NULL LIMIT 1`, ws, user)
+	must(`INSERT INTO data_sources(id,name,type,source_family,dsn_secret_ref,created_by) VALUES($1,'THCPN','mysql','thcpn','env:UNUSED',$2)`, source, admin)
+	must(`INSERT INTO devices(id,name,device_type) VALUES($1,'GW','gateway'),($2,'ChildNode','gateway_node')`, gateway, child)
+	must(`INSERT INTO device_assignments(device_id,workspace_id) VALUES($1,$2)`, gateway, ws)
+	must(`INSERT INTO device_relations(parent_device_id,child_device_id,relation_type,data_source_id,external_parent_device_id,external_child_device_id) VALUES($1,$2,'gateway_node',$3,1,2)`, gateway, child, source)
+	must(`INSERT INTO data_streams(id,device_id,code,name,type,created_by,created_by_type) VALUES($1,$2,'temp','温度','telemetry',$3,'system_admin')`, stream, child, admin)
+
+	svc := NewService(db, nil)
+	mode := "above"
+	upper := 35.0
+	rule, err := svc.CreateRule(ctx, ws, user, RuleInput{
+		Name:             "GW / ChildNode 温度过高",
+		Type:             TypeThreshold,
+		Severity:         "warning",
+		DeviceID:         child,
+		DataStreamID:     &stream,
+		ConditionMode:    &mode,
+		Upper:            &upper,
+		DurationSeconds:  300,
+		Channels:         []string{"in_app"},
+		RecipientUserIDs: []uuid.UUID{user},
+		Enabled:          true,
+	})
+	if err != nil {
+		t.Fatalf("expected THCPN gateway child node alert rule to succeed, got %v", err)
+	}
+	if rule.DeviceID != child {
+		t.Fatalf("rule device_id = %v, want %v", rule.DeviceID, child)
+	}
+}

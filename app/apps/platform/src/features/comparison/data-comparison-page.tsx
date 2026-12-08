@@ -1,4 +1,4 @@
-import { isMeasurement, streamPurposeLabel } from "@thcpn/api";
+import { isCurrentGatewayNode, isMeasurement, nodeOptionLabel, streamPurposeLabel } from "@thcpn/api";
 import { usePolicyLimit } from "../../shared/config/system-policy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import {
   formatApiError,
   type DataStream,
   type Device,
+  type GatewayNode,
   type TelemetrySeries,
 } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
@@ -36,6 +37,9 @@ const colors = ["#1769e0", "#16845b", "#d36b12", "#b13e4a", "#6a5ab5", "#00859b"
 export type ComparisonDraft = {
   id: string;
   deviceId: string;
+  gatewayId?: string;
+  nodeKey?: string;
+  nodeLabel?: string;
   streamId: string;
   startTime: string;
   endTime: string;
@@ -85,9 +89,12 @@ const dateTimeLocal = (date: Date) => {
   return local.toISOString().slice(0, 16);
 };
 
-const createDraft = (deviceId = ""): ComparisonDraft => ({
+const createDraft = (deviceId = "", gatewayId?: string): ComparisonDraft => ({
   id: crypto.randomUUID(),
   deviceId,
+  gatewayId,
+  nodeKey: undefined,
+  nodeLabel: undefined,
   streamId: "",
   startTime: dateTimeLocal(new Date(Date.now() - 24 * 60 * 60 * 1000)),
   endTime: dateTimeLocal(new Date()),
@@ -134,6 +141,22 @@ const formatExactTime = (value: number | string) =>
     second: "2-digit",
   }).format(new Date(value));
 
+const isGatewayDevice = (device?: Device) =>
+  Boolean(device && (device.topology_role === "gateway" || device.device_type === "gateway"));
+
+const isComparableTopLevel = (device: Device) => {
+  const role = device.topology_role || device.device_type;
+  return role !== "camera" && role !== "gateway_node";
+};
+
+function comparisonTargetLabel(config: ComparisonDraft, device?: Device, gateway?: Device) {
+  if (config.nodeLabel) {
+    const parentName = gateway?.name ?? (isGatewayDevice(device) ? device?.name : undefined);
+    return parentName ? `${parentName} / ${config.nodeLabel}` : config.nodeLabel;
+  }
+  return device?.name ?? config.deviceId;
+}
+
 export function comparisonStatistic(series?: TelemetrySeries): ComparisonStatistic | null {
   if (!series) return null;
   const points = series.points.filter((point) => Number.isFinite(point.value));
@@ -149,7 +172,7 @@ export function comparisonStatistic(series?: TelemetrySeries): ComparisonStatist
 }
 
 export function DataComparisonPage() {
- const MAX_COMPARISONS=usePolicyLimit("comparison_items",8);
+  const MAX_COMPARISONS = usePolicyLimit("comparison_items", 8);
   const { currentId } = useWorkspace();
   const navigate = useNavigate();
   const source = useNavigationSource();
@@ -165,6 +188,7 @@ export function DataComparisonPage() {
     gcTime: DEVICE_LIST_GC_TIME,
   });
   const devices = devicesQuery.data?.items ?? [];
+  const comparableDevices = useMemo(() => devices.filter(isComparableTopLevel), [devices]);
   const [drafts, setDrafts] = useState<ComparisonDraft[]>(initialDrafts);
   const [applied, setApplied] = useState<ComparisonDraft[]>(
     seeded ? initialDrafts : [],
@@ -177,9 +201,18 @@ export function DataComparisonPage() {
   const dirty = applied.length > 0 && JSON.stringify(drafts) !== JSON.stringify(applied);
 
   useEffect(() => {
-    if (!devices.length || drafts.some((item) => item.deviceId)) return;
-    setDrafts((current) => current.map((item, index) => index ? item : { ...item, deviceId: devices[0].id }));
-  }, [devices, drafts]);
+    if (!comparableDevices.length || drafts.some((item) => item.deviceId || item.gatewayId)) return;
+    const first = comparableDevices[0];
+    setDrafts((current) =>
+      current.map((item, index) =>
+        index
+          ? item
+          : isGatewayDevice(first)
+            ? { ...item, deviceId: first.id, gatewayId: first.id }
+            : { ...item, deviceId: first.id },
+      ),
+    );
+  }, [comparableDevices, drafts]);
 
   useEffect(() => {
     if (previousWorkspaceId.current === currentId) return;
@@ -198,7 +231,7 @@ export function DataComparisonPage() {
       Date.parse(item.startTime) >= Date.parse(item.endTime),
     );
     if (invalid) {
-      setValidationError("请为每个对比项选择设备、数据要素和有效时间范围。");
+      setValidationError("请为每个对比项选择设备（组网站需选择节点）、数据要素和有效时间范围。");
       return;
     }
     setValidationError("");
@@ -219,14 +252,16 @@ export function DataComparisonPage() {
   };
 
   const addComparison = () => setDrafts((current) => {
-    const source = current[0];
-    const next = createDraft(source?.deviceId);
+    const first = current[0];
+    const next = createDraft(first?.deviceId, first?.gatewayId);
     return [
       ...current,
       {
         ...next,
-        startTime: source?.startTime ?? next.startTime,
-        endTime: source?.endTime ?? next.endTime,
+        nodeKey: first?.nodeKey,
+        nodeLabel: first?.nodeLabel,
+        startTime: first?.startTime ?? next.startTime,
+        endTime: first?.endTime ?? next.endTime,
       },
     ];
   });
@@ -268,16 +303,20 @@ export function DataComparisonPage() {
   const compared = applied.map((item) => {
     const groupIndex = appliedGroups.findIndex((group) => group.itemIds.includes(item.id));
     const query = results[groupIndex];
+    const device = devices.find((candidate) => candidate.id === item.deviceId);
+    const gateway = item.gatewayId ? devices.find((candidate) => candidate.id === item.gatewayId) : undefined;
     return {
       config: item,
-      device: devices.find((device) => device.id === item.deviceId),
+      device,
+      gateway,
+      displayName: comparisonTargetLabel(item, device, gateway),
       query,
       series: query?.data?.series.find((series) => series.data_stream_id === item.streamId),
     };
   });
   const successful = compared.filter((item) => item.series?.points.length);
   const loading = results.some((result) => result.isLoading || result.isFetching);
-  const appliedDeviceCount = new Set(applied.map((item) => item.deviceId)).size;
+  const appliedTargetCount = new Set(applied.map((item) => item.nodeKey ? `${item.gatewayId ?? item.deviceId}:${item.nodeKey}` : item.deviceId)).size;
   const appliedRangeCount = new Set(applied.map((item) => `${item.startTime}\u0000${item.endTime}`)).size;
   const datasetStart = applied.length
     ? applied.reduce((value, item) =>
@@ -301,7 +340,7 @@ export function DataComparisonPage() {
             <div className="panel-header comparison-panel-header">
               <div>
                 <h2 className="panel-title">设置对比条件</h2>
-                <div className="panel-kicker">每项可以选择不同设备、数据要素和时间范围，最多 {MAX_COMPARISONS} 项</div>
+                <div className="panel-kicker">每项可以选择不同设备（组网站可先选网关再选节点）、数据要素和时间范围，最多 {MAX_COMPARISONS} 项</div>
               </div>
               <div className="header-actions">
                 {dirty && <Badge tone="warning">条件未应用</Badge>}
@@ -320,7 +359,7 @@ export function DataComparisonPage() {
             ) : (
               <div className="comparison-condition-list">
                 <div className="comparison-condition-columns" aria-hidden="true">
-                  <span>序号</span><span>设备</span><span>数据要素</span><span>开始时间</span><span>结束时间</span><span>操作</span>
+                  <span>序号</span><span>设备 / 节点</span><span>数据要素</span><span>开始时间</span><span>结束时间</span><span>操作</span>
                 </div>
                 {drafts.map((draft, index) => (
                   <ComparisonCondition
@@ -328,7 +367,8 @@ export function DataComparisonPage() {
                     workspaceId={currentId}
                     index={index}
                     value={draft}
-                    devices={devices}
+                    allDevices={devices}
+                    comparableDevices={comparableDevices}
                     onChange={(patch) => updateDraft(draft.id, patch)}
                     onDuplicate={() => drafts.length < MAX_COMPARISONS && setDrafts((current) => [...current, { ...draft, id: crypto.randomUUID() }])}
                     onRemove={() => setDrafts((current) => current.filter((item) => item.id !== draft.id))}
@@ -349,7 +389,7 @@ export function DataComparisonPage() {
               <div>
                 <h2 className="panel-title">对比条件已应用</h2>
                 <div className="panel-kicker">
-                  {applied.length} 项 · {appliedDeviceCount} 台设备 · {appliedRangeCount === 1 ? `${formatTime(applied[0].startTime)} — ${formatTime(applied[0].endTime)}` : `${appliedRangeCount} 个时间范围`}
+                  {applied.length} 项 · {appliedTargetCount} 个对象 · {appliedRangeCount === 1 ? `${formatTime(applied[0].startTime)} — ${formatTime(applied[0].endTime)}` : `${appliedRangeCount} 个时间范围`}
                 </div>
               </div>
             </div>
@@ -415,10 +455,10 @@ export function DataComparisonPage() {
               <StateView type="loading" title="正在加载对比数据" description="各对比项正在并行查询。" />
             ) : successful.length ? (
               chartMode === "raw"
-                ? <MultiAxisComparisonChart alignment={timeAlignment} items={successful.map((item) => ({ config: item.config, device: item.device, series: item.series! }))} />
-                : <RelativeComparisonChart alignment={timeAlignment} method={chartMode} items={successful.map((item) => ({ config: item.config, device: item.device, series: item.series! }))} />
+                ? <MultiAxisComparisonChart alignment={timeAlignment} items={successful.map((item) => ({ config: item.config, displayName: item.displayName, series: item.series! }))} />
+                : <RelativeComparisonChart alignment={timeAlignment} method={chartMode} items={successful.map((item) => ({ config: item.config, displayName: item.displayName, series: item.series! }))} />
             ) : (
-              <StateView type="empty" title="当前条件没有可对比的数据" description="可以调整设备、数据要素或时间范围后重新搜索。" />
+              <StateView type="empty" title="当前条件没有可对比的数据" description="可以调整设备、节点、数据要素或时间范围后重新搜索。" />
             )}
           </Panel>
           <Panel className="section-gap">
@@ -436,7 +476,8 @@ export function DataComparisonPage() {
 function ComparisonCondition({
   value,
   workspaceId,
-  devices,
+  allDevices,
+  comparableDevices,
   index,
   onChange,
   onDuplicate,
@@ -445,42 +486,206 @@ function ComparisonCondition({
 }: {
   value: ComparisonDraft;
   workspaceId: string;
-  devices: Device[];
+  allDevices: Device[];
+  comparableDevices: Device[];
   index: number;
   onChange: (patch: Partial<ComparisonDraft>) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   removable: boolean;
 }) {
-  const streams = useQuery({
-    queryKey: workspaceQueryKey(workspaceId, "comparison-streams", value.deviceId),
-    queryFn: () => api.dataStreams.list(value.deviceId),
-    enabled: Boolean(value.deviceId),
+  const directDevice = allDevices.find((item) => item.id === value.deviceId);
+  const selectedGateway = useMemo(() => {
+    if (value.gatewayId) {
+      return comparableDevices.find((item) => item.id === value.gatewayId);
+    }
+    if (isGatewayDevice(directDevice)) return directDevice;
+    return undefined;
+  }, [value.gatewayId, comparableDevices, directDevice]);
+
+  const nodesQuery = useQuery({
+    queryKey: workspaceQueryKey(workspaceId, "comparison-nodes", selectedGateway?.id ?? ""),
+    queryFn: () => api.devices.nodes(selectedGateway!.id, "all"),
+    enabled: Boolean(selectedGateway),
+    staleTime: 60_000,
   });
-  const metrics = useMemo(
-    () => (streams.data?.items ?? []).filter((item) => item.type === "telemetry" && item.status === "active" && (isMeasurement(item) || item.id === value.streamId)),
-    [streams.data?.items, value.streamId],
-  );
+
+  const sortedNodes = useMemo<GatewayNode[]>(() => {
+    const raw = nodesQuery.data?.items ?? [];
+    return [...raw].sort((a, b) => {
+      const aCurrent = isCurrentGatewayNode(a) ? 0 : 1;
+      const bCurrent = isCurrentGatewayNode(b) ? 0 : 1;
+      return aCurrent - bCurrent;
+    });
+  }, [nodesQuery.data?.items]);
+
+  const selectedNode = useMemo<GatewayNode | undefined>(() => {
+    if (!selectedGateway || !sortedNodes.length) return undefined;
+    if (value.nodeKey) {
+      const byKey = sortedNodes.find((node) => node.key === value.nodeKey);
+      if (byKey) return byKey;
+    }
+    if (value.streamId) {
+      const byStream = sortedNodes.find((node) =>
+        node.streams.some((stream) => stream.id === value.streamId),
+      );
+      if (byStream) return byStream;
+    }
+    return sortedNodes.find((node) =>
+      node.streams.some((stream) => stream.type === "telemetry" && stream.status === "active" && isMeasurement(stream)),
+    ) ?? sortedNodes[0];
+  }, [selectedGateway, sortedNodes, value.nodeKey, value.streamId]);
+
+  // Keep draft synced when a gateway is chosen and its nodes resolve.
+  useEffect(() => {
+    if (!selectedGateway || !nodesQuery.isSuccess || !selectedNode) return;
+    const expectedDeviceId =
+      selectedNode.target.kind === "device" ? selectedNode.target.device_id : selectedGateway.id;
+    const expectedNodeKey = selectedNode.key;
+    const expectedNodeLabel = selectedNode.name;
+    if (
+      value.gatewayId !== selectedGateway.id ||
+      value.deviceId !== expectedDeviceId ||
+      value.nodeKey !== expectedNodeKey ||
+      value.nodeLabel !== expectedNodeLabel
+    ) {
+      onChange({
+        gatewayId: selectedGateway.id,
+        deviceId: expectedDeviceId,
+        nodeKey: expectedNodeKey,
+        nodeLabel: expectedNodeLabel,
+      });
+    }
+  }, [
+    selectedGateway,
+    nodesQuery.isSuccess,
+    selectedNode,
+    value.gatewayId,
+    value.deviceId,
+    value.nodeKey,
+    value.nodeLabel,
+  ]);
+
+  // For LoRaWAN V2 gateway nodes, streams are already scoped to that exact node on selectedNode.streams.
+  // For standalone/carbon or THCPN child devices, fetch via api.dataStreams.list(targetDeviceId).
+  const isLoRaNode = Boolean(selectedGateway && selectedNode?.target.kind === "gateway_node");
+  const streamFetchDeviceId = selectedGateway
+    ? selectedNode?.target.kind === "device"
+      ? selectedNode.target.device_id
+      : ""
+    : value.deviceId;
+
+  const streams = useQuery({
+    queryKey: workspaceQueryKey(workspaceId, "comparison-streams", streamFetchDeviceId),
+    queryFn: () => api.dataStreams.list(streamFetchDeviceId),
+    enabled: Boolean(streamFetchDeviceId),
+  });
+
+  const metrics = useMemo<DataStream[]>(() => {
+    const raw = isLoRaNode ? (selectedNode?.streams ?? []) : (streams.data?.items ?? []);
+    return raw.filter(
+      (item) => item.type === "telemetry" && item.status === "active" && (isMeasurement(item) || item.id === value.streamId),
+    );
+  }, [isLoRaNode, selectedNode?.streams, streams.data?.items, value.streamId]);
+
+  const streamsReady = isLoRaNode ? nodesQuery.isSuccess : streams.isSuccess;
+  const streamsLoading = selectedGateway
+    ? nodesQuery.isLoading || (!isLoRaNode && Boolean(streamFetchDeviceId) && streams.isLoading)
+    : streams.isLoading;
 
   useEffect(() => {
-    if (!streams.isSuccess) return;
+    if (!streamsReady) return;
     const nextStreamId = metrics.some((item) => item.id === value.streamId)
       ? value.streamId
       : metrics[0]?.id ?? "";
     if (nextStreamId !== value.streamId) onChange({ streamId: nextStreamId });
-  }, [metrics, streams.isSuccess, value.streamId]);
+  }, [metrics, streamsReady, value.streamId]);
+
+  const comboboxDevices = useMemo(() => {
+    if (directDevice && !isComparableTopLevel(directDevice) && !value.gatewayId) {
+      return [directDevice, ...comparableDevices];
+    }
+    return comparableDevices;
+  }, [directDevice, comparableDevices, value.gatewayId]);
+
+  const handleSelectTopDevice = (nextDeviceId: string) => {
+    const picked = comboboxDevices.find((item) => item.id === nextDeviceId);
+    if (isGatewayDevice(picked)) {
+      onChange({
+        gatewayId: nextDeviceId,
+        deviceId: nextDeviceId,
+        nodeKey: "",
+        nodeLabel: undefined,
+        streamId: "",
+      });
+    } else {
+      onChange({
+        gatewayId: undefined,
+        deviceId: nextDeviceId,
+        nodeKey: undefined,
+        nodeLabel: undefined,
+        streamId: "",
+      });
+    }
+  };
+
+  const handleSelectNode = (nextNodeKey: string) => {
+    const node = sortedNodes.find((item) => item.key === nextNodeKey);
+    if (!node || !selectedGateway) return;
+    const nextDeviceId = node.target.kind === "device" ? node.target.device_id : selectedGateway.id;
+    onChange({
+      gatewayId: selectedGateway.id,
+      deviceId: nextDeviceId,
+      nodeKey: node.key,
+      nodeLabel: node.name,
+      streamId: "",
+    });
+  };
 
   return (
     <div className="comparison-condition-row">
       <div className="comparison-index">{index + 1}</div>
-      <div className="comparison-field comparison-device-field">
+      <div className="comparison-field comparison-device-field" style={{ display: "grid", gap: 6 }}>
         <span className="field-label comparison-mobile-label">设备</span>
-        <DeviceCombobox devices={devices} value={value.deviceId} includeNodes className="comparison-device-control" ariaLabel="搜索对比设备" onChange={(deviceId) => onChange({ deviceId, streamId: "" })} />
+        <DeviceCombobox
+          devices={comboboxDevices}
+          value={selectedGateway?.id ?? value.deviceId}
+          includeNodes={false}
+          className="comparison-device-control"
+          ariaLabel="搜索对比设备"
+          onChange={handleSelectTopDevice}
+        />
+        {selectedGateway && (
+          <SelectInput
+            aria-label={`选择 ${selectedGateway.name} 下的节点`}
+            value={selectedNode?.key ?? ""}
+            disabled={nodesQuery.isLoading || !sortedNodes.length}
+            onChange={(event) => handleSelectNode(event.target.value)}
+          >
+            {nodesQuery.isLoading ? (
+              <option value="">正在加载节点…</option>
+            ) : !sortedNodes.length ? (
+              <option value="">该网关暂无节点</option>
+            ) : (
+              sortedNodes.map((node) => (
+                <option key={node.key} value={node.key}>
+                  {nodeOptionLabel(node)}
+                  {!isCurrentGatewayNode(node) ? "（历史）" : ""}
+                  {node.product_name ? ` · ${node.product_name}` : ""}
+                </option>
+              ))
+            )}
+          </SelectInput>
+        )}
       </div>
       <label className="comparison-field">
         <span className="field-label comparison-mobile-label">数据要素</span>
-        <SelectInput value={value.streamId} disabled={streams.isLoading || !metrics.length} onChange={(event) => onChange({ streamId: event.target.value })}>
-          <option value="">{streams.isLoading ? "加载中…" : metrics.length ? "选择要素" : "无可用要素"}</option>
+        <SelectInput
+          value={value.streamId}
+          disabled={streamsLoading || !metrics.length}
+          onChange={(event) => onChange({ streamId: event.target.value })}
+        >
+          <option value="">{streamsLoading ? "加载中…" : metrics.length ? "选择要素" : "无可用要素"}</option>
           {metrics.map((item) => (
             <option key={item.id} value={item.id}>
               {item.computed ? "fx · " : ""}{item.name}{!isMeasurement(item) && ` · ${streamPurposeLabel(item)}`}{item.unit ? `（${item.unit}）` : ""}
@@ -504,7 +709,7 @@ function ComparisonCondition({
   );
 }
 
-function MultiAxisComparisonChart({ items, alignment }: { items: { config: ComparisonDraft; device?: Device; series: TelemetrySeries }[]; alignment: "time" | "progress" }) {
+function MultiAxisComparisonChart({ items, alignment }: { items: { config: ComparisonDraft; displayName: string; series: TelemetrySeries }[]; alignment: "time" | "progress" }) {
   const { data, units } = useMemo(() => {
     const byUnit = new Map<string, typeof items>();
     const rows = new Map<number, Record<string, number>>();
@@ -575,7 +780,7 @@ function MultiAxisComparisonChart({ items, alignment }: { items: { config: Compa
   </div>;
 }
 
-function RelativeComparisonChart({ items, method, alignment }: { items: { config: ComparisonDraft; device?: Device; series: TelemetrySeries }[]; method: "minmax" | "zscore"; alignment: "time" | "progress" }) {
+function RelativeComparisonChart({ items, method, alignment }: { items: { config: ComparisonDraft; displayName: string; series: TelemetrySeries }[]; method: "minmax" | "zscore"; alignment: "time" | "progress" }) {
   const data = useMemo(() => {
     const rows = new Map<number, Record<string, number>>();
     items.forEach((item) => {
@@ -654,7 +859,7 @@ function ComparisonTooltip({
     value?: number;
     payload?: Record<string, number>;
   }>;
-  items: { config: ComparisonDraft; device?: Device; series: TelemetrySeries }[];
+  items: { config: ComparisonDraft; displayName: string; series: TelemetrySeries }[];
   mode: "raw" | "minmax" | "zscore";
 }) {
   if (!active || !payload?.length) return null;
@@ -683,7 +888,7 @@ function ComparisonTooltip({
         <div key={item.config.id}>
           <i style={{ background: entry.color }} />
           <span>
-            <b>{item.device?.name ?? "设备"} · {item.series.name}</b>
+            <b>{item.displayName} · {item.series.name}</b>
             <small>{formatExactTime(time)}</small>
           </span>
           <em>
@@ -700,14 +905,14 @@ function ComparisonTooltip({
   );
 }
 
-function ComparisonLegend({ items }: { items: { config: ComparisonDraft; device?: Device; series: TelemetrySeries }[] }) {
-  return <div className="comparison-legend">{items.map((item, index) => <div key={item.config.id}><i style={{ background: colors[index % colors.length] }} /><span><strong>{item.device?.name ?? "设备"}</strong> · {item.series.name}</span><small>{formatTime(item.config.startTime)} 至 {formatTime(item.config.endTime)}</small></div>)}</div>;
+function ComparisonLegend({ items }: { items: { config: ComparisonDraft; displayName: string; series: TelemetrySeries }[] }) {
+  return <div className="comparison-legend">{items.map((item, index) => <div key={item.config.id}><i style={{ background: colors[index % colors.length] }} /><span><strong>{item.displayName}</strong> · {item.series.name}</span><small>{formatTime(item.config.startTime)} 至 {formatTime(item.config.endTime)}</small></div>)}</div>;
 }
 
-function ComparisonStatistics({ items }: { items: { config: ComparisonDraft; device?: Device; query: { isLoading: boolean; error: unknown }; series?: TelemetrySeries }[] }) {
+function ComparisonStatistics({ items }: { items: { config: ComparisonDraft; displayName: string; query: { isLoading: boolean; error: unknown }; series?: TelemetrySeries }[] }) {
   return <div className="table-wrap"><Table className="data-table comparison-table"><thead><tr><th>对比项</th><th>时间范围</th><th>数据量</th><th>最新值</th><th>平均值</th><th>最小 / 最大</th></tr></thead><tbody>{items.map((item, index) => {
     const stats = comparisonStatistic(item.series);
     const unit = item.series?.unit ? ` ${item.series.unit}` : "";
-    return <tr key={item.config.id}><td><div className="comparison-table-title"><i style={{ background: colors[index % colors.length] }} /><div><strong>{item.device?.name ?? item.config.deviceId}</strong><small>{item.series?.name ?? "数据要素"}</small></div></div></td><td>{formatTime(item.config.startTime)}<small>至 {formatTime(item.config.endTime)}</small></td>{item.query.isLoading ? <td colSpan={4}>正在加载…</td> : item.query.error ? <td colSpan={4}><Alert variant="destructive" className="comparison-query-alert"><AlertTitle>数据查询失败</AlertTitle><AlertDescription><p>{formatApiError(item.query.error).message}</p></AlertDescription></Alert></td> : stats ? <><td>{stats.count.toLocaleString(document.documentElement.lang || "zh-CN")}</td><td>{formatNumber(stats.latest)}{unit}</td><td>{formatNumber(stats.average)}{unit}</td><td>{formatNumber(stats.min)} / {formatNumber(stats.max)}{unit}</td></> : <td colSpan={4}>暂无数据</td>}</tr>;
+    return <tr key={item.config.id}><td><div className="comparison-table-title"><i style={{ background: colors[index % colors.length] }} /><div><strong>{item.displayName}</strong><small>{item.series?.name ?? "数据要素"}</small></div></div></td><td>{formatTime(item.config.startTime)}<small>至 {formatTime(item.config.endTime)}</small></td>{item.query.isLoading ? <td colSpan={4}>正在加载…</td> : item.query.error ? <td colSpan={4}><Alert variant="destructive" className="comparison-query-alert"><AlertTitle>数据查询失败</AlertTitle><AlertDescription><p>{formatApiError(item.query.error).message}</p></AlertDescription></Alert></td> : stats ? <><td>{stats.count.toLocaleString(document.documentElement.lang || "zh-CN")}</td><td>{formatNumber(stats.latest)}{unit}</td><td>{formatNumber(stats.average)}{unit}</td><td>{formatNumber(stats.min)} / {formatNumber(stats.max)}{unit}</td></> : <td colSpan={4}>暂无数据</td>}</tr>;
   })}</tbody></Table></div>;
 }

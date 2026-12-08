@@ -45,19 +45,21 @@ export function iconifyIconUrl(icon?: string, color = "#176f58") {
   return match ? `https://api.iconify.design/${match[1]}/${match[2]}.svg?color=${encodeURIComponent(color)}` : "";
 }
 
-export function tiandituImageryStyle(token: string): StyleSpecification {
+export function tiandituImageryStyle(token: string, maxzoom = 17): StyleSpecification {
   const tiles = (layer: "img" | "cia") => Array.from({ length: 8 }, (_, index) =>
     `https://t${index}.tianditu.gov.cn/${layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILECOL={x}&TILEROW={y}&TILEMATRIX={z}&tk=${encodeURIComponent(token)}`,
   );
   return {
     version: 8,
     sources: {
-      imagery: { type: "raster", tiles: tiles("img"), tileSize: 256, attribution: "天地图 GS(2024)0650号" },
-      labels: { type: "raster", tiles: tiles("cia"), tileSize: 256 },
+      // Cap source maxzoom at 17 (Tianditu national coverage ceiling for rural/forest regions)
+      // so MapLibre smoothly overzooms the last real imagery tiles instead of requesting blank "无影像" tiles.
+      imagery: { type: "raster", tiles: tiles("img"), tileSize: 256, maxzoom, attribution: "天地图 GS(2024)0650号" },
+      labels: { type: "raster", tiles: tiles("cia"), tileSize: 256, maxzoom },
     },
     layers: [
-      { id: "tianditu-imagery", type: "raster", source: "imagery" },
-      { id: "tianditu-labels", type: "raster", source: "labels" },
+      { id: "tianditu-imagery", type: "raster", source: "imagery", paint: { "raster-resampling": "linear" } },
+      { id: "tianditu-labels", type: "raster", source: "labels", paint: { "raster-resampling": "linear" } },
     ],
   };
 }

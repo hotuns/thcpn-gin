@@ -120,6 +120,9 @@
 .processing-input-row.without-device {
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 2.2fr);
 }
+.processing-input-row.has-node {
+  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr);
+}
 .processing-input-binding .processing-input-row {
   border: 0;
 }

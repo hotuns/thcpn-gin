@@ -9,7 +9,7 @@
   .processing-plan-review > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; cursor: pointer; }
   .processing-editor .processing-actions { position: sticky; bottom: 0; background: var(--panel); padding-bottom: calc(12px + var(--mobile-safe-bottom)); }
   .processing-editor .form-grid.two,
-  .processing-editor :is(.processing-input-row, .processing-input-row.without-device) { grid-template-columns: minmax(0, 1fr); }
+  .processing-editor :is(.processing-input-row, .processing-input-row.without-device, .processing-input-row.has-node) { grid-template-columns: minmax(0, 1fr); }
   .processing-detail-summary, .processing-config-overview, .processing-config-inputs,
   .processing-outcome-media-grid, .processing-result-layout.has-visuals, .processing-result-layout.no-visuals { grid-template-columns: minmax(0, 1fr); }
   .processing-config-toggle, .processing-execution > summary, .processing-outcome-toolbar,

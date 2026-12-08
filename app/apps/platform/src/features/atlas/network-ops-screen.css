@@ -303,7 +303,7 @@
 
 .nops-lg-gw { width: 8px; height: 8px; border-radius: 999px; background: var(--nops-copper); display: inline-block; }
 .nops-lg-node { width: 8px; height: 8px; border-radius: 999px; background: var(--nops-cyan); display: inline-block; }
-.nops-lg-arc { width: 14px; height: 2px; background: linear-gradient(90deg, var(--nops-cyan), var(--nops-copper)); display: inline-block; }
+.nops-lg-arc { width: 16px; height: 0; border-top: 1.5px dashed rgba(52, 211, 153, 0.72); display: inline-block; }
 
 /* ---- Lower Stage: Full-Width 3-Column Tactical Command Dock ---- */
 .nops-dock {

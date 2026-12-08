@@ -18,6 +18,14 @@ export function parseNodeTimeSchedule(content: string): NodeTimeSchedule {
   return { valid: true, minutes, hours, times: hours.flatMap(hour => minutes.map(minute => `${pad(hour)}:${pad(minute)}`)) };
 }
 
+export function formatNodeTimeSchedule(minutes: number[], hours: number[]): string {
+  const uniqueMinutes = [...new Set(minutes)].filter((m) => Number.isInteger(m) && m >= 0 && m <= 59).sort((a, b) => a - b);
+  const uniqueHours = [...new Set(hours)].filter((h) => Number.isInteger(h) && h >= 0 && h <= 23).sort((a, b) => a - b);
+  const minPart = uniqueMinutes.length === 60 ? "*" : uniqueMinutes.join(",");
+  const hourPart = uniqueHours.length === 24 ? "*" : uniqueHours.join(",");
+  return `${minPart} ${hourPart}`;
+}
+
 export function describeNodeTimeSchedule(content: string, locale = "zh-CN"): string {
   const schedule = parseNodeTimeSchedule(content);
   const zh = locale.startsWith("zh");

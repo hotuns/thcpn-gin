@@ -205,8 +205,6 @@
   gap: 7px;
   padding: 9px 10px 10px;
 }
-.map-product-select { width: min(100%, 280px); min-width: 0; }
-.device-map-filters .map-product-select { grid-column: 1 / -1; width: 100%; grid-row: 2; }
 .device-map-filters select {
   width: 100%;
   height: 31px;

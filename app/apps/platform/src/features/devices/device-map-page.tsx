@@ -1,8 +1,7 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, Leaf, LocateFixed, MapPinned, Minus, Plus, Satellite, SlidersHorizontal, X } from "lucide-react";
-import { MapProductSelect } from "../../shared/data/map-product-select";
-import { api, mapDeviceProduct, matchesDeviceProduct, deviceTopologyRoleLabel, formatApiError, type DeviceMapItem, type DeviceTaxonomyTerm } from "@thcpn/api";
+import { api, deviceTopologyRoleLabel, formatApiError, type DeviceMapItem, type DeviceTaxonomyTerm } from "@thcpn/api";
 import { DeviceMap, iconifyIconUrl, tiandituImageryStyle } from "@thcpn/device-map";
 import { Button, StateView, Switch } from "../../shared/ui";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
@@ -21,7 +20,6 @@ export function DeviceMapPage() {
   const [readyMap, setReadyMap] = useState<LibreMap | null>(null);
   const { currentId, current } = useWorkspace();
   const [includeChildren, setIncludeChildren] = useState(false);
-  const [product, setProduct] = useState("");
   const [ecosystem, setEcosystem] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [consoleCollapsed, setConsoleCollapsed] = useState(
@@ -39,8 +37,8 @@ export function DeviceMapPage() {
   const terms = catalog.data?.items ?? [];
   const rows = useMemo(
     () => (query.data?.items ?? []).filter((item) =>
-      (!ecosystem || item.environment.ecosystem?.id === ecosystem) && matchesDeviceProduct(mapDeviceProduct(item), product)),
-    [query.data, ecosystem, product],
+      !ecosystem || item.environment.ecosystem?.id === ecosystem),
+    [query.data, ecosystem],
   );
   const token = import.meta.env.VITE_TIANDITU_TOKEN?.trim();
   const mapStyle = useMemo(() => token ? tiandituImageryStyle(token) : undefined, [token]);
@@ -78,7 +76,6 @@ export function DeviceMapPage() {
         </div>
         <div className="device-map-filters" data-onboarding="map-filters">
           <MapDeviceTypeSelect value={ecosystem} options={terms.filter((term) => term.kind === "ecosystem")} onChange={setEcosystem} />
-          <MapProductSelect devices={query.data?.items ?? []} includeNodes={includeChildren} value={product} onChange={setProduct} />
           <label className="device-map-child-toggle">
             <Switch checked={includeChildren} onCheckedChange={setIncludeChildren} aria-label="显示子节点" />
             <span>显示子节点</span>

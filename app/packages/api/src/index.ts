@@ -1024,6 +1024,8 @@ export const api = {
     updateNodeLocation: (id: string, index: number, location: {latitude: number | null; longitude: number | null}) => jsonRequest(`/api/v1/devices/${encodeURIComponent(id)}/nodes/${index}/location`, "PATCH", location),
     renameNode: (id: string, index: number, name: string) => jsonRequest<{name: string; custom_name: string}>(`/api/v1/devices/${encodeURIComponent(id)}/nodes/${index}`, "PATCH", {name}),
     nodeTimeConfig: (id: string, index: number) => request<LoRaWANV2TimeConfig | null>(`/api/v1/devices/${encodeURIComponent(id)}/nodes/${index}/time-config`),
+    updateNodeTimeConfig: (id: string, index: number, content: string) =>
+      jsonRequest<LoRaWANV2TimeConfig>(`/api/v1/devices/${encodeURIComponent(id)}/nodes/${index}/time-config`, "PATCH", { content }),
     nodeTimeConfigs: (id: string, index: number) => request<LoRaWANV2TimeConfig[]>(`/api/v1/devices/${encodeURIComponent(id)}/nodes/${index}/time-configs`),
     nodeTimeConfigDetail: (id: string, index: number, configId: number) => request<LoRaWANV2TimeConfig>(`/api/v1/devices/${encodeURIComponent(id)}/nodes/${index}/time-configs/${configId}`),
     lorawanConnection: (id:string) => request<LoRaWANGatewayConnection>(`/api/v1/devices/${encodeURIComponent(id)}/lorawan-v2/connection`),

@@ -652,8 +652,23 @@ func (s *Service) validateDeviceSystems(ctx context.Context, sources []SourceInp
 			system = "standard"
 		case "gateway_node":
 			system = "group"
+		case "gateway":
+			if source.SourceType == "data_stream" {
+				var isLoRaNodeStream bool
+				if err := s.db.QueryRow(ctx, `SELECT EXISTS (
+					SELECT 1 FROM data_stream_bindings
+					WHERE data_stream_id = $1 AND adapter_code = 'lorawan_v2' AND adapter_config_json ? 'node_index'
+				)`, source.SourceID).Scan(&isLoRaNodeStream); err != nil {
+					return apperr.Wrap(apperr.KindInternal, "check gateway node stream binding", err)
+				}
+				if isLoRaNodeStream {
+					system = "group"
+					break
+				}
+			}
+			return apperr.New(apperr.KindInvalidArgument, "数据集只支持独立站或组网站节点")
 		default:
-			return apperr.New(apperr.KindInvalidArgument, "数据集只支持标准站或组网站节点")
+			return apperr.New(apperr.KindInvalidArgument, "数据集只支持独立站或组网站节点")
 		}
 		systems[system] = struct{}{}
 	}

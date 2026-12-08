@@ -36,7 +36,11 @@ export type DatasetPrefill = {
 
 export const datasetDeviceSystem = (item?: JsonRecord) => {
   const type = String(item?.device_type ?? "");
-  return type === "standalone" ? "standard" : type === "gateway_node" ? "group" : "";
+  return type === "standalone"
+    ? "standard"
+    : type === "gateway" || type === "gateway_node"
+      ? "group"
+      : "";
 };
 
 export const localTime = (input: Date | string) => {

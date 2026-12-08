@@ -509,6 +509,8 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.GET("/devices/:device_id/nodes/:node_index/time-configs", dataSourceHandler.AdminDeviceLoRaWANV2TimeConfig)
 	admin.GET("/devices/:device_id/nodes/:node_index/time-configs/:config_id", dataSourceHandler.AdminDeviceLoRaWANV2TimeConfig)
 	authed.GET("/devices/:device_id/nodes/:node_index/time-config", dataSourceHandler.DeviceLoRaWANV2TimeConfig)
+	authed.PATCH("/devices/:device_id/nodes/:node_index/time-config", dataSourceHandler.UpdateDeviceLoRaWANV2TimeConfig)
+	authed.POST("/devices/:device_id/nodes/:node_index/time-config", dataSourceHandler.UpdateDeviceLoRaWANV2TimeConfig)
 	authed.GET("/devices/:device_id/nodes/:node_index/time-configs", dataSourceHandler.DeviceLoRaWANV2TimeConfig)
 	authed.GET("/devices/:device_id/nodes/:node_index/time-configs/:config_id", dataSourceHandler.DeviceLoRaWANV2TimeConfig)
 	admin.POST("/devices/:device_id/source-config/:config_kind", dataSourceHandler.AdminDeviceSourceConfig)

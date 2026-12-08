@@ -3,9 +3,9 @@ import { AdminDeviceBulkEdit } from "./admin-device-bulk-edit";
 import { useMemo, useState } from "react";
 import type { Key } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Select, TreeSelect, Space, Switch, Table, Tabs, Tag } from "antd";
+import { Button, Select, Space, Switch, Table, Tabs, Tag } from "antd";
 import { MapPin, RefreshCw, Tags } from "lucide-react";
-import { api, deviceProductFilters, matchesDeviceProduct, mapDeviceProduct, formatApiError, type DeviceMapItem, type DeviceTaxonomyTerm } from "@thcpn/api";
+import { api, formatApiError, type DeviceMapItem, type DeviceTaxonomyTerm } from "@thcpn/api";
 import { DeviceMap, iconifyIconUrl, tiandituImageryStyle } from "@thcpn/device-map";
 import { PageHeader, Panel, StateView } from "@thcpn/ui";
 
@@ -14,11 +14,9 @@ const name = (term?: DeviceTaxonomyTerm) => term?.name_zh ?? "未分类";
 export function AdminDeviceInsightsPage() {
   const [includeChildren, setIncludeChildren] = useState(false);
   const [ecosystem, setEcosystem] = useState<string>();
-  const [product, setProduct] = useState<string>();
   const [selected, setSelected] = useState<Key[]>([]);
   const mapQuery = useQuery({ queryKey: ["admin", "device-map", includeChildren], queryFn: () => api.admin.deviceMap(includeChildren) });
   const catalogQuery = useQuery({ queryKey: ["admin", "device-taxonomy"], queryFn: api.admin.deviceTaxonomy });
-  const productQuery = useQuery({ queryKey: ["admin", "product-catalog"], queryFn: api.admin.productCatalog });
   const terms = catalogQuery.data?.items ?? [];
   const token = import.meta.env.VITE_TIANDITU_TOKEN?.trim();
   const mapStyle = useMemo(() => token ? tiandituImageryStyle(token) : undefined, [token]);
@@ -26,10 +24,9 @@ export function AdminDeviceInsightsPage() {
     () => terms.filter((term) => term.kind === "ecosystem" && term.status === "active").map((term) => ({ value: term.id, label: term.name_zh })),
     [terms],
   );
-  const productOptions = useMemo(() => deviceProductFilters((mapQuery.data?.items ?? []).map(mapDeviceProduct), productQuery.data, "zh-CN", includeChildren), [mapQuery.data, productQuery.data, includeChildren]);
   const rows = useMemo(
-    () => (mapQuery.data?.items ?? []).filter((item) => (!ecosystem || item.environment.ecosystem?.id === ecosystem) && matchesDeviceProduct(mapDeviceProduct(item), product ?? "")),
-    [mapQuery.data, ecosystem, product],
+    () => (mapQuery.data?.items ?? []).filter((item) => !ecosystem || item.environment.ecosystem?.id === ecosystem),
+    [mapQuery.data, ecosystem],
   );
   const stats = {
     total: rows.length,
@@ -41,8 +38,8 @@ export function AdminDeviceInsightsPage() {
     <PageHeader
       eyebrow="Assets / geography"
       title="设备地图与分类"
-      description="按生态分类和产品型号统计设备资产，并查看精确空间分布。"
-      actions={<Button icon={<RefreshCw size={14} />} onClick={() => void Promise.all([mapQuery.refetch(), catalogQuery.refetch(), productQuery.refetch()])}>刷新</Button>}
+      description="按生态分类统计设备资产，并查看精确空间分布。"
+      actions={<Button icon={<RefreshCw size={14} />} onClick={() => void Promise.all([mapQuery.refetch(), catalogQuery.refetch()])}>刷新</Button>}
     />
     <div className="device-insight-stats">{[["设备", stats.total], ["已定位", stats.located], ["未定位", stats.unlocated], ["未分类", stats.unclassified]].map(([label, value]) => <Panel key={label}><span>{label}</span><strong>{value}</strong></Panel>)}</div>
     <Panel className="device-insight-panel">
@@ -53,7 +50,6 @@ export function AdminDeviceInsightsPage() {
           children: <>
             <div className="device-insight-toolbar">
               <Select allowClear showSearch optionFilterProp="label" placeholder="全部生态分类" value={ecosystem} options={ecosystemOptions} onChange={setEcosystem} />
-              <TreeSelect className="admin-device-product-filter" allowClear showSearch treeNodeFilterProp="label" fieldNames={{ label: "label", value: "value", children: "children" }} aria-label="产品系列或型号" placeholder="全部产品系列 / 型号" value={product} treeData={[{ value: "unset", label: "未设置产品型号" }, ...productOptions]} onChange={id => { setProduct(id); setSelected([]); }} />
               <label><Switch checked={includeChildren} onChange={setIncludeChildren} /> 显示子节点</label>
               {selected.length ? <AdminDeviceBulkEdit devices={rows.filter(item => selected.includes(item.device_id)).map(item => ({ id: item.device_id, name: item.name }))} disabled={false} onSaved={async failed => { setSelected(failed); await mapQuery.refetch(); }} /> : null}
             </div>

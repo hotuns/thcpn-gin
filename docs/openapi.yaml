@@ -137,6 +137,30 @@ paths:
           content:
             application/json:
               schema: {oneOf: [{$ref: "#/components/schemas/LoRaWANV2TimeConfig"}, {type: "null"}]}
+    patch:
+      tags: [Devices]
+      operationId: updateDeviceLoRaWANNodeTimeConfig
+      summary: Update LoRaWAN V2 node collection time schedule
+      description: Requires device configure permission (non-demo). Validates two-field schedule "<minutes> <hours>" and writes to LoRaWAN V2 source.
+      parameters: *loraNodeTimeParams
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content: {type: string, description: "Daily schedule '<minutes> <hours>', e.g. '0,30 *' or '0 8,12,18'"}
+      responses:
+        "200":
+          description: Saved node time configuration
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LoRaWANV2TimeConfig"}
+        "400": {$ref: "#/components/responses/InvalidArgument"}
+        "403": {$ref: "#/components/responses/PermissionDenied"}
+        "404": {$ref: "#/components/responses/NotFound"}
   /api/v1/admin/devices/{device_id}/nodes/{node_index}/time-config:
     get: *loraNodeTimeLatest
   /api/v1/devices/{device_id}/nodes/{node_index}/time-configs:

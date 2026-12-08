@@ -214,7 +214,7 @@ export function SamplingProfilePanel({ deviceId, workspaceId, carbon = false }: 
         <div className="sampling-summary"><Clock3 size={15} /> <span>{displayedSummary}</span></div>
         {mode === "custom" && (!current.advanced || advancedOverride) && (
           <div className="sampling-custom-grid">
-            {!carbon && <section>
+            <section>
               <h3>数据采集频率</h3>
               <div className="minute-tags">
                 {dataMinutes.map((minute) => (
@@ -227,8 +227,8 @@ export function SamplingProfilePanel({ deviceId, workspaceId, carbon = false }: 
               <div className="hour-grid">
                 {allHours.map((hour) => <button key={hour} type="button" disabled={!current.can_edit} className={dataHours.includes(hour) ? "active" : ""} onClick={() => toggleScheduleHour(hour, setDataHours)}>{String(hour).padStart(2, "0")}:00</button>)}
               </div>
-            </section>}
-            {!carbon && <section>
+            </section>
+            <section>
               <h3>数据上传频率</h3>
               <div className="minute-tags">
                 {uploadMinutes.map((minute) => (
@@ -241,21 +241,21 @@ export function SamplingProfilePanel({ deviceId, workspaceId, carbon = false }: 
               <div className="hour-grid">
                 {allHours.map((hour) => <button key={hour} type="button" disabled={!current.can_edit} className={uploadHours.includes(hour) ? "active" : ""} onClick={() => toggleScheduleHour(hour, setUploadHours)}>{String(hour).padStart(2, "0")}:00</button>)}
               </div>
-            </section>}
-            <section>
+            </section>
+            {!carbon && <section>
               <h3>图片采集</h3>
               <label className="field sampling-image-minute"><span className="field-label">每次采集的分钟</span><Input type="number" min={0} max={59} disabled={!current.can_edit} value={imageMinute} onChange={(event) => { setMode("custom"); setAdvancedOverride(true); setImageMinute(Number(event.target.value)); }} /></label>
               <div className="hour-grid">
                 {Array.from({ length: 24 }, (_, hour) => <button key={hour} type="button" disabled={!current.can_edit} className={imageHours.includes(hour) ? "active" : ""} onClick={() => toggleHour(hour)}>{String(hour).padStart(2, "0")}:00</button>)}
               </div>
-            </section>
-            <section>
+            </section>}
+            {!carbon && <section>
               <h3>图片上传频率</h3>
               <label className="field sampling-image-minute"><span className="field-label">每次上传的分钟</span><Input type="number" min={0} max={59} disabled={!current.can_edit} value={imageUploadMinute} onChange={(event) => { setMode("custom"); setAdvancedOverride(true); setImageUploadMinute(Number(event.target.value)); }} /></label>
               <div className="hour-grid">
                 {allHours.map((hour) => <button key={hour} type="button" disabled={!current.can_edit} className={imageUploadHours.includes(hour) ? "active" : ""} onClick={() => toggleScheduleHour(hour, setImageUploadHours)}>{String(hour).padStart(2, "0")}:00</button>)}
               </div>
-            </section>
+            </section>}
           </div>
         )}
         {message && <div className="command-note">{message}</div>}

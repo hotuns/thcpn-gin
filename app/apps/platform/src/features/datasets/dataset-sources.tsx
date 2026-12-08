@@ -55,6 +55,18 @@ export function SourceName({
     ),
     staleTime: 60_000,
   });
+  const resolvedStreamDevice = (listedDevice ?? streamDevice.data) as JsonRecord | undefined;
+  const isGatewayStream =
+    source.source_type === "data_stream" &&
+    String(resolvedStreamDevice?.device_type ?? "") === "gateway" &&
+    Boolean(stream.data?.device_id);
+  const gatewayNodes = useQuery({
+    queryKey: ["device", stream.data?.device_id, "nodes", "all", "source-name"],
+    queryFn: () => api.devices.nodes(stream.data!.device_id, "all"),
+    enabled: isGatewayStream,
+    staleTime: 60_000,
+  });
+
   if (source.source_type === "device") {
     const device = devices.find((item) => String(item.id) === source.source_id);
     return (
@@ -69,16 +81,21 @@ export function SourceName({
     return <span className="dataset-source-identity">正在加载数据来源…</span>;
   if (!stream.data)
     return <span className="dataset-source-identity">未命名数据指标</span>;
-  const device = listedDevice ?? streamDevice.data;
+  const device = resolvedStreamDevice;
   const deviceName = String(
     device?.name ?? device?.asset_no ?? "未知设备",
   );
   const assetNumber = device?.asset_no ? String(device.asset_no) : "";
+  const owningNode = isGatewayStream
+    ? (gatewayNodes.data?.items ?? []).find((node) =>
+        node.streams.some((item) => item.id === stream.data!.id),
+      )
+    : undefined;
   return (
     <span className="dataset-source-identity">
       <strong>
         {deviceName}
-        {assetNumber ? ` · ${assetNumber}` : ""}
+        {owningNode ? ` / ${owningNode.name}` : assetNumber ? ` · ${assetNumber}` : ""}
       </strong>
       <small>
         {stream.data.computed ? "fx · " : ""}

@@ -505,7 +505,7 @@
 }
 .pm-dot-gw { background: #1d6b4c; }
 .pm-dot-node { background: #0284c7; }
-.pm-dot-link { width: 12px; height: 2px; background: #1d6b4c; }
+.pm-dot-link { width: 14px; height: 0; border-top: 1.5px dashed #1d6b4c; }
 
 /* Dark obsidian analytical plot well inside crisp paper card for high-contrast curve legibility */
 .pm-chart-stage {
