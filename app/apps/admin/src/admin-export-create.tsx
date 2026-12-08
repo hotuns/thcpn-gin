@@ -74,7 +74,31 @@ export function AdminExportCreate({ open, onClose, onCreated, device, devices, d
   })) : [] });
   const targetsUnavailable = [...gatewayTargets, ...carbonTargets].some(result => !result.isSuccess);
 
+  const [imageSelection, setImageSelection] = useState<string[] | null>(null);
+  const canSelectImages = !carbon && !lora && selected.length > 0 &&
+    (format === "media_zip" || (format === "zip" && includeImages));
+  const customImages = canSelectImages && imageSelection !== null;
+  const imageDevices = selected.flatMap((item, index) => {
+    const id = deviceId(item);
+    if (!gateway || format !== "zip") return [{ id, owner: id, label: exportDeviceLabel(item) }];
+    return (gatewayTargets[index]?.data?.items ?? []).flatMap(node =>
+      node.target.kind === "device" && node.target.device_id && (!nodeSelections[id] || nodeSelections[id].includes(node.key))
+        ? [{ id: node.target.device_id, owner: id, label: nodeOptionLabel(node) }] : []);
+  });
+  const streams = useQueries({ queries: open && customImages ? imageDevices.map(({ id }) => ({
+    queryKey: ["admin", "device", id, "export-image-streams"],
+    queryFn: () => api.admin.deviceDataStreams(id),
+  })) : [] });
+  const imageOptions = streams.flatMap((query, index) => (query.data?.items ?? [])
+    .filter(stream => stream.type === "image" && stream.status === "active")
+    .map(stream => ({ owner: imageDevices[index].owner, value: stream.id,
+      label: [imageDevices[index].label, stream.name, stream.code].filter(Boolean).join(" · ") })));
+  const chosenImages = imageOptions.filter(option => imageSelection?.includes(option.value));
+  const imagesInvalid = customImages && (!chosenImages.length || streams.some(query => !query.isSuccess) ||
+    (!combinedStandardZip && selected.some(item => !chosenImages.some(option => option.owner === deviceId(item)))));
+
   function changeCategory(next: ExportCategory) {
+    setImageSelection(null);
     setCategory(next);
     setIds([]);
     setCreateError("");
@@ -89,7 +113,7 @@ export function AdminExportCreate({ open, onClose, onCreated, device, devices, d
   }
 
   async function create() {
-    if (!range || !selected.length || targetsUnavailable || busy) return;
+    if (!range || !selected.length || targetsUnavailable || imagesInvalid || busy) return;
     setCreateError("");
     setBusy(true);
     try {
@@ -109,7 +133,9 @@ export function AdminExportCreate({ open, onClose, onCreated, device, devices, d
             fields: fieldSelections[id] ?? carbonFields,
             deviceIds: combinedStandardZip ? selected.map(deviceId) : undefined,
           });
-          return { ...payload, request_config: { ...payload.request_config, data_phase: phase } };
+          const channelIds = chosenImages.filter(option => combinedStandardZip || option.owner === id).map(option => option.value);
+          return { ...payload, request_config: { ...payload.request_config, data_phase: phase,
+            ...(customImages ? { image_stream_ids: channelIds } : {}) } };
         } catch (err) {
           const description = formatApiError(err).message;
           throw new Error(multiDevice && !combinedStandardZip ? `${exportDeviceLabel(item)}：${description}` : description);
@@ -136,7 +162,7 @@ export function AdminExportCreate({ open, onClose, onCreated, device, devices, d
   return <Modal title="新建后台导出" open={open} width={720} onCancel={() => {
     if (!busy) { setCreateError(""); onClose(); }
   }} onOk={() => void create()} confirmLoading={busy} okText="创建任务"
-    okButtonProps={{ disabled: !selected.length || !range || targetsUnavailable }} destroyOnHidden styles={{ body: { maxHeight: "70vh", overflowY: "auto" } }}>
+    okButtonProps={{ disabled: !selected.length || !range || targetsUnavailable || imagesInvalid }} destroyOnHidden styles={{ body: { maxHeight: "70vh", overflowY: "auto" } }}>
     <Form layout="vertical" disabled={busy}>
       <Alert type="info" title="后台任务仅管理员可见" style={{ marginBottom: 16 }} />
       {createError && <Alert type="error" title="导出任务创建失败" description={createError} style={{ marginBottom: 16 }} />}
@@ -192,6 +218,18 @@ export function AdminExportCreate({ open, onClose, onCreated, device, devices, d
         {!lora && <Checkbox checked={includeImages} onChange={event => setIncludeImages(event.target.checked)}>{carbon ? "原始采样" : "采集图片"}</Checkbox>}
         {lora && <Checkbox checked={includeStatus} onChange={event => setIncludeStatus(event.target.checked)}>运行状态</Checkbox>}
       </Space></Form.Item>}
+      {canSelectImages && <Form.Item label="图片类型">
+        <Space direction="vertical" style={{ width: "100%" }}>
+          <Radio.Group value={customImages ? "custom" : "all"} onChange={e => setImageSelection(e.target.value === "all" ? null : [])}
+            options={[{ label: "全部图片", value: "all" }, { label: "指定通道", value: "custom" }]} />
+          {customImages && <Select mode="multiple" allowClear maxTagCount="responsive" style={{ width: "100%" }}
+            placeholder="选择图片通道" showSearch={{ optionFilterProp: "label" }} loading={streams.some(query => query.isPending)}
+            options={imageOptions} value={chosenImages.map(option => option.value)} onChange={setImageSelection} />}
+          {customImages && streams.some(query => query.isError) ? <Alert type="error" title="图片通道加载失败"
+            action={<Button size="small" onClick={() => streams.filter(query => query.isError).forEach(query => void query.refetch())}>重试</Button>} />
+            : imagesInvalid && !targetsUnavailable && !streams.some(query => query.isPending) && <Typography.Text type="warning">{combinedStandardZip ? "请至少选择一个图片通道" : "请为每台设备或网关至少选择一个图片通道"}</Typography.Text>}
+        </Space>
+      </Form.Item>}
       {multiDevice && <Typography.Text type="secondary">
         {format === "telemetry_excel" || format === "telemetry_csv"
           ? `每台设备生成一份 ${format === "telemetry_excel" ? "Excel" : "CSV"} 文件，统一打包为一份 ZIP。`

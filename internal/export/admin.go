@@ -66,6 +66,12 @@ func (s *Service) prepareAdminExport(ctx context.Context, input CreateInput) ([]
 		return nil, err
 	}
 	switch input.ExportType {
+	case "media_zip":
+		var media requestConfig
+		media, err = parseRequestConfig(cfg, s.cfg.MaxRows)
+		if err == nil {
+			err = s.validateMediaSelection(ctx, input.ResourceType, input.ResourceID, media.ImageStreamIDs)
+		}
 	case "standard_station_zip", "group_site_zip":
 		err = s.validateDeviceBatch(ctx, uuid.Nil, uuid.Nil, input.ResourceID, input.ExportType, cfg, true)
 	case "carbon_station_zip":

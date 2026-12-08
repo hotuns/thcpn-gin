@@ -62,6 +62,14 @@ func (s *Service) validateUserExportRange(ctx context.Context, resource Resolved
 		batch = resource.ResourceType == "device_batch" && len(cfg.DeviceIDs) > 1
 		images = resource.ExportType == "media_zip" || ((resource.ExportType == "standard_station_zip" || resource.ExportType == "group_site_zip") && cfg.IncludeImages)
 	}
+	return validateContentRange(start, end, images, batch, imageDays, dataDays, rights)
+}
+
+func ValidateDataRange(ctx context.Context, start, end time.Time, rights map[string]int) error {
+	return validateContentRange(start, end, false, false, 0, systemsettings.Int(ctx, "export_data_days", 365), rights)
+}
+
+func validateContentRange(start, end time.Time, images, batch bool, imageDays, dataDays int, rights map[string]int) error {
 	if start.IsZero() || end.IsZero() || !end.After(start) {
 		return apperr.New(apperr.KindInvalidArgument, "请选择有效的导出开始和结束时间")
 	}

@@ -1,3 +1,4 @@
+import { useImageStreams } from "./image-stream-picker";
 import { nodeOptionLabel } from "@thcpn/api";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -57,21 +58,23 @@ export function GroupExportForm({
   const [images, setImages] = useState(true);
   const [data, setData] = useState(params.get("data") !== "0");
   const [status, setStatus] = useState(params.get("status") === "1");
-  useExportFormDirty({ gatewayId, nodeScope, selected, start, end, images, data, status }, onDirtyChange);
+
   const chooseGateway = (id: string) => {
     setGatewayId(id);
     setSelected(null);
     setKeyword("");
   };
   const effective = (selected ?? nodes.map((item) => value(item, "id"))).filter(id => nodes.some(node => node.id === id));
+  const channels = useImageStreams(images && !lorawan, nodeItems.flatMap(node => effective.includes(node.key) && node.target.kind === "device" && node.target.device_id ? [{ id: node.target.device_id, name: nodeOptionLabel(node) }] : []), params);
+  useExportFormDirty({ imageStreams: channels.selection, gatewayId, nodeScope, selected, start, end, images, data, status }, onDirtyChange);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || (!effective.length && (data || !(lorawan && status))) || (!data && !(lorawan && status) && (lorawan || !images)) || !validDataRange(start, end)) return;
+    if (busy || channels.invalid || (!effective.length && (data || !(lorawan && status))) || (!data && !(lorawan && status) && (lorawan || !images)) || !validDataRange(start, end)) return;
     const chosen = nodeItems.filter((node) => effective.includes(node.key));
     await onCreate(buildGroupExportPayload({
       nodeTargets: chosen.map((node) => node.target),
       gateway: { id: gatewayId, name: value(gateway ?? {}, "name") },
-      start, end, lorawan, images, data, status,
+      start, end, lorawan, images, data, status, imageStreamIds: channels.ids,
     }));
   };
   return (
@@ -165,10 +168,11 @@ export function GroupExportForm({
           setEnd={setEnd}
         />
         <ExportContents data={data} images={!lorawan && images} setData={setData} setImages={setImages} imagesAvailable={!lorawan} status={lorawan && status} setStatus={lorawan ? setStatus : undefined} />
+        {channels.picker}
         </div>
           </section>
         </div>
-        <FormFooter includesImages={!lorawan && images} feedback={feedback} count={effective.length || (lorawan && status && gatewayId ? 1 : 0)} busy={busy} onClose={onClose} system="组网站导出" start={start} end={end} content={lorawan ? [data && "采集数据", status && "运行状态"].filter(Boolean).join("、") || "未选择" : data && !lorawan && images ? "设备数据和图片" : data ? "设备数据" : !lorawan && images ? "图片" : "未选择"} invalid={(!effective.length && data) || (!data && !(lorawan && status) && (lorawan || !images))} />
+        <FormFooter includesImages={!lorawan && images} feedback={feedback} count={effective.length || (lorawan && status && gatewayId ? 1 : 0)} busy={busy} onClose={onClose} system="组网站导出" start={start} end={end} content={lorawan ? [data && "采集数据", status && "运行状态"].filter(Boolean).join("、") || "未选择" : data && !lorawan && images ? "设备数据和图片" : data ? "设备数据" : !lorawan && images ? "图片" : "未选择"} invalid={channels.invalid || (!effective.length && data) || (!data && !(lorawan && status) && (lorawan || !images))} />
       </form>
     </div>
   );

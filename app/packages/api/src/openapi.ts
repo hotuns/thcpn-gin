@@ -6208,6 +6208,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/processing-tasks/{task_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Query successful results by observation time under telemetry history and point limits */
+        get: operations["queryProcessingResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/processing-tasks/{task_id}/results/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download processing measurements and records as a metered Beijing-time XLSX under data export limits */
+        get: operations["downloadProcessingResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/processing-tasks/{task_id}/status": {
         parameters: {
             query?: never;
@@ -10417,7 +10451,7 @@ export interface components {
             resource_type: components["schemas"]["ExportResourceType"];
             resource_id: components["schemas"]["UUID"];
             export_type: components["schemas"]["ExportType"] | "admin_device_bundle_zip";
-            /** @description Worker input. Group exports require gateway_id, node_targets (DeviceNodeTarget array), matching device_ids, start_time and end_time. Indexed LoRaWAN nodes do not support include_images. Administrator device bundles contain normalized parts and the selected device_ids computed by the server. */
+            /** @description Worker input. Optional image_stream_ids selects active image channels for device media and station ZIPs. Group exports require gateway_id, node_targets (DeviceNodeTarget array), matching device_ids, start_time and end_time. Indexed LoRaWAN nodes do not support include_images. Administrator device bundles contain normalized parts and the selected device_ids computed by the server. */
             request_config?: {
                 [key: string]: unknown;
             };
@@ -10458,6 +10492,8 @@ export interface components {
                 /** @description Include node measurements in V2 batch exports. */
                 include_data?: boolean;
                 include_images?: boolean;
+                /** @description Only pack these active image streams from selected devices. Omit for all channels. */
+                image_stream_ids?: string[];
                 /**
                  * @description V2 group export only; independently export gateway and selected node status and gateway location as a wide table.
                  * @default false
@@ -19259,6 +19295,88 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingTask"];
                 };
             };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    queryProcessingResults: {
+        parameters: {
+            query: {
+                start_time: string;
+                end_time: string;
+            };
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Results in the inclusive observation interval. Requires processing.view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: uuid */
+                            task_id: string;
+                            /** @enum {string} */
+                            status: "success";
+                            results: {
+                                /** Format: date-time */
+                                observed_at?: string;
+                                output_code?: string;
+                                /** @enum {string} */
+                                kind?: "metric" | "record" | "artifact";
+                                numeric_value?: number;
+                                unit?: string;
+                                record?: {
+                                    [key: string]: unknown;
+                                };
+                                url?: string;
+                            }[];
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    downloadProcessingResults: {
+        parameters: {
+            query: {
+                start_time: string;
+                end_time: string;
+            };
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Results in the inclusive observation interval. Requires processing.view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            403: components["responses"]["PermissionDenied"];
             404: components["responses"]["NotFound"];
         };
     };

@@ -8,13 +8,15 @@ import { toast } from "sonner";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PhotoSlider } from "react-photo-view";
 import "react-photo-view/dist/react-photo-view.css";
-import { Activity, Archive, ChartNoAxesCombined, ChevronDown, CirclePause, CirclePlay, Eye, FileImage, ListTree, Plus, RefreshCw, Workflow } from "lucide-react";
+import { Activity, Archive, ChartNoAxesCombined, ChevronDown, CirclePause, CirclePlay, Download, Eye, FileImage, ListTree, Plus, RefreshCw, Workflow } from "lucide-react";
 import { api, formatApiError, formatApiErrorText, type Device, type JsonRecord, type MediaItem, type ProcessingExecution, type ProcessingPlan, type ProcessingProcessor, type ProcessingResult, type ProcessingTask } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
 import { useEditorNavigation, useNavigationSource } from "../../app/platform-navigation";
 import { Badge, Button, Input, PageHeader, Panel, SelectInput, StateView, Table, Tabs, TabsContent, TabsList, TabsTrigger, useConfirm } from "../../shared/ui";
 import { SummaryCards } from "../../shared/ui/summary-cards";
 import { renderPhotoToolbar } from "../devices/device-media";
+import { DataRangeFields, validDataRange } from "../../shared/data/data-builder";
+import { defaultRange } from "../exports/export-model";
 import { DeviceCombobox } from "../../shared/data/device-combobox";
 
 const statusLabel: Record<string, string> = { active: "运行中", paused: "已暂停", archived: "已归档" };
@@ -67,8 +69,40 @@ export function ProcessingTaskDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { currentId } = useWorkspace();
   const task = useQuery({ queryKey: workspaceQueryKey(currentId, "processing-task", taskId), queryFn: () => api.processing.get(currentId!, taskId), enabled: Boolean(currentId && taskId) });
-  const executions = useQuery({ queryKey: workspaceQueryKey(currentId, "processing-executions", taskId), queryFn: () => api.processing.executions(currentId!, taskId), enabled: Boolean(currentId && taskId), refetchInterval: (query) => query.state.data?.items.some((item) => ["pending", "queued", "submitted", "running"].includes(item.status)) ? 3000 : false });
-  const refresh = () => Promise.all([task.refetch(), executions.refetch()]);
+  const showResults = searchParams.get("view") !== "executions";
+  const executions = useQuery({ queryKey: workspaceQueryKey(currentId, "processing-executions", taskId), queryFn: () => api.processing.executions(currentId!, taskId), enabled: Boolean(currentId && taskId && !showResults), refetchInterval: (query) => query.state.data?.items.some((item) => ["pending", "queued", "submitted", "running"].includes(item.status)) ? 3000 : false });
+  const [range, setRange] = useState(defaultRange);
+  const [draft, setDraft] = useState(range);
+  const [downloading, setDownloading] = useState(false);
+  const queryRange = { start_time: new Date(range.start).toISOString(), end_time: new Date(range.end).toISOString() };
+  const results = useQuery({
+    queryKey: workspaceQueryKey(currentId, "processing-results", taskId, range.start, range.end),
+    queryFn: () => api.processing.results(currentId!, taskId, queryRange),
+    enabled: Boolean(currentId && taskId && showResults),
+    retry: false,
+  });
+  const refresh = () => Promise.all([task.refetch(), showResults ? results.refetch() : executions.refetch()]);
+  const valid = validDataRange(draft.start, draft.end);
+  const dirty = draft.start !== range.start || draft.end !== range.end;
+  const downloadResults = async () => {
+    if (!currentId || !valid || downloading) return;
+    setDownloading(true);
+    try {
+      const blob = await api.processing.downloadResults(currentId, taskId, {
+        start_time: new Date(draft.start).toISOString(), end_time: new Date(draft.end).toISOString(),
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${task.data?.name || "成果数据"}_${draft.start.slice(0, 10)}_${draft.end.slice(0, 10)}.xlsx`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (error) {
+      toast.error(formatApiErrorText(error));
+    } finally {
+      setDownloading(false);
+    }
+  };
   if (!currentId) return <Panel><StateView type="empty" title="请选择组织" description="请先选择组织，再查看处理任务。" /></Panel>;
   if (task.isLoading) return <Panel><StateView type="loading" title="正在加载处理任务" description="" /></Panel>;
   if (task.error) return <Panel><StateView type="error" title="处理任务加载失败" description={formatApiError(task.error).message} action={<Button variant="secondary" onClick={() => void refresh()}>重试</Button>} /></Panel>;
@@ -85,7 +119,7 @@ export function ProcessingTaskDetailPage() {
   };
   return <>
     <PageHeader eyebrow="数据 / 数据处理" title={item.name} description={item.description || "自动增量处理任务"} actions={<Button variant="secondary" onClick={() => void refresh()}><RefreshCw size={14}/>刷新</Button>} />
-    <div className="processing-detail-summary"><div><span>处理方案</span><strong>{item.plan_name || "历史直接配置任务"}</strong></div><div><span>任务状态</span><Badge tone={statusTone(item.status) as any}>{statusLabel[item.status]}</Badge></div><div><span>处理起点</span><strong>{displayTime(item.start_at)}</strong></div><div><span>执行次数</span><strong>{executions.data?.items.length ?? "—"}</strong></div></div>
+    <div className="processing-detail-summary"><div><span>处理方案</span><strong>{item.plan_name || "历史直接配置任务"}</strong></div><div><span>任务状态</span><Badge tone={statusTone(item.status) as any}>{statusLabel[item.status]}</Badge></div><div><span>处理起点</span><strong>{displayTime(item.start_at)}</strong></div><div><span>{showResults ? "区间内成果批次" : "最近执行次数"}</span><strong>{(showResults ? results.data : executions.data)?.items.length ?? "—"}</strong></div></div>
     <details className="panel section-gap processing-task-config"><summary className="processing-config-toggle"><div><strong>任务配置</strong><span>{item.target_name || item.target_id} · {(item.inputs ?? []).length} 个输入 · 每个输入触发</span></div><ChevronDown size={17}/></summary>
       <div className="processing-config-overview"><div><span>目标资源</span><strong>{item.target_name || item.target_id}</strong><small>{item.target_type === "device" ? "设备" : "站点"} · <span className="mono">{item.target_id}</span></small></div><div><span>处理器版本</span><strong>{item.processor_code}</strong><small className="mono">{item.processor_version}</small></div><div><span>触发方式</span><strong>{String(item.trigger?.mode ?? "each_input") === "each_input" ? "每个输入触发" : String(item.trigger?.mode)}</strong><small>任务版本 v{item.current_version}</small></div></div>
       <div className="processing-config-section"><h3>输入绑定</h3><div className="processing-config-inputs">{(item.inputs ?? []).map((input, index) => { const binding = input as JsonRecord; return <div key={String(binding.slot_code ?? index)}><div><strong>{String(binding.device_name || binding.source_name || "输入源")}</strong><span>{String(binding.source_name || binding.source_type || "")}</span></div><code>{String(binding.slot_code)} · {String(binding.source_id || binding.source_task_id || "—")}</code></div>; })}</div></div>
@@ -93,11 +127,23 @@ export function ProcessingTaskDetailPage() {
     <Tabs value={activeView} onValueChange={(value) => selectView(value as typeof activeView)} activationMode="manual">
       <TabsList variant="underline" className="processing-view-tabs" aria-label="数据处理视图">
         <TabsTrigger value="results"><ChartNoAxesCombined size={15}/>成果数据</TabsTrigger>
-        <TabsTrigger value="executions"><ListTree size={15}/>执行记录{executionItems.length > 0 && <span className="ui-count-badge">{executionItems.length}</span>}</TabsTrigger>
+        <TabsTrigger value="executions"><ListTree size={15}/>执行记录{!showResults && executionItems.length > 0 && <span className="ui-count-badge">{executionItems.length}</span>}</TabsTrigger>
       </TabsList>
       <TabsContent key={activeView} value={activeView}>
-        {activeView === "results" ? <Panel className="processing-outcomes-panel"><div className="panel-header"><div><h2 className="panel-title">成果数据</h2></div><ChartNoAxesCombined size={17}/></div>
-          {executions.isLoading ? <StateView type="loading" title="正在加载成果数据" description="" /> : executions.error ? <StateView type="error" title="成果数据加载失败" description={formatApiError(executions.error).message} /> : <ProcessingResultsView executions={executionItems} outputNames={outputNames}/>}
+        {activeView === "results" ? <Panel className="processing-outcomes-panel">
+          <form className="processing-range" onSubmit={event => {
+            event.preventDefault();
+            if (!valid) return;
+            if (dirty) setRange(draft);
+            else void results.refetch();
+          }}>
+            <DataRangeFields {...draft} setStart={start => setDraft(prev => ({ ...prev, start }))} setEnd={end => setDraft(prev => ({ ...prev, end }))} />
+            <div className="processing-range-actions">
+              <Button type="submit" disabled={!valid || results.isFetching}>{results.isFetching ? "查询中…" : "查询"}</Button>
+              <Button type="button" variant="secondary" onClick={downloadResults} disabled={!valid || downloading}><Download size={15}/>{downloading ? "下载中…" : "下载 Excel"}</Button>
+            </div>
+          </form>
+          {results.isLoading ? <StateView type="loading" title="正在加载成果数据" description="" /> : results.error ? <StateView type="error" title="成果数据加载失败" description={formatApiError(results.error).message} /> : <ProcessingResultsView executions={results.data?.items ?? []} outputNames={outputNames}/>}
         </Panel> : <Panel className="processing-executions-panel"><div className="panel-header"><div><h2 className="panel-title">执行记录</h2><div className="panel-kicker">{executionItems.length ? `${successCount} 次成功${failedCount ? ` · ${failedCount} 次失败` : ""}` : "最新记录显示在最前"}</div></div><Workflow size={17}/></div>
           {executions.isLoading ? <StateView type="loading" title="正在加载执行记录" description="" /> : executions.error ? <StateView type="error" title="执行记录加载失败" description={formatApiError(executions.error).message} /> : !executions.data?.items.length ? <StateView type="empty" title="暂无执行记录" description="任务获得符合条件的输入后，执行记录会显示在这里。" /> : <div className="processing-execution-list">{executions.data.items.map((execution, index) => <ExecutionRow key={execution.id} execution={execution} outputNames={outputNames} initiallyOpen={index === 0} />)}</div>}
         </Panel>}
@@ -143,7 +189,10 @@ function ProcessingResultsView({ executions, outputNames }: { executions: Proces
     const point = selectedPoints[nearestIndex];
     if (point) selectExecution(point.executionId);
   };
-  if (!points.length) return <StateView type="empty" title="暂无数值成果" description="任务成功输出数值指标后，会在这里形成独立的成果时间序列。" />;
+  if (!executions.length) return <StateView type="empty" title="所选时间范围内暂无成果" description="" />;
+  if (!points.length) return <div className="processing-execution-list">
+    {executions.slice().reverse().map((execution, index) => <ExecutionRow key={execution.id} execution={execution} outputNames={outputNames} initiallyOpen={index === 0} />)}
+  </div>;
   return <div className="processing-outcomes">
     <div className="processing-outcome-toolbar"><label><span>成果指标</span><SelectInput value={selected?.code ?? ""} onChange={(event) => setSelectedCode(event.target.value)}>{metrics.map((metric) => <option key={metric.code} value={metric.code}>{metric.name}{metric.unit ? ` · ${metric.unit}` : ""}</option>)}</SelectInput></label><div className="processing-outcome-summary"><div><span>最新值</span><strong>{latest?.value.toLocaleString(document.documentElement.lang || "zh-CN")}<small>{selected?.unit}</small></strong></div><div><span>成果数量</span><strong>{selectedPoints.length}<small>条</small></strong></div><div><span>时间范围</span><strong>{selectedPoints.length > 1 ? `${displayOutcomeDate(selectedPoints[0].observedAt)} - ${displayOutcomeDate(latest?.observedAt)}` : displayOutcomeDate(latest?.observedAt)}</strong></div></div></div>
     <div className="processing-outcome-chart-head"><span>成果趋势</span><small>悬停查看吸附点，点击选中并查看关联图像</small></div>

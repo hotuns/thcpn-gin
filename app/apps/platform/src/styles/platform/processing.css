@@ -956,3 +956,18 @@
     flex-direction: column;
   }
 }
+
+.processing-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 16px;
+}
+.processing-range .data-builder-range {
+  flex: 1 1 480px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.processing-range-actions { display: flex; gap: 8px; flex-wrap: wrap; }

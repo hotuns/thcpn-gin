@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,26 +79,28 @@ type Processor struct {
 }
 
 type requestConfig struct {
-	StartTime time.Time `json:"start_time"`
-	EndTime   time.Time `json:"end_time"`
-	Limit     int       `json:"limit"`
-	MediaType string    `json:"media_type"`
-	NodeID    int       `json:"node_id"`
-	Field     string    `json:"field"`
+	ImageStreamIDs []uuid.UUID `json:"image_stream_ids,omitempty"`
+	StartTime      time.Time   `json:"start_time"`
+	EndTime        time.Time   `json:"end_time"`
+	Limit          int         `json:"limit"`
+	MediaType      string      `json:"media_type"`
+	NodeID         int         `json:"node_id"`
+	Field          string      `json:"field"`
 }
 
 type batchExportConfig struct {
-	NodeNames     map[string]string   `json:"node_names,omitempty"`
-	NodeIndices   map[string]int64    `json:"node_indices,omitempty"`
-	NodeTargets   []device.NodeTarget `json:"node_targets,omitempty"`
-	StartTime     time.Time           `json:"start_time"`
-	EndTime       time.Time           `json:"end_time"`
-	DeviceIDs     []string            `json:"device_ids"`
-	GatewayID     string              `json:"gateway_id"`
-	GatewayName   string              `json:"gateway_name"`
-	IncludeStatus bool                `json:"include_status"`
-	IncludeData   bool                `json:"include_data"`
-	IncludeImages bool                `json:"include_images"`
+	ImageStreamIDs []uuid.UUID         `json:"image_stream_ids,omitempty"`
+	NodeNames      map[string]string   `json:"node_names,omitempty"`
+	NodeIndices    map[string]int64    `json:"node_indices,omitempty"`
+	NodeTargets    []device.NodeTarget `json:"node_targets,omitempty"`
+	StartTime      time.Time           `json:"start_time"`
+	EndTime        time.Time           `json:"end_time"`
+	DeviceIDs      []string            `json:"device_ids"`
+	GatewayID      string              `json:"gateway_id"`
+	GatewayName    string              `json:"gateway_name"`
+	IncludeStatus  bool                `json:"include_status"`
+	IncludeData    bool                `json:"include_data"`
+	IncludeImages  bool                `json:"include_images"`
 }
 
 type carbonStationExportConfig struct {
@@ -563,6 +566,9 @@ func parseBatchExportConfig(raw json.RawMessage) (batchExportConfig, error) {
 	if len(cfg.DeviceIDs) == 0 {
 		return batchExportConfig{}, apperr.New(apperr.KindInvalidArgument, "device_ids are required")
 	}
+	if cfg.ImageStreamIDs != nil && (!cfg.IncludeImages || len(cfg.ImageStreamIDs) == 0) {
+		return batchExportConfig{}, apperr.New(apperr.KindInvalidArgument, "请启用图片导出并选择至少一个图片通道")
+	}
 	if !cfg.IncludeData && !cfg.IncludeImages && !cfg.IncludeStatus {
 		return batchExportConfig{}, apperr.New(apperr.KindInvalidArgument, "至少选择采集数据、运行状态或图片中的一项")
 	}
@@ -682,7 +688,7 @@ func (p *Processor) renderDeviceBatchZIP(ctx context.Context, job Job, cfg batch
 		}
 
 		if cfg.IncludeImages {
-			items, mediaErr := p.queryDeviceMediaAll(ctx, device, cfg.StartTime, cfg.EndTime)
+			items, mediaErr := p.queryDeviceMediaAll(ctx, device, cfg.StartTime, cfg.EndTime, cfg.ImageStreamIDs)
 			if mediaErr != nil {
 				quality = append(quality, qualityReportRow{device.AssetNo, "images", "图片", "missing", 0, mediaErr.Error()})
 			} else {
@@ -822,7 +828,7 @@ func (p *Processor) renderDatasetZIP(ctx context.Context, job Job, output io.Wri
 			if err := writeBytesFile(zw, entry.File, body); err != nil {
 				return err
 			}
-			items, err := p.queryMedia(ctx, "device", source.SourceID, start, end, p.cfg.MaxRows, "")
+			items, err := p.queryMedia(ctx, "device", source.SourceID, start, end, p.cfg.MaxRows, "", nil)
 			if err != nil {
 				return err
 			}
@@ -883,7 +889,10 @@ func (p *Processor) renderDatasetZIP(ctx context.Context, job Job, output io.Wri
 }
 
 func (p *Processor) renderMediaZIP(ctx context.Context, job Job, cfg requestConfig, output io.Writer) error {
-	items, err := p.queryMedia(ctx, job.ResourceType, job.ResourceID, cfg.StartTime, cfg.EndTime, cfg.Limit, cfg.MediaType)
+	if err := (&Service{queries: p.queries}).validateMediaSelection(ctx, job.ResourceType, job.ResourceID, cfg.ImageStreamIDs); err != nil {
+		return err
+	}
+	items, err := p.queryMedia(ctx, job.ResourceType, job.ResourceID, cfg.StartTime, cfg.EndTime, cfg.Limit, cfg.MediaType, cfg.ImageStreamIDs)
 	if err != nil {
 		return err
 	}
@@ -965,7 +974,7 @@ func fetchMediaObject(ctx context.Context, store objectstore.Store, client *http
 	return objectstore.GetResult{Body: response.Body, ContentType: response.Header.Get("Content-Type")}, nil
 }
 
-func (p *Processor) queryMedia(ctx context.Context, resourceType string, resourceID uuid.UUID, start time.Time, end time.Time, limit int, mediaType string) ([]mediaExportItem, error) {
+func (p *Processor) queryMedia(ctx context.Context, resourceType string, resourceID uuid.UUID, start time.Time, end time.Time, limit int, mediaType string, selected []uuid.UUID) ([]mediaExportItem, error) {
 	if start.IsZero() || end.IsZero() {
 		return nil, apperr.New(apperr.KindInvalidArgument, "start_time and end_time are required")
 	}
@@ -989,7 +998,7 @@ func (p *Processor) queryMedia(ctx context.Context, resourceType string, resourc
 		}
 		items := make([]mediaExportItem, 0)
 		for _, stream := range streams {
-			if !isMediaStreamType(stream.Type) || stream.Status != "active" {
+			if !selectedMediaStream(stream, selected) {
 				continue
 			}
 			if mediaType != "" && stream.Type != mediaType {
@@ -1055,7 +1064,7 @@ func (p *Processor) queryMediaStream(ctx context.Context, assetNo string, stream
 	return appendMediaItems(nil, assetNo, stream, result.Items), nil
 }
 
-func (p *Processor) queryDeviceMediaAll(ctx context.Context, device device.Device, start, end time.Time) ([]mediaExportItem, error) {
+func (p *Processor) queryDeviceMediaAll(ctx context.Context, device device.Device, start, end time.Time, selected []uuid.UUID) ([]mediaExportItem, error) {
 	streams, err := p.queries.ListDataStreamsByDevice(ctx, device.ID)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list data streams", err)
@@ -1066,7 +1075,7 @@ func (p *Processor) queryDeviceMediaAll(ctx context.Context, device device.Devic
 	}
 	items := make([]mediaExportItem, 0)
 	for _, stream := range streams {
-		if !isMediaStreamType(stream.Type) || stream.Status != "active" {
+		if !selectedMediaStream(stream, selected) {
 			continue
 		}
 		binding, err := p.dataSources.GetActiveDataStreamBinding(ctx, stream.ID)
@@ -1815,3 +1824,13 @@ func (p *Processor) renderIndexedNodeZIP(ctx context.Context, cfg batchExportCon
 }
 
 func (p *Processor) SetSettings(service *systemsettings.Service) { p.settings = service }
+
+func selectedMediaStream(stream sqlc.DataStream, selected []uuid.UUID) bool {
+	if stream.Status != "active" {
+		return false
+	}
+	if selected == nil {
+		return isMediaStreamType(stream.Type)
+	}
+	return stream.Type == "image" && slices.Contains(selected, stream.ID)
+}

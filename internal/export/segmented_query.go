@@ -14,6 +14,10 @@ import (
 const exportQueryWindow = 30 * 24 * time.Hour
 const maxExportTelemetryPoints = 10_000_000
 
+func PointLimit(ctx context.Context) int {
+	return systemsettings.Int(ctx, "export_points", maxExportTelemetryPoints)
+}
+
 // Adjacent queries share their inclusive endpoint. Merge readers deduplicate that
 // endpoint rather than subtracting time precision that differs between sources.
 func forExportWindows(ctx context.Context, start, end time.Time, read func(time.Time, time.Time) error) error {
@@ -37,7 +41,7 @@ func forExportWindows(ctx context.Context, start, end time.Time, read func(time.
 }
 
 func (p *Processor) queryExportTelemetry(ctx context.Context, source platform.DataSource, req platform.TelemetryQuery) ([]platform.TelemetryPoint, error) {
-	maximum := systemsettings.Int(ctx, "export_points", maxExportTelemetryPoints)
+	maximum := PointLimit(ctx)
 	var points []platform.TelemetryPoint
 	previousBoundary := map[platform.TelemetryPoint]struct{}{}
 	err := forExportWindows(ctx, req.Start, req.End, func(start, end time.Time) error {

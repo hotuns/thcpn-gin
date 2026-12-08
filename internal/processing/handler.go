@@ -12,11 +12,13 @@ import (
 	"thcpn-gin/internal/audit"
 	"thcpn-gin/internal/auth"
 	"thcpn-gin/internal/billing"
+	"thcpn-gin/internal/config"
 	"thcpn-gin/internal/httpx"
 	"thcpn-gin/internal/permission"
 )
 
 type Handler struct {
+	limits  config.QueryLimitsConfig
 	service *Service
 	checker *permission.Checker
 	billing *billing.Service

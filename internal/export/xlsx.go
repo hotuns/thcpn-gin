@@ -234,3 +234,34 @@ const xlsxStylesXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>
   <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`
+
+// MeasurementRow keeps separate executions at the same time distinct.
+type MeasurementRow struct {
+	Time   time.Time
+	Values map[string]any
+}
+
+func MeasurementWorkbook(columns []string, rows []MeasurementRow) ([]byte, error) {
+	header := []xlsxCell{stringCell("采集时间（北京时间）")}
+	widths := []int{26}
+	for _, col := range columns {
+		header = append(header, stringCell(col))
+		widths = append(widths, 24)
+	}
+	table := [][]xlsxCell{header}
+	for _, row := range rows {
+		cells := []xlsxCell{stringCell(exportTime(row.Time))}
+		for _, col := range columns {
+			switch v := row.Values[col].(type) {
+			case float64:
+				cells = append(cells, numberCell(v))
+			case string:
+				cells = append(cells, stringCell(v))
+			default:
+				cells = append(cells, stringCell(""))
+			}
+		}
+		table = append(table, cells)
+	}
+	return renderXLSX(xlsxSheet{name: "成果数据", body: xlsxTabularSheet(table, widths...)})
+}

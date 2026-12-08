@@ -1,3 +1,4 @@
+import { useImageStreams } from "./image-stream-picker";
 import { useState, type FormEvent } from "react";
 import { type Device } from "@thcpn/api";
 import { DataRangeFields as RangeFields, validDataRange } from "../../shared/data/data-builder";
@@ -25,12 +26,14 @@ export function StandardExportForm({
   const [end, setEnd] = useState(range.end);
   const [images, setImages] = useState(true);
   const [data, setData] = useState(true);
-  useExportFormDirty({ selected, start, end, images, data }, onDirtyChange);
+
+  const channels = useImageStreams(images, list.filter(item => selected.includes(item.id)).map(item => ({ id: item.id, name: item.name })), params);
+  useExportFormDirty({ imageStreams: channels.selection, selected, start, end, images, data }, onDirtyChange);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (busy || !selected.length || (!data && !images) || !validDataRange(start, end)) return;
+    if (busy || channels.invalid || !selected.length || (!data && !images) || !validDataRange(start, end)) return;
     await onCreate(
-      buildBatchExportPayload("standard", selected, start, end, images, undefined, data),
+      buildBatchExportPayload("standard", selected, start, end, images, undefined, data, channels.ids),
     );
   };
   return (
@@ -68,10 +71,11 @@ export function StandardExportForm({
           setEnd={setEnd}
         />
         <ExportContents data={data} images={images} setData={setData} setImages={setImages} />
+        {channels.picker}
         </div>
           </section>
         </div>
-        <FormFooter includesImages={images} feedback={feedback} count={selected.length} busy={busy} onClose={onClose} system="标准站导出" start={start} end={end} content={data && images ? "设备数据和图片" : data ? "设备数据" : images ? "图片" : "未选择"} invalid={!data && !images} />
+        <FormFooter includesImages={images} feedback={feedback} count={selected.length} busy={busy} onClose={onClose} system="标准站导出" start={start} end={end} content={data && images ? "设备数据和图片" : data ? "设备数据" : images ? "图片" : "未选择"} invalid={channels.invalid || !data && !images} />
       </form>
     </div>
   );

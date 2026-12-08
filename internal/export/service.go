@@ -215,6 +215,15 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Job, ResolvedR
 	if err := s.validateUserExportRange(ctx, resolved, requestConfig); err != nil {
 		return Job{}, ResolvedResource{}, err
 	}
+	if input.ExportType == "media_zip" {
+		cfg, err := parseRequestConfig(requestConfig, s.cfg.MaxRows)
+		if err != nil {
+			return Job{}, ResolvedResource{}, err
+		}
+		if err = s.validateMediaSelection(ctx, input.ResourceType, input.ResourceID, cfg.ImageStreamIDs); err != nil {
+			return Job{}, ResolvedResource{}, err
+		}
+	}
 	if input.ResourceType == "device_batch" {
 		if err := s.validateDeviceBatch(ctx, input.RequestedBy, resolved.WorkspaceID, resolved.ResourceID, input.ExportType, requestConfig); err != nil {
 			return Job{}, ResolvedResource{}, err
@@ -535,6 +544,41 @@ func (s *Service) validateDeviceBatch(ctx context.Context, requestedBy, workspac
 			return apperr.New(apperr.KindInvalidArgument, "resource_id must match the first device_id")
 		}
 	}
+	return s.validateImageStreams(ctx, seen, config.ImageStreamIDs)
+}
+
+func (s *Service) validateMediaSelection(ctx context.Context, kind string, id uuid.UUID, ids []uuid.UUID) error {
+	if ids == nil {
+		return nil
+	}
+	if kind != "device" {
+		return apperr.New(apperr.KindInvalidArgument, "只有设备图片包支持按通道筛选")
+	}
+	return s.validateImageStreams(ctx, map[uuid.UUID]struct{}{id: {}}, ids)
+}
+
+func (s *Service) validateImageStreams(ctx context.Context, devices map[uuid.UUID]struct{}, ids []uuid.UUID) error {
+	if ids == nil {
+		return nil
+	}
+	if len(ids) == 0 {
+		return apperr.New(apperr.KindInvalidArgument, "请至少选择一个图片通道")
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, id := range ids {
+		if id == uuid.Nil || seen[id] {
+			return apperr.New(apperr.KindInvalidArgument, "图片通道无效或重复")
+		}
+		seen[id] = true
+		stream, err := s.queries.GetDataStream(ctx, id)
+		if err != nil {
+			return mapNotFoundOrInternal(err, "图片通道不存在")
+		}
+		if _, ok := devices[stream.DeviceID]; !ok || stream.Type != "image" || stream.Status != "active" {
+			return apperr.New(apperr.KindInvalidArgument, "请选择所选设备已启用的图片通道")
+		}
+	}
+
 	return nil
 }
 

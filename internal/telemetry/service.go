@@ -183,7 +183,20 @@ func (s *Service) validateHistoryWindow(ctx context.Context, input QueryInput) e
 	if err != nil {
 		return err
 	}
-	if rights["history_days"] > 0 && input.StartTime.Before(time.Now().UTC().AddDate(0, 0, -rights["history_days"])) {
+	return validatePlanHistory(input.StartTime, rights)
+}
+
+// ResultLimits applies the same dynamic bounds to derived and device measurements.
+func ResultLimits(ctx context.Context, cfg config.QueryLimitsConfig, start, end time.Time, rights map[string]int) (int, error) {
+	limits := normalizeLimits(systemsettings.Query(ctx, cfg, "query_days"))
+	if err := validateTimeRange(start, end, limits); err != nil {
+		return 0, err
+	}
+	return limits.MaxPoints, validatePlanHistory(start, rights)
+}
+
+func validatePlanHistory(start time.Time, rights map[string]int) error {
+	if rights["history_days"] > 0 && start.Before(time.Now().UTC().AddDate(0, 0, -rights["history_days"])) {
 		return apperr.PlanHistoryLimit("base_history_days", rights["history_days"])
 	}
 	return nil

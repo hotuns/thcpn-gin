@@ -80,7 +80,7 @@ export const canDownloadExport = (
 ) => job.status === "success" && Date.parse(job.expires_at) > now;
 
 export function buildGroupExportPayload({
-  nodeTargets, gateway, start, end, lorawan, images, data, status,
+  nodeTargets, gateway, start, end, lorawan, images, data, status, imageStreamIds,
 }: {
   nodeTargets: DeviceNodeTarget[];
   gateway: { id: string; name: string };
@@ -90,10 +90,11 @@ export function buildGroupExportPayload({
   images: boolean;
   data: boolean;
   status: boolean;
+  imageStreamIds?: string[];
 }): JsonRecord {
   const ids = [...new Set(nodeTargets.map((target) => target.kind === "device" ? target.device_id : target.gateway_device_id))];
   if (!ids.length && lorawan && status) ids.push(gateway.id);
-  const payload = buildBatchExportPayload("group", ids, start, end, !lorawan && images, gateway, data);
+  const payload = buildBatchExportPayload("group", ids, start, end, !lorawan && images, gateway, data, imageStreamIds);
   if (lorawan) (payload.request_config as JsonRecord).include_status = status;
   (payload.request_config as JsonRecord).node_targets = nodeTargets;
   return payload;
@@ -133,6 +134,7 @@ export function buildBatchExportPayload(
   includeImages = true,
   group?: { id: string; name: string },
   includeData = true,
+  imageStreamIds?: string[],
 ): JsonRecord {
   return {
     resource_type: "device_batch",
@@ -144,6 +146,7 @@ export function buildBatchExportPayload(
       end_time: new Date(endTime).toISOString(),
       include_data: includeData,
       include_images: includeImages,
+      ...(includeImages && imageStreamIds ? { image_stream_ids: imageStreamIds } : {}),
       ...(group ? { gateway_id: group.id, gateway_name: group.name } : {}),
     },
   };

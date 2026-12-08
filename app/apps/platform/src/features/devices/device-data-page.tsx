@@ -471,6 +471,10 @@ export function DeviceDataPage({
                         exportParams.set("gateway", String((selectedDevice as unknown as Record<string, unknown>).parent_device_id ?? selectedDevice.id));
                         if (type === "gateway_node") exportParams.set("nodes", `device:${selectedDevice.id}`);
                       }
+                      const allImages = streamsQuery.data?.items.filter(stream => stream.type === "image" && stream.status === "active") ?? [];
+                      if (appliedImageStreamIds.length && appliedImageStreamIds.length < allImages.length) {
+                        for (const id of appliedImageStreamIds) exportParams.append("image_stream_id", id);
+                      }
                       navigate(`/exports/new?${exportParams}`, { state: dataSource() });
                     }}
                   >
