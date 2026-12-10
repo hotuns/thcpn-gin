@@ -388,7 +388,7 @@ func (p *Processor) processClaimed(ctx context.Context, job Job) (err error) {
 		return err
 	}
 	if len(rendered.Body) > 0 {
-		if _, err = output.Write(rendered.Body); err != nil {
+		if err = writeExportBytes(output, rendered.Extension, rendered.Body); err != nil {
 			return err
 		}
 	}
@@ -1465,7 +1465,7 @@ func (p *Processor) renderCarbonStationZIP(ctx context.Context, job Job, cfg car
 			}
 			if cfg.IncludeRawSamples {
 				name := path.Join(folder, "raw-samples.csv")
-				output, err := zw.Create(name)
+				output, err := createCSVEntry(zw, name)
 				if err != nil {
 					return err
 				}
@@ -1588,12 +1588,34 @@ func writeJSONFile(zw *zip.Writer, name string, value any) error {
 	return writeBytesFile(zw, name, data)
 }
 
+// Mark UTF-8 only at file boundaries so internal CSV readers see clean headers.
+const csvBOM = "\uFEFF"
+
+func writeExportBytes(out io.Writer, extension string, data []byte) error {
+	if strings.EqualFold(extension, "csv") && !bytes.HasPrefix(data, []byte(csvBOM)) {
+		if _, err := io.WriteString(out, csvBOM); err != nil {
+			return err
+		}
+	}
+	_, err := out.Write(data)
+	return err
+}
+
+func createCSVEntry(archive *zip.Writer, name string) (io.Writer, error) {
+	entry, err := archive.Create(name)
+	if err != nil {
+		return nil, err
+	}
+	_, err = io.WriteString(entry, csvBOM)
+	return entry, err
+}
+
 func writeBytesFile(zw *zip.Writer, name string, data []byte) error {
 	file, err := zw.Create(name)
 	if err != nil {
 		return apperr.Wrap(apperr.KindInternal, "create "+name, err)
 	}
-	if _, err := file.Write(data); err != nil {
+	if err := writeExportBytes(file, strings.TrimPrefix(path.Ext(name), "."), data); err != nil {
 		return apperr.Wrap(apperr.KindInternal, "write "+name, err)
 	}
 	return nil

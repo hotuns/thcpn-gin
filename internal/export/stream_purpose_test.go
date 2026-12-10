@@ -114,7 +114,7 @@ func TestV2ExportSeparatesMeasurementsFromStatus(t *testing.T) {
 				if len(rows) != wantRows || (!tc.noNodes && !strings.Contains(status, "NODE-SN")) || !strings.Contains(status, "longitude") || strings.Contains(status, "temp") {
 					t.Fatalf("wrong status wide table %s", status)
 				}
-				if rows[0][0] != "网关资产编号" || rows[0][2] != "当前节点资产编号" || strings.Contains(status, "GATEWAY-SN") {
+				if rows[0][0] != csvBOM+"网关资产编号" || rows[0][2] != "当前节点资产编号" || strings.Contains(status, "GATEWAY-SN") {
 					t.Fatalf("wrong status identity columns: %s", status)
 				}
 				for _, row := range rows[1:] {

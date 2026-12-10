@@ -49,13 +49,13 @@ func (p *Processor) renderAdminBundleZIP(ctx context.Context, job Job, output io
 			return apperr.Wrap(apperr.KindOf(err), fmt.Sprintf("设备 %s 导出失败：%s", label, apperr.MessageOf(err)), err)
 		}
 		if len(rendered.Body) > 0 {
-			if _, err := entry.Write(rendered.Body); err != nil {
+			if err := writeExportBytes(entry, rendered.Extension, rendered.Body); err != nil {
 				return apperr.Wrap(apperr.KindInternal, "无法写入导出文件："+filename, err)
 			}
 		}
 		manifest = append(manifest, []string{asset.AssetNo, asset.Name, filename})
 	}
-	file, err := archive.Create("devices.csv")
+	file, err := createCSVEntry(archive, "devices.csv")
 	if err != nil {
 		return apperr.Wrap(apperr.KindInternal, "无法创建设备清单", err)
 	}
