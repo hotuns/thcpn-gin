@@ -161,6 +161,8 @@ func (s *Service) Create(ctx context.Context, input UploadInput) (Release, error
 	return s.PublishFirmware(ctx, PublishInput{FirmwareID: artifact.ID, DeviceIDs: input.DeviceIDs, ActorAdminID: input.ActorAdminID, IdempotencyKey: input.IdempotencyKey})
 }
 
+const carbonOSSRoot = "carbon_sink_v2/"
+
 func (s *Service) UploadFirmware(ctx context.Context, input UploadInput) (Artifact, error) {
 	if input.ActorAdminID == uuid.Nil {
 		return Artifact{}, apperr.New(apperr.KindInvalidArgument, "administrator is required")
@@ -224,6 +226,9 @@ func (s *Service) UploadFirmware(ctx context.Context, input UploadInput) (Artifa
 		ext = ""
 	}
 	objectKey := "firmwares/" + releaseID.String() + ext
+	if family == "carbon" {
+		objectKey = carbonOSSRoot + objectKey
+	}
 	contentType := strings.TrimSpace(input.ContentType)
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -329,6 +334,10 @@ func (s *Service) publish(ctx context.Context, releaseID, deviceID uuid.UUID, re
 		externalID := int64(0)
 		if externalDeviceID != nil {
 			externalID = *externalDeviceID
+		}
+		// Carbon's get_oss_key adds its configured root when reading firmwares.path.
+		if sourceFamily == "carbon" {
+			objectKey = strings.TrimPrefix(objectKey, carbonOSSRoot)
 		}
 		upstreamID, err = s.dataSources.RegisterSourceFirmware(ctx, platform.SourceFirmwareInput{DataSourceID: dataSourceID, SourceFamily: sourceFamily, ExternalDeviceID: externalID, GatewaySN: gatewaySN, Version: version, EncodedVersion: uint32(encoded), BuildID: buildID, ObjectKey: objectKey, PublicURL: publicURL, VerifyValue: verify})
 	}

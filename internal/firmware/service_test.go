@@ -85,6 +85,14 @@ func TestCreateCarbonFirmwareRequiresAndPublishesAdminBuildID(t *testing.T) {
 		t.Fatalf("expected one source registration, got %#v", publisher.sourceCalls)
 	}
 	call := publisher.sourceCalls[0]
+	if result.FirmwareID == nil {
+		t.Fatal("missing artifact ID")
+	}
+	relative := "firmwares/" + result.FirmwareID.String() + ".rbl"
+	key := "carbon_sink_v2/" + relative
+	if store.key != key || result.ObjectKey != key || result.PublicURL != "https://carbon.example.test/"+key || call.ObjectKey != relative || call.PublicURL != result.PublicURL {
+		t.Fatalf("carbon storage and registration mismatch: stored=%q release=%q url=%q path=%q", store.key, result.ObjectKey, result.PublicURL, call.ObjectKey)
+	}
 	if call.ExternalDeviceID != 9 || call.BuildID == nil || *call.BuildID != buildID || call.ObjectKey == "" {
 		t.Fatalf("unexpected Carbon registration: %#v", call)
 	}
