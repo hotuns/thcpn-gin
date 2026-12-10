@@ -1,5 +1,5 @@
 import { atlasApi as api } from "./atlas-api";
-import { policyLimit } from "../../shared/config/system-policy";
+import { useAtlasImageWindow } from "./atlas-image-window";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PhotoSlider } from "react-photo-view";
@@ -33,11 +33,12 @@ export function AtlasMedia({
   restrictToStreams?: boolean;
   appearance?: "atlas" | "eco";
 }) {
+  const images = useAtlasImageWindow(range, pageSize);
   // The range key remounts pagination so a new search always starts at page one.
   return (
     <MediaBrowser
-      key={`${range.start}:${range.end}`}
-      {...{ workspaceId, deviceId, streams, range, asset, pageSize, onAvailability, assetDeviceId, restrictToStreams, appearance }}
+      key={`${images.start}:${images.end}:${images.pageSize}`}
+      {...{ workspaceId, deviceId, streams, range: images, asset, pageSize: asset ? pageSize : images.pageSize, onAvailability, assetDeviceId, restrictToStreams, appearance }}
     />
   );
 }
@@ -52,7 +53,7 @@ function MediaBrowser({
   assetDeviceId,
   restrictToStreams = false,
   appearance = "atlas",
-}: Parameters<typeof AtlasMedia>[0]) {
+}: Parameters<typeof AtlasMedia>[0] & { range: ReturnType<typeof useAtlasImageWindow> }) {
   const { t, locale } = useLocale();
   const cls = (name: string) => `${appearance}-${name}`;
   const a = (key: string) => t(`atlas.${key}`);
@@ -80,15 +81,15 @@ function MediaBrowser({
             start_time: range.start,
             end_time: range.end,
             page,
-            page_size: Math.min(pageSize,policyLimit("media_page_size",100)),
+            page_size: pageSize,
           })
         : api.media.dataStream(deviceId, stream, {
             start_time: range.start,
             end_time: range.end,
             page,
-            page_size: Math.min(pageSize,policyLimit("media_page_size",100)),
+            page_size: pageSize,
           }),
-    enabled: !asset,
+    enabled: !asset && range.ready,
     staleTime: 60000,
     retry: false,
   });
@@ -129,7 +130,7 @@ function MediaBrowser({
       <div className={cls("media-toolbar")}>
         <span>
           <Camera size={15} />
-          {t("atlas.total", { count: total })}
+          {t("atlas.total", { count: total })}{!asset && range.limited && (locale === "en-US" ? ` · Last ${range.days} days` : ` · 近 ${range.days} 天`)}
         </span>
         {!asset && appearance === "eco" && streams.length > 1 && <select className="eco-media-camera" aria-label={a("allCameras")} value={stream} onChange={event => { setStream(event.target.value); setPage(1); setPreview(-1); }}>{!restrictToStreams && <option value="all">{a("allCameras")}</option>}{streams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
         {!asset && appearance !== "eco" && (

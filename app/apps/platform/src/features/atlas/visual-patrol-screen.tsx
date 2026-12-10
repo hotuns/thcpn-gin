@@ -29,7 +29,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { workspaceQueryKey } from "@thcpn/workspace";
-import { policyLimit } from "../../shared/config/system-policy";
+import { useAtlasImageWindow } from "./atlas-image-window";
 import type { AtlasScreenProps } from "./atlas-screen-props";
 import { ATLAS_METRIC_LIMIT } from "./atlas-metric-preferences";
 import { reportingCounts } from "./atlas-health";
@@ -410,7 +410,8 @@ function PatrolGalleryStudio(
     setActiveIndex(0);
   }, [props.device.device_id, nodeKey, sourceMode, effectiveStream, model.hours]);
 
-  const pageSize = Math.min(16, policyLimit("media_page_size", 100));
+  const imageRange = useAtlasImageWindow(range, 16);
+  const pageSize = imageRange.pageSize;
   const capturedQuery = useQuery({
     queryKey: workspaceQueryKey(
       props.workspaceId,
@@ -418,8 +419,9 @@ function PatrolGalleryStudio(
       "patrol-images",
       model.imageDevice,
       effectiveStream,
-      range.start,
-      range.end,
+      imageRange.start,
+      imageRange.end,
+      String(pageSize),
     ),
     queryFn: () => {
       if (restrictToStreams && !imageStreams.length) {
@@ -427,19 +429,19 @@ function PatrolGalleryStudio(
       }
       return effectiveStream === "all"
         ? api.media.images(model.imageDevice, {
-            start_time: range.start,
-            end_time: range.end,
+            start_time: imageRange.start,
+            end_time: imageRange.end,
             page: 1,
             page_size: pageSize,
           })
         : api.media.dataStream(model.imageDevice, effectiveStream, {
-            start_time: range.start,
-            end_time: range.end,
+            start_time: imageRange.start,
+            end_time: imageRange.end,
             page: 1,
             page_size: pageSize,
           });
     },
-    enabled: props.config.show_images !== false && sourceMode === "captured",
+    enabled: imageRange.ready && props.config.show_images !== false && sourceMode === "captured",
     staleTime: 60000,
     retry: false,
   });
@@ -608,7 +610,7 @@ function PatrolGalleryStudio(
                   {capturedQuery.isLoading
                     ? "正在调取现场实景影像…"
                     : sourceMode === "captured"
-                      ? `当前 ${model.hours >= 720 ? "30 天" : model.hours >= 168 ? "7 天" : "24 小时"}窗口内暂无实景抓拍`
+                      ? `当前 ${imageRange.limited ? imageRange.days + " 天" : model.hours >= 720 ? "30 天" : model.hours >= 168 ? "7 天" : "24 小时"}窗口内暂无实景抓拍`
                       : "该站点尚未上传资产档案照片"}
                 </p>
                 <div className="vpat-no-photo-actions">

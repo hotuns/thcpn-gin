@@ -51,12 +51,32 @@ export function AdminDeviceData({device,nodeKey,onNodeChange,onExport}:{device:J
   const telemetry=useQuery({queryKey:["admin","device",targetId,"operations-telemetry",ids.join(","),applied,phase],queryFn:()=>adminFullTelemetry(targetId,{...applied,dataStreamIds:ids,dataPhase:phase}),enabled:tab==="telemetry"&&ids.length>0&&(!gateway||!nodes.isLoading)});
   const chartSeries=useMemo(()=>(telemetry.data?.series??[]).map(series=>({id:series.data_stream_id,name:series.name,code:series.code,unit:series.unit,points:series.points})),[telemetry.data]);
   const rows=useMemo(()=>telemetryRows(telemetry.data?.series??[]),[telemetry.data]);
-  const media=useQuery({queryKey:["admin","device",targetId,"operations-media",applied,page,mediaStream,phase],queryFn:()=>api.admin.deviceMedia(targetId,{start_time:applied.startTime,end_time:applied.endTime,page,page_size:20,media_type:"image",data_phase:phase,...(mediaStream?{data_stream_id:mediaStream}:{})}),enabled:tab==="images"&&!lora});
+  const policy = useQuery({ queryKey: ["system-policy"], queryFn: api.systemPolicy, staleTime: 30_000, enabled: tab === "images" && !lora });
+  const mediaDays = policy.data?.values.media_days;
+  const mediaPageSize = Math.min(20, policy.data?.values.media_page_size ?? 20);
+  const exceedsMediaRange = (start: string, end: string) =>
+    mediaDays !== undefined && Date.parse(end) - Date.parse(start) > mediaDays * 86_400_000;
+  const tooLong = exceedsMediaRange(applied.startTime, applied.endTime);
+  const media = useQuery({
+    queryKey: ["admin", "device", targetId, "operations-media", applied, page, mediaStream, phase, mediaPageSize],
+    queryFn: () => api.admin.deviceMedia(targetId, {
+      start_time: applied.startTime, end_time: applied.endTime, page, page_size: mediaPageSize,
+      media_type: "image", data_phase: phase, ...(mediaStream ? { data_stream_id: mediaStream } : {}),
+    }),
+    enabled: tab === "images" && !lora && !policy.isPending && !tooLong,
+  });
   const apply=()=>{
     if(!range||!range[1].isAfter(range[0])) {void message.warning("请选择有效的时间范围");return;}
     const next={startTime:range[0].toISOString(),endTime:range[1].toISOString()};
+    if (tab === "images" && exceedsMediaRange(next.startTime, next.endTime)) {
+      void message.warning(`单次图片查询最多 ${mediaDays} 天，请缩短时间范围`);
+      return;
+    }
     setPage(1);
-    if(next.startTime===applied.startTime&&next.endTime===applied.endTime)void(tab==="telemetry"?telemetry.refetch():media.refetch());
+    if(next.startTime===applied.startTime&&next.endTime===applied.endTime){
+      if (tab === "telemetry") void telemetry.refetch();
+      else if (page === 1 && !policy.isPending) void media.refetch();
+    }
     else setApplied(next);
   };
   const mediaDownload=async(item:MediaItem)=>{
@@ -104,13 +124,15 @@ export function AdminDeviceData({device,nodeKey,onNodeChange,onExport}:{device:J
       </Space>},
       {key:"images",label:"采集图片",children:lora?<Empty description="LoRa V2 节点不支持采集图片"/>:<Space orientation="vertical" style={{width:"100%"}} size="middle">
         <Select allowClear placeholder="全部图片通道" style={{width:300}} value={mediaStream} onChange={value=>{setMediaStream(value);setPage(1);}} options={(streams.data?.items??[]).filter(stream=>stream.type==="image").map(stream=>({value:stream.id,label:stream.name}))}/>
+        {tooLong ? <Alert type="warning" title={`单次图片查询最多 ${mediaDays} 天，请缩短时间范围`} /> : <>
         {media.error&&<Alert type="error" title="图片查询失败" description={formatApiError(media.error).message}/>}
-        <Image.PreviewGroup><Table size="small" rowKey={item=>`${item.data_stream_id}:${item.id}`} dataSource={media.data?.items??[]} loading={media.isFetching} pagination={{current:page,pageSize:20,total:media.data?.total??0,showSizeChanger:false,onChange:setPage,showTotal:total=>`${total} 张`}} columns={[
+        <Image.PreviewGroup><Table size="small" rowKey={item=>`${item.data_stream_id}:${item.id}`} dataSource={media.data?.items??[]} loading={media.isFetching} pagination={{current:page,pageSize:mediaPageSize,total:media.data?.total??0,showSizeChanger:false,onChange:setPage,showTotal:total=>`${total} 张`}} columns={[
           {title:"图片",width:180,render:(_,item)=><Image width={140} height={90} style={{objectFit:"cover"}} src={item.thumbnail_url||item.preview_url} preview={{src:item.preview_url}}/>},
           {title:"通道",render:(_,item)=>streams.data?.items.find(stream=>stream.id===item.data_stream_id)?.name??item.data_stream_id},
           {title:"采集时间（北京时间）",render:(_,item)=>opsTime(item.captured_at)},
           {title:"操作",width:210,render:(_,item)=><Space><Button size="small" disabled={!item.download_url} onClick={()=>void mediaDownload(item)}>下载原图</Button><Button size="small" danger disabled={!item.delete_url} onClick={()=>removeImage(item)}>删除</Button></Space>},
         ]}/></Image.PreviewGroup>
+        </>}
       </Space>},
     ].filter(item=>!lora||item.key!=="images")}/>
     </>

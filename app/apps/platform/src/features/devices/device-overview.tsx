@@ -1,3 +1,4 @@
+import { usePolicyLimit } from "../../shared/config/system-policy";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, formatApiError, type Device } from "@thcpn/api";
@@ -24,11 +25,12 @@ function StandardDeviceOverview({
   workspaceId: string;
   onOpenData: () => void;
 }) {
+  const curveDays = Math.min(2, usePolicyLimit("query_days", 2));
   const recentRange = useMemo(() => {
     const end = new Date();
-    const start = new Date(end.getTime() - 2 * 24 * 60 * 60 * 1000);
+    const start = new Date(end.getTime() - curveDays * 24 * 60 * 60 * 1000);
     return { startTime: start.toISOString(), endTime: end.toISOString() };
-  }, [device.id]);
+  }, [device.id, curveDays]);
   const camera = isCameraDevice(device);
   const hasTelemetry =
     !camera && device.features?.includes("telemetry");
@@ -102,9 +104,6 @@ function StandardDeviceOverview({
               workspaceId={workspaceId}
               device={device}
               endTime={recentRange.endTime}
-              startTime={new Date(
-                Date.parse(recentRange.endTime) - 7 * 7 * 24 * 60 * 60 * 1000,
-              ).toISOString()}
               onOpenData={onOpenData}
             />
           )}

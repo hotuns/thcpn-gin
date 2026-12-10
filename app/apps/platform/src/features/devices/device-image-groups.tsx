@@ -1,4 +1,4 @@
-import { policyLimit } from "../../shared/config/system-policy";
+import { usePolicyLimit } from "../../shared/config/system-policy";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useInfiniteQuery,
@@ -92,6 +92,8 @@ export function DeviceMedia({
   }, []);
 
   const activeStream = imageStreams.find((item) => item.id === activeStreamId) ?? imageStreams[0];
+  const maxDays = usePolicyLimit("media_days", 30);
+  const tooLong = Date.parse(endTime) - Date.parse(startTime) > maxDays * 86_400_000;
   const activeTotal = activeStream ? stats[activeStream.id]?.total : undefined;
 
   return (
@@ -108,7 +110,7 @@ export function DeviceMedia({
             </Badge>
             <Button
               variant="secondary"
-              disabled={refreshing || !imageStreams.length}
+              disabled={refreshing || !imageStreams.length || tooLong}
               onClick={() => void queryClient.invalidateQueries({ queryKey: queryPrefix })}
             >
               <RefreshCw size={13} className={refreshing ? "spin" : undefined} />
@@ -116,7 +118,9 @@ export function DeviceMedia({
             </Button>
           </div>
         </div>
-        {imageStreams.length ? (
+        {imageStreams.length && tooLong ? (
+          <StateView type="empty" title={`单次图片查询最多 ${maxDays} 天`} description="请缩短时间范围后查询图片。" />
+        ) : imageStreams.length ? (
           <div className="media-image-browser">
             <div className="media-image-tabs" role="tablist" aria-label="图片类型">
               {imageStreams.map((stream) => (
@@ -180,6 +184,7 @@ function DeviceImageGroup({
   const [previewIndex, setPreviewIndex] = useState(-1);
   const [gifOpen, setGifOpen] = useState(false);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const pageSize = Math.min(24, usePolicyLimit("media_page_size", 24));
   const query = useInfiniteQuery({
     queryKey: workspaceQueryKey(
       workspaceId,
@@ -188,6 +193,7 @@ function DeviceImageGroup({
       "images",
       "stream",
       stream.id,
+      String(pageSize),
       startTime,
       endTime,
     ),
@@ -196,7 +202,7 @@ function DeviceImageGroup({
         start_time: new Date(startTime).toISOString(),
         end_time: new Date(endTime).toISOString(),
         page: pageParam,
-        page_size: Math.min(24,policyLimit("media_page_size",100)),
+        page_size: pageSize,
       }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>

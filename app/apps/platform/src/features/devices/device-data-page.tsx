@@ -72,9 +72,10 @@ export function DeviceDataPage({
   const source = useNavigationSource();
   const [searchParams, setSearchParams] = useSearchParams();
   const restoredRange = restoredDeviceRange(searchParams);
+  const defaultDays = Math.min(7, policyLimit("query_days", 7), policyLimit("media_days", 7));
   const [deviceId, setDeviceId] = useState(fixedDeviceId ?? "");
   const [startTime, setStartTime] = useState(() =>
-    restoredRange?.start ?? dateTimeLocal(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)),
+    restoredRange?.start ?? dateTimeLocal(new Date(Date.now() - defaultDays * 24 * 60 * 60 * 1000)),
   );
   const [endTime, setEndTime] = useState(() => restoredRange?.end ?? dateTimeLocal(new Date()));
   const [selectedStreamIds, setSelectedStreamIds] = useState<string[]>([]);

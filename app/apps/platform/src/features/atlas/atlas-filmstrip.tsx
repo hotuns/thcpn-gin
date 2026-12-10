@@ -20,7 +20,7 @@ import {
 import { formatApiError, type DeviceMapItem } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { useLocale } from "@thcpn/i18n";
-import { policyLimit } from "../../shared/config/system-policy";
+import { useAtlasImageWindow } from "./atlas-image-window";
 import { streamCatalog, timeRange } from "./atlas-model";
 import { AtlasMedia } from "./atlas-media";
 import { SlidingTabs } from "./atlas-sliding-tabs";
@@ -101,7 +101,8 @@ export function AtlasFilmstrip({
     setPreviewIndex(-1);
   }, [device.device_id, selectedNodeKey]);
 
-  const pageSize = Math.min(20, policyLimit("media_page_size", 100));
+  const imageRange = useAtlasImageWindow(range, 20);
+  const pageSize = imageRange.pageSize;
 
   const infiniteImages = useInfiniteQuery({
     queryKey: workspaceQueryKey(
@@ -110,8 +111,9 @@ export function AtlasFilmstrip({
       "filmstrip",
       imageDevice,
       activeStream,
-      String(hours),
+      imageRange.start, imageRange.end, String(pageSize),
     ),
+    enabled: imageRange.ready,
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
       if (restrictToStreams && !imageStreams.length) {
@@ -119,14 +121,14 @@ export function AtlasFilmstrip({
       }
       return activeStream === "all"
         ? api.media.images(imageDevice, {
-            start_time: range.start,
-            end_time: range.end,
+            start_time: imageRange.start,
+            end_time: imageRange.end,
             page: pageParam,
             page_size: pageSize,
           })
         : api.media.dataStream(imageDevice, activeStream, {
-            start_time: range.start,
-            end_time: range.end,
+            start_time: imageRange.start,
+            end_time: imageRange.end,
             page: pageParam,
             page_size: pageSize,
           });
@@ -223,7 +225,7 @@ export function AtlasFilmstrip({
           onClick={() => onOpenChange(true)}
         >
           <Camera size={14} aria-hidden="true" />
-          <span>影像 · {infiniteImages.isLoading ? "…" : totalCount}</span>
+          <span>影像{imageRange.limited ? ` · 近 ${imageRange.days} 天` : ""} · {infiniteImages.isLoading ? "…" : totalCount}</span>
           <ChevronUp size={14} aria-hidden="true" />
         </button>
       ) : (

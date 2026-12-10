@@ -1,4 +1,4 @@
-import { policyLimit } from "../../shared/config/system-policy";
+import { policyLimit, usePolicyLimit } from "../../shared/config/system-policy";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { PhotoSlider } from "react-photo-view";
@@ -127,40 +127,48 @@ export const renderPhotoToolbar = ({
 export function RecentDeviceImages({
   workspaceId,
   device,
-  startTime,
   endTime,
   onOpenData,
 }: {
   workspaceId: string;
   device: Device;
-  startTime: string;
   endTime: string;
   onOpenData: () => void;
 }) {
   const [previewIndex, setPreviewIndex] = useState(-1);
+  const maxWindows = 7;
+  const windowDays = Math.min(7, usePolicyLimit("media_days", 7));
+  const pageSize = Math.min(24, usePolicyLimit("media_page_size", 24));
   const query = useQuery({
     queryKey: workspaceQueryKey(
-      workspaceId,
-      "device",
-      device.id,
-      "overview",
-      "images",
-      startTime,
-      endTime,
+      workspaceId, "device", device.id, "overview", "images",
+      endTime, String(windowDays), String(pageSize),
     ),
-    queryFn: () =>
-      api.media.images(device.id, {
-        start_time: startTime,
-        end_time: endTime,
-        page: 1,
-        page_size: Math.min(24,policyLimit("media_page_size",100)),
-      }),
+    queryFn: async ({ signal }) => {
+      // At most seven windows, newest first. Only an empty result warrants
+      // looking further back; failures must not masquerade as empty periods.
+      let end = Date.parse(endTime);
+      for (let attempt = 0; attempt < maxWindows; attempt++) {
+        signal.throwIfAborted();
+        const start = end - windowDays * 86_400_000;
+        const result = await api.media.images(device.id, {
+          start_time: new Date(start).toISOString(),
+          end_time: new Date(end).toISOString(),
+          page: 1,
+          page_size: pageSize,
+        }, signal);
+        if (result.items.some(item => item.preview_url)) return result.items;
+        end = start;
+      }
+      return [];
+    },
+    retry: false,
   });
   const streams = useQuery({
     queryKey: workspaceQueryKey(workspaceId, "device", device.id, "overview", "image-streams"),
     queryFn: () => api.dataStreams.list(device.id),
   });
-  const images = (query.data?.items ?? []).filter((item) => item.preview_url);
+  const images = (query.data ?? []).filter((item) => item.preview_url);
   const streamNames = new Map(
     (streams.data?.items ?? []).map((stream) => [stream.id, stream.name]),
   );
@@ -180,7 +188,7 @@ export function RecentDeviceImages({
 
           </div>
           <div className="header-actions">
-            <Badge tone="info">{query.data?.total ?? 0} 张</Badge>
+            <Badge tone="info">{images.length} 张</Badge>
             <Button variant="secondary" onClick={onOpenData}>
               查看全部
             </Button>
@@ -238,7 +246,7 @@ export function RecentDeviceImages({
           <StateView
             type="empty"
             title="最近没有图片"
-            description="最近 7 天内没有可预览的设备图片。"
+            description={`最近 ${windowDays * maxWindows} 天内没有可预览的设备图片。`}
           />
         )}
       </Panel>

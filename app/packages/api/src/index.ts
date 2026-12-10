@@ -1186,9 +1186,10 @@ export const api = {
       request<MediaListResponse>(
         `/api/v1/devices/${encodeURIComponent(id)}/media${queryString(input as Record<string, string | number | boolean>)}`,
       ),
-    images: (id: string, input: JsonRecord) =>
+    images: (id: string, input: JsonRecord, signal?: AbortSignal) =>
       request<MediaListResponse>(
         `/api/v1/devices/${encodeURIComponent(id)}/media/images${queryString(input as Record<string, string | number | boolean>)}`,
+        { signal },
       ),
     videos: (id: string, input: JsonRecord) =>
       request<MediaListResponse>(
