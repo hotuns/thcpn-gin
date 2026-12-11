@@ -430,7 +430,7 @@ function Forbidden() {
       <StateView
         type="error"
         title="403 · 无权访问系统后台"
-        description="系统后台使用独立的管理员账号登录。工作区负责人或普通成员权限不能替代系统管理员身份。"
+        description="系统后台使用独立的管理员账号登录。组织负责人或普通成员权限不能替代系统管理员身份。"
         action={
           <a href={`${platformUrl}${adminEdition.platformHomePath}`}>
             <Button type="primary">
@@ -553,13 +553,13 @@ function AdminOverview() {
     .slice(0, 6);
   const attentionItems = [
     ...(adminEdition.showCommercialOverview
-      ? [{ label: "未分配设备", count: unassignedDevices, detail: "尚未进入任何工作区", to: "/admin/devices", tone: unassignedDevices ? "warning" : "success" } as const]
+      ? [{ label: "未分配设备", count: unassignedDevices, detail: "尚未进入任何组织", to: "/admin/devices", tone: unassignedDevices ? "warning" : "success" } as const]
       : []),
     { label: "待登记设备", count: pendingDevices, detail: "生命周期仍处于待登记", to: "/admin/devices", tone: pendingDevices ? "warning" : "success" },
     { label: "异常数据源", count: inactiveSources, detail: "已停用或状态异常", to: "/admin/sources", tone: inactiveSources ? "danger" : "success" },
     { label: "受限用户", count: restrictedUsers, detail: "账号停用或已锁定", to: "/admin/users", tone: restrictedUsers ? "danger" : "success" },
     ...(adminEdition.showCommercialOverview
-      ? [{ label: "停用工作区", count: disabledWorkspaces, detail: "当前不可正常使用", to: "/admin/workspaces?status=disabled", tone: disabledWorkspaces ? "warning" : "success" } as const]
+      ? [{ label: "停用组织", count: disabledWorkspaces, detail: "当前不可正常使用", to: "/admin/workspaces?status=disabled", tone: disabledWorkspaces ? "warning" : "success" } as const]
       : []),
   ] as const;
   const metrics = [
@@ -575,7 +575,7 @@ function AdminOverview() {
     { label: "数据源", value: overviewCount(sources), suffix: "个", issue: inactiveSources, issueLabel: "异常", icon: Database, to: "/admin/sources" },
     { label: "平台用户", value: overviewCount(users), suffix: "人", issue: restrictedUsers, issueLabel: "受限", icon: UserRound, to: "/admin/users" },
     ...(adminEdition.showCommercialOverview
-      ? [{ label: "工作区", value: overviewCount(workspaces), suffix: "个", issue: disabledWorkspaces, issueLabel: "停用", icon: Network, to: "/admin/workspaces" }]
+      ? [{ label: "组织", value: overviewCount(workspaces), suffix: "个", issue: disabledWorkspaces, issueLabel: "停用", icon: Network, to: "/admin/workspaces" }]
       : []),
   ];
   return (

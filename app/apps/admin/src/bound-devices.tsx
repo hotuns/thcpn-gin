@@ -16,7 +16,7 @@ export function BoundDevices({ scope, id }: { scope: "users" | "workspaces"; id:
       pagination={{ current:page, pageSize:20, total:query.data?.total, showSizeChanger:false, onChange:setPage, showTotal:n => `共 ${n} 台` }}
       columns={[
         {title:"设备名称", render:(_,row) => <Link to={`/admin/devices/${row.id}`}>{row.name}</Link>},
-        {title:"资产编号",dataIndex:"asset_no"}, {title:"所属工作区",dataIndex:"workspace"},
+        {title:"资产编号",dataIndex:"asset_no"}, {title:"所属组织", render:(_,row) => scope === "users" && row.workspace_id ? <Link to={`/admin/workspaces/${row.workspace_id}?tab=devices`}>{row.workspace}</Link> : row.workspace},
         {title:"绑定时间（北京时间）",dataIndex:"assigned_at",render:(v:string)=>new Date(v).toLocaleString("zh-CN",{timeZone:"Asia/Shanghai",hour12:false})}
       ]} />}
   </Space>;

@@ -7319,6 +7319,7 @@ paths:
                         id: { type: string, format: uuid }
                         name: { type: string }
                         workspace: { type: string }
+                        workspace_id: { type: string, format: uuid }
                         asset_no: { type: string }
                         assigned_at: { type: string, format: date-time }
   /api/v1/admin/workspaces/{workspace_id}/bound-devices:
@@ -7348,6 +7349,7 @@ paths:
                         id: { type: string, format: uuid }
                         name: { type: string }
                         workspace: { type: string }
+                        workspace_id: { type: string, format: uuid }
                         asset_no: { type: string }
                         assigned_at: { type: string, format: date-time }
   /api/v1/admin/users/{user_id}/workspaces:

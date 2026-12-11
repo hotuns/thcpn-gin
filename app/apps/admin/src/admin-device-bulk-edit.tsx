@@ -18,7 +18,7 @@ const editLabels = {
   ops_tags: "运维标签",
   status: "启用 / 停用",
   lifecycle: "生命周期",
-  assign: "分配工作区 / 项目 / 站点",
+  assign: "分配组织 / 项目 / 站点",
   unassign: "解除分配",
 } as const;
 
@@ -90,7 +90,7 @@ async function applyEdit(mode: BulkMode, device: JsonRecord, values: BulkValues)
   } else if (mode === "assign") {
     await api.admin.assignDevice(id, { target_workspace_id: values.target_workspace_id, project_id: values.project_id ?? null, site_id: values.site_id ?? null });
   } else if (mode === "unassign") {
-    if (!device.workspace_id) return { outcome: "skipped", detail: "未分配工作区" };
+    if (!device.workspace_id) return { outcome: "skipped", detail: "未分配组织" };
     await api.admin.unassignDevice(id);
   } else if (mode === "status") {
     await api.admin.updateDevice(id, { status: values.status });
@@ -229,9 +229,9 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
     void apply(targets.filter(device => ids.has(String(device.id))));
   };
   const confirmation = mode === "capabilities" ? "为每台设备追加所选能力，保留已有能力。重复应用不会重复添加。" : mode === "assign"
-    ? "设备将统一分配到所选工作区。项目或站点留空时会解除原关联；转移工作区后，原工作区将失去访问权限。"
+    ? "设备将统一分配到所选组织。项目或站点留空时会解除原关联；转移组织后，原组织将失去访问权限。"
     : mode === "unassign"
-      ? "设备解除分配后，原工作区将失去访问权限。"
+      ? "设备解除分配后，原组织将失去访问权限。"
       : mode === "delivery"
         ? (review?.delivery_write === "overwrite"
           ? "本次填写的字段将覆盖原值，空白项和已关联的项目保留。"
@@ -310,7 +310,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
           </> : mode === "ops_tags" ? <Form.Item name="tags" label="运维标签"><Select mode="tags" maxCount={30} tokenSeparators={[",", "，"]} /></Form.Item>
           : mode === "assign" ? <>
             {adminEdition.showWorkspaceAssignment ? (
-              <Form.Item name="target_workspace_id" label="工作区" rules={[{ required: true, message: "请选择工作区" }]}><Select showSearch optionFilterProp="label" loading={workspaces.isLoading} options={options(workspaces.data?.items)} onChange={() => form.setFieldsValue({ project_id: undefined, site_id: undefined })} /></Form.Item>
+              <Form.Item name="target_workspace_id" label="组织" rules={[{ required: true, message: "请选择组织" }]}><Select showSearch optionFilterProp="label" loading={workspaces.isLoading} options={options(workspaces.data?.items)} onChange={() => form.setFieldsValue({ project_id: undefined, site_id: undefined })} /></Form.Item>
             ) : (
               <Form.Item name="target_workspace_id" hidden rules={[{ required: true, message: "缺少默认空间配置" }]}><Input /></Form.Item>
             )}

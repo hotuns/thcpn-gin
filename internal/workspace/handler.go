@@ -323,7 +323,7 @@ func (h *Handler) AdminBoundDevices(c *gin.Context) {
 		fail(err)
 		return
 	}
-	rows, err := h.service.db.Query(ctx, "SELECT d.id,d.name,coalesce(d.asset_no,''),w.name,a.assigned_at"+from+" ORDER BY a.assigned_at DESC,d.id LIMIT $3 OFFSET $4", id, search, size, (page-1)*size)
+	rows, err := h.service.db.Query(ctx, "SELECT d.id,d.name,coalesce(d.asset_no,''),w.id,w.name,a.assigned_at"+from+" ORDER BY a.assigned_at DESC,d.id LIMIT $3 OFFSET $4", id, search, size, (page-1)*size)
 	if err != nil {
 		fail(err)
 		return
@@ -332,13 +332,14 @@ func (h *Handler) AdminBoundDevices(c *gin.Context) {
 	items := []gin.H{}
 	for rows.Next() {
 		var deviceID uuid.UUID
+		var organizationID uuid.UUID
 		var name, asset, workspace string
 		var at time.Time
-		if err := rows.Scan(&deviceID, &name, &asset, &workspace, &at); err != nil {
+		if err := rows.Scan(&deviceID, &name, &asset, &organizationID, &workspace, &at); err != nil {
 			fail(err)
 			return
 		}
-		items = append(items, gin.H{"id": deviceID, "name": name, "asset_no": asset, "workspace": workspace, "assigned_at": at})
+		items = append(items, gin.H{"id": deviceID, "name": name, "asset_no": asset, "workspace": workspace, "workspace_id": organizationID, "assigned_at": at})
 	}
 	if err := rows.Err(); err != nil {
 		fail(err)

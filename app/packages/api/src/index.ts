@@ -1539,7 +1539,7 @@ export const api = {
     loraWANV2GatewayInfos: (id: string, sn: string, input: JsonRecord = {}) =>
       request<JsonRecord>(`/api/v1/admin/data-sources/${encodeURIComponent(id)}/lorawan-v2/gateways/${encodeURIComponent(sn)}/infos${queryString(input as Record<string, string | number | boolean>)}`),
     boundDevices: (scope: "users" | "workspaces", id: string, page: number, search: string) =>
-      request<{items: {id: string; name: string; asset_no: string; workspace: string; assigned_at: string}[]; total: number}>(`/api/v1/admin/${scope}/${encodeURIComponent(id)}/bound-devices${queryString({ page, search })}`),
+      request<{items: {id: string; name: string; asset_no: string; workspace: string; workspace_id: string; assigned_at: string}[]; total: number}>(`/api/v1/admin/${scope}/${encodeURIComponent(id)}/bound-devices${queryString({ page, search })}`),
     devices: () =>
       request<ListResponse<Record<string, unknown>>>("/api/v1/admin/devices"),
     downloadDeviceInventory: (deviceIds: string[], options?: Omit<DeviceInventoryRequest, "device_ids">) => download("/api/v1/admin/devices/export", {

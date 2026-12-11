@@ -18,7 +18,7 @@ const deviceFieldGroups: { title: string; fields: FieldOption<InventoryDeviceFie
   ] },
   { title: "状态和归属", fields: [
     { value: "lifecycle_status", label: "生命周期" }, { value: "status", label: "资产状态" },
-    { value: "workspace", label: "工作区" }, { value: "project", label: "项目" }, { value: "site", label: "站点" },
+    { value: "workspace", label: "组织" }, { value: "project", label: "项目" }, { value: "site", label: "站点" },
   ] },
   { title: "安装与交付", fields: [
     { value: "address", label: "安装地址" }, { value: "installed_on", label: "安装日期" }, { value: "installer", label: "安装人" },

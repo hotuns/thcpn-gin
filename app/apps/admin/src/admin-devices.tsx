@@ -899,9 +899,9 @@ function DeviceDetailPanel({
   const assets = <div className="admin-device-detail-content">
     {adminEdition.showClaimCredential && (device.device_type === "gateway" || device.device_type === "standalone" || device.device_type === "carbon_sink") ? <ClaimCredentialSection device={device} date={date} /> : null}
     <section className="admin-detail-section">
-      <div className="admin-detail-section-head"><div><h2>{adminEdition.showWorkspaceAssignment ? "分配关系" : "项目与样地归属"}</h2><span>{adminEdition.showWorkspaceAssignment ? "设备当前所属的工作区与资源位置" : "设备当前所属的项目与样地位置"}</span></div><Space><Button onClick={() => onOpen("assign")}>{adminEdition.showWorkspaceAssignment ? "调整分配" : "调整项目 / 样地"}</Button>{adminEdition.showWorkspaceAssignment && Boolean(device.workspace_id) && <Popconfirm title="解除工作区分配？" description="设备将不再对该工作区可见。" onConfirm={onUnassign}><Button danger>解除分配</Button></Popconfirm>}</Space></div>
+      <div className="admin-detail-section-head"><div><h2>{adminEdition.showWorkspaceAssignment ? "分配关系" : "项目与样地归属"}</h2><span>{adminEdition.showWorkspaceAssignment ? "设备当前所属的组织与资源位置" : "设备当前所属的项目与样地位置"}</span></div><Space><Button onClick={() => onOpen("assign")}>{adminEdition.showWorkspaceAssignment ? "调整分配" : "调整项目 / 样地"}</Button>{adminEdition.showWorkspaceAssignment && Boolean(device.workspace_id) && <Popconfirm title="解除组织分配？" description="设备将不再对该组织可见。" onConfirm={onUnassign}><Button danger>解除分配</Button></Popconfirm>}</Space></div>
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
-        ...(adminEdition.showWorkspaceAssignment ? [{ key: "workspace", label: "工作区", children: device.workspace_id ? value(device.workspace_name) : <Tag>未分配</Tag> }] : []),
+        ...(adminEdition.showWorkspaceAssignment ? [{ key: "workspace", label: "组织", children: device.workspace_id ? value(device.workspace_name) : <Tag>未分配</Tag> }] : []),
         { key: "project", label: "项目", children: value(device.project_name, "未设置") },
         { key: "site", label: "样地", children: value(device.site_name, "未设置") },
         { key: "assigned", label: "分配时间", children: date(device.assigned_at) },
@@ -1107,7 +1107,7 @@ function columns() {
       ),
     },
     ...(adminEdition.showWorkspaceAssignment ? [{
-      title: "工作区",
+      title: "组织",
       dataIndex: "workspace_id",
       width: 145,
       render: (item: string) =>
@@ -1230,8 +1230,8 @@ function DeviceForm({
         {adminEdition.showWorkspaceAssignment ? (
           <Form.Item
             name="target_workspace_id"
-            label="目标工作区"
-            rules={[{ required: true, message: "请选择工作区" }]}
+            label="目标组织"
+            rules={[{ required: true, message: "请选择组织" }]}
           >
             <Select
               showSearch
@@ -1274,7 +1274,7 @@ function DeviceForm({
         <Alert
           type="info"
           showIcon
-          title={adminEdition.showWorkspaceAssignment ? "项目与站点选项会随工作区自动更新；网关节点自动继承网关归属" : "网关节点会自动继承网关的项目与站点归属"}
+          title={adminEdition.showWorkspaceAssignment ? "项目与站点选项会随组织自动更新；网关节点自动继承网关归属" : "网关节点会自动继承网关的项目与站点归属"}
         />
       </>
     );
@@ -1899,7 +1899,7 @@ function CameraCreateFields({ form }: { form: FormInstance<any> }) {
       </Form.Item>
       <CameraBindingFields />
       {adminEdition.showWorkspaceAssignment ? (
-        <Form.Item name="target_workspace_id" label="目标工作区">
+        <Form.Item name="target_workspace_id" label="目标组织">
           <Select
             allowClear
             showSearch
@@ -1996,7 +1996,7 @@ function drawerTitle(mode: Mode, selected: JsonRecord | null) {
     (
       {
         edit: "编辑资料",
-        assign: adminEdition.showWorkspaceAssignment ? "分配工作区" : "分配项目 / 站点",
+        assign: adminEdition.showWorkspaceAssignment ? "分配组织" : "分配项目 / 站点",
         child: "添加子节点",
         lifecycle: "更新生命周期",
         capabilities: "设备能力",
