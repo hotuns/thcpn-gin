@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -299,4 +300,49 @@ func (h *Handler) record(c *gin.Context, input audit.RecordInput) bool {
 		return false
 	}
 	return true
+}
+
+func (h *Handler) AdminBoundDevices(c *gin.Context) {
+	key, condition := "workspace_id", "a.workspace_id=$1"
+	if c.Param("user_id") != "" {
+		key, condition = "user_id", "a.assigned_by=$1 AND a.assigned_by_type='user'"
+	}
+	id, ok := parseUUIDParam(c, key)
+	if !ok {
+		return
+	}
+	page, size := normalizePage(parsePositiveInt(c.Query("page"), 1), 20)
+	ctx := c.Request.Context()
+	from := " FROM device_assignments a JOIN devices d ON d.id=a.device_id JOIN workspaces w ON w.id=a.workspace_id WHERE a.status='active' AND " + condition + " AND ($2='' OR strpos(lower(d.name),lower($2))>0 OR strpos(lower(d.asset_no),lower($2))>0)"
+	search := strings.TrimSpace(c.Query("search"))
+	var total int
+	fail := func(err error) {
+		httpx.WriteAppError(c, apperr.Wrap(apperr.KindInternal, "查询绑定设备失败", err))
+	}
+	if err := h.service.db.QueryRow(ctx, "SELECT count(*)"+from, id, search).Scan(&total); err != nil {
+		fail(err)
+		return
+	}
+	rows, err := h.service.db.Query(ctx, "SELECT d.id,d.name,coalesce(d.asset_no,''),w.name,a.assigned_at"+from+" ORDER BY a.assigned_at DESC,d.id LIMIT $3 OFFSET $4", id, search, size, (page-1)*size)
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer rows.Close()
+	items := []gin.H{}
+	for rows.Next() {
+		var deviceID uuid.UUID
+		var name, asset, workspace string
+		var at time.Time
+		if err := rows.Scan(&deviceID, &name, &asset, &workspace, &at); err != nil {
+			fail(err)
+			return
+		}
+		items = append(items, gin.H{"id": deviceID, "name": name, "asset_no": asset, "workspace": workspace, "assigned_at": at})
+	}
+	if err := rows.Err(); err != nil {
+		fail(err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "total": total})
 }

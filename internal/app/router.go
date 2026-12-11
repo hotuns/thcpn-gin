@@ -429,6 +429,8 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.POST("/users/:user_id/temporary-password", adminUserHandler.TemporaryPassword)
 	admin.DELETE("/users/:user_id", adminUserHandler.Delete)
 	admin.GET("/users/:user_id/deletion-check", adminUserHandler.DeletionCheck)
+	admin.GET("/users/:user_id/bound-devices", workspaceHandler.AdminBoundDevices)
+	admin.GET("/workspaces/:workspace_id/bound-devices", workspaceHandler.AdminBoundDevices)
 	admin.GET("/users/:user_id/workspaces", adminUserHandler.Workspaces)
 	admin.GET("/users/:user_id/sessions", adminUserHandler.Sessions)
 	admin.GET("/users/:user_id/activity", adminUserHandler.Activity)

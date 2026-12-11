@@ -3,6 +3,7 @@
 import { EntitlementManager } from "./entitlement-manager";
 import { AdminSIMSettings } from "./admin-sim-settings";
 import { AdminSystemSettings, SettingsHistory } from "./admin-system-settings";
+import { BoundDevices } from "./bound-devices";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -148,7 +149,7 @@ export function AdminWorkspacesPage() {
       { title: "Owner", dataIndex: ["owner", "name"], width: 190, render: (_, item) => <div><div className="cell-title">{text(item.owner?.name)}</div><div className="cell-sub">{text(item.owner?.email, text(item.owner?.phone))}</div></div> },
       { title: "类型", dataIndex: "type", width: 90, render: (value, item) => <div>{typeLabel(value)}<div className="cell-sub">{value === "organization" ? orgLabel(item.organization_type) : ""}</div></div> },
       { title: "成员", dataIndex: ["counts", "members"], width: 88, sorter: true },
-      { title: "资源", width: 160, render: (_, item) => <span>{item.counts?.projects ?? 0} 项目 / {item.counts?.sites ?? 0} 站点<br/><span className="cell-sub">{item.counts?.devices ?? 0} 台设备</span></span> },
+      { title: "资源", width: 160, render: (_, item) => <span>{item.counts?.projects ?? 0} 项目 / {item.counts?.sites ?? 0} 站点<br/><Link to={`/admin/workspaces/${item.id}?tab=devices&from=${encodeURIComponent(listSearch)}`}>{item.counts?.devices ?? 0} 台设备</Link></span> },
       { title: "直接共享", dataIndex: ["counts", "direct_shares"], width: 104 },
       { title: "状态", dataIndex: "status", width: 82, render: (value) => <Tag color={value === "active" ? "green" : "red"}>{statusLabel(value)}</Tag> },
       { title: "风险", dataIndex: "risks", width: 210, render: riskTags },
@@ -187,6 +188,7 @@ export function AdminWorkspaceDetailPage() {
         { key: "overview", label: "概览", children: <Overview workspace={item} /> },
         ...(billingEnabled ? [{ key: "billing", label: "计费", children: <Billing workspaceId={workspaceId} /> }] : []),
         { key: "members", label: "成员与权限", children: <Members {...context} /> },
+        { key: "devices", label: "绑定设备", children: <BoundDevices key={workspaceId} scope="workspaces" id={workspaceId} /> },
         { key: "resources", label: "资源层级", children: <Resources {...context} /> },
         { key: "sharing", label: "共享与邀请", children: <Sharing {...context} /> },
         { key: "audit", label: "审计记录", children: <Audit workspaceId={workspaceId} /> },

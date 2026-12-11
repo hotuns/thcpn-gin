@@ -7292,6 +7292,64 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AdminDeletionCheck" }
+  /api/v1/admin/users/{user_id}/bound-devices:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminListUserBoundDevices
+      summary: List active device assignments for this user
+      parameters:
+        - { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Matching devices with workspace, asset number and assignment time.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        workspace: { type: string }
+                        asset_no: { type: string }
+                        assigned_at: { type: string, format: date-time }
+  /api/v1/admin/workspaces/{workspace_id}/bound-devices:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminListWorkspaceBoundDevices
+      summary: List active device assignments for this workspace
+      parameters:
+        - { name: workspace_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Matching devices with workspace, asset number and assignment time.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        workspace: { type: string }
+                        asset_no: { type: string }
+                        assigned_at: { type: string, format: date-time }
   /api/v1/admin/users/{user_id}/workspaces:
     get:
       tags: [Admin]
