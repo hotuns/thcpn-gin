@@ -7437,6 +7437,35 @@ paths:
               schema: { $ref: "#/components/schemas/ProcessingProcessorListResponse" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/Internal" }
+  /api/v1/workspaces/{workspace_id}/processing-tasks/preview:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceID"
+    post:
+      tags: [Processing]
+      operationId: previewProcessingTask
+      summary: 试算一组原图，不写入任务及成果
+      description: 需要 processing.manage、对应数据流的图片查看权限和方案能力。试算凭证有效期 30 分钟。
+      security: [{ bearerAuth: [] }, { devUserHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcessingPreviewRequest" }
+      responses:
+        "200":
+          description: 原图试算数值、摘要和分析区域的 PNG 预览
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outputs, preview_token]
+                properties:
+                  preview_token: {type: string}
+                  outputs:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
   /api/v1/workspaces/{workspace_id}/processing-tasks:
     parameters:
       - $ref: "#/components/parameters/WorkspaceID"
@@ -14739,19 +14768,33 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/ProcessingTask" }
-    CreateProcessingTaskRequest:
+    ProcessingPreviewRequest:
       type: object
-      required: [name, target_type, target_id, processor_code, processor_version, inputs, start_at]
+      required: [plan_id, target_type, target_id, inputs, interaction, samples]
       properties:
-        name: { type: string }
-        description: { type: string }
+        plan_id: { $ref: "#/components/schemas/UUID" }
         target_type: { type: string, enum: [device, site] }
         target_id: { $ref: "#/components/schemas/UUID" }
-        processor_code: { type: string }
-        processor_version: { type: string }
-        config: { type: object, additionalProperties: true }
-        trigger: { type: object, additionalProperties: true }
-        start_at: { $ref: "#/components/schemas/Timestamp" }
+        interaction: { type: object, additionalProperties: true }
+        samples:
+          type: object
+          description: 以输入槽名为键，NDVI 的 red 和 nir 采集时间相差不能超过 120 秒。
+          additionalProperties:
+            type: object
+            required: [id, captured_at]
+            properties:
+              id: {type: string}
+              captured_at: { $ref: "#/components/schemas/Timestamp" }
         inputs:
           type: array
           items: { $ref: "#/components/schemas/ProcessingTaskInput" }
+    CreateProcessingTaskRequest:
+      allOf:
+        - $ref: "#/components/schemas/ProcessingPreviewRequest"
+        - type: object
+          required: [name, preview_token]
+          properties:
+            name: {type: string}
+            description: {type: string}
+            start_at: { $ref: "#/components/schemas/Timestamp" }
+            preview_token: {type: string, description: 需要框选分析区域的图像方案必须提交与当前配置一致的试算凭证}

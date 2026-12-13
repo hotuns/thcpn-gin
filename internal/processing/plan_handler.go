@@ -128,17 +128,22 @@ func (h *Handler) recordPlan(c *gin.Context, action string, id uuid.UUID, result
 }
 
 type createFromPlanRequest struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	PlanID      uuid.UUID       `json:"plan_id"`
-	TargetType  string          `json:"target_type"`
-	TargetID    uuid.UUID       `json:"target_id"`
-	StartAt     string          `json:"start_at"`
-	Inputs      []TaskInput     `json:"inputs"`
-	Interaction json.RawMessage `json:"interaction"`
+	Samples      map[string]sampleRef `json:"samples"`
+	PreviewToken string               `json:"preview_token"`
+	Name         string               `json:"name"`
+	Description  string               `json:"description"`
+	PlanID       uuid.UUID            `json:"plan_id"`
+	TargetType   string               `json:"target_type"`
+	TargetID     uuid.UUID            `json:"target_id"`
+	StartAt      string               `json:"start_at"`
+	Inputs       []TaskInput          `json:"inputs"`
+	Interaction  json.RawMessage      `json:"interaction"`
 }
 
-func (h *Handler) CreateFromPlan(c *gin.Context) {
+func (h *Handler) CreateFromPlan(c *gin.Context) { h.handlePlan(c, false) }
+func (h *Handler) Preview(c *gin.Context)        { h.handlePlan(c, true) }
+
+func (h *Handler) handlePlan(c *gin.Context, preview bool) {
 	workspaceID, actor, ok := h.authorize(c, "processing.manage")
 	if !ok {
 		return
@@ -159,7 +164,25 @@ func (h *Handler) CreateFromPlan(c *gin.Context) {
 		httpx.WriteAppError(c, err)
 		return
 	}
-	item, err := h.service.CreateTaskFromPlan(c.Request.Context(), workspaceID, actor.UserID, req.PlanID, req.Name, req.Description, req.TargetType, req.TargetID, startAt, req.Inputs, req.Interaction)
+	input, err := h.service.prepareTask(c.Request.Context(), workspaceID, actor.UserID, req.PlanID, req.Name, req.Description, req.TargetType, req.TargetID, startAt, req.Inputs, req.Interaction)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	needsPreview := input.RequiresPreview
+	if preview {
+		if !needsPreview {
+			httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "该方案不支持图片试算"))
+			return
+		}
+		h.previewTask(c, input, req.Samples)
+		return
+	}
+	if needsPreview && !h.verifyPreview(input, req.Samples, req.PreviewToken) {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "请先完成试算。图像配置变更或试算过期后需要重新试算。"))
+		return
+	}
+	item, err := h.service.CreateTask(c.Request.Context(), input)
 	if err != nil {
 		httpx.WriteAppError(c, err)
 		return
@@ -178,14 +201,14 @@ func parsePlanStart(value string) (time.Time, error) {
 	return result, nil
 }
 
-func (s *Service) CreateTaskFromPlan(ctx context.Context, workspaceID, actorID, planID uuid.UUID, name, description, targetType string, targetID uuid.UUID, startAt time.Time, inputs []TaskInput, interaction json.RawMessage) (Task, error) {
+func (s *Service) prepareTask(ctx context.Context, workspaceID, actorID, planID uuid.UUID, name, description, targetType string, targetID uuid.UUID, startAt time.Time, inputs []TaskInput, interaction json.RawMessage) (CreateInput, error) {
 	plan, err := s.GetPlan(ctx, planID, true)
 	if err != nil {
-		return Task{}, err
+		return CreateInput{}, err
 	}
 	var targetTypes []string
 	if json.Unmarshal(plan.TargetTypes, &targetTypes) != nil {
-		return Task{}, apperr.New(apperr.KindInternal, "invalid processing plan target types")
+		return CreateInput{}, apperr.New(apperr.KindInternal, "invalid processing plan target types")
 	}
 	allowed := false
 	for _, item := range targetTypes {
@@ -194,47 +217,53 @@ func (s *Service) CreateTaskFromPlan(ctx context.Context, workspaceID, actorID, 
 		}
 	}
 	if !allowed {
-		return Task{}, apperr.New(apperr.KindInvalidArgument, "processing plan does not support target type")
+		return CreateInput{}, apperr.New(apperr.KindInvalidArgument, "processing plan does not support target type")
 	}
 	config := map[string]any{}
 	_ = json.Unmarshal(plan.Parameters, &config)
 	if len(interaction) > 0 {
 		var ui map[string]any
 		if json.Unmarshal(interaction, &ui) != nil {
-			return Task{}, apperr.New(apperr.KindInvalidArgument, "invalid processing interaction")
+			return CreateInput{}, apperr.New(apperr.KindInvalidArgument, "invalid processing interaction")
 		}
 		config["interaction"] = ui
 	}
-	if err := validatePlanInteraction(plan.Manifest, config, inputs); err != nil {
-		return Task{}, err
+	var contract interactionContract
+	if json.Unmarshal(plan.Manifest, &contract) != nil {
+		return CreateInput{}, apperr.New(apperr.KindInternal, "invalid processor manifest")
+	}
+	if err := contract.validate(config, inputs); err != nil {
+		return CreateInput{}, err
 	}
 	encoded, _ := json.Marshal(config)
 	snapshot, _ := json.Marshal(plan)
 	version := plan.PublishedVersion
-	return s.CreateTask(ctx, CreateInput{WorkspaceID: workspaceID, Name: name, Description: description, TargetType: targetType, TargetID: targetID, ProcessorCode: plan.ProcessorCode, ProcessorVersion: plan.ProcessorVersion, PlanID: &plan.ID, PlanVersion: version, PlanSnapshot: snapshot, Config: encoded, Trigger: plan.Trigger, StartAt: startAt, Inputs: inputs, ActorID: actorID})
+	return CreateInput{RequiresPreview: contract.UI.AnalysisROI.Required, WorkspaceID: workspaceID, Name: name, Description: description, TargetType: targetType, TargetID: targetID, ProcessorCode: plan.ProcessorCode, ProcessorVersion: plan.ProcessorVersion, PlanID: &plan.ID, PlanVersion: version, PlanSnapshot: snapshot, Config: encoded, Trigger: plan.Trigger, StartAt: startAt, Inputs: inputs, ActorID: actorID}, nil
 }
-func validatePlanInteraction(manifest json.RawMessage, config map[string]any, inputs []TaskInput) error {
-	var contract struct {
-		UI struct {
-			AnalysisROI struct {
+
+type interactionContract struct {
+	UI struct {
+		AnalysisROI struct {
+			Required bool `json:"required"`
+		} `json:"analysis_roi"`
+	} `json:"ui"`
+	Inputs []struct {
+		Code string `json:"code"`
+		UI   struct {
+			CalibrationBoard struct {
 				Required bool `json:"required"`
-			} `json:"analysis_roi"`
+			} `json:"calibration_board"`
 		} `json:"ui"`
-		Inputs []struct {
-			Code string `json:"code"`
-			UI   struct {
-				CalibrationBoard struct {
-					Required bool `json:"required"`
-				} `json:"calibration_board"`
-			} `json:"ui"`
-		} `json:"inputs"`
-	}
-	if json.Unmarshal(manifest, &contract) != nil {
-		return apperr.New(apperr.KindInternal, "invalid processor manifest")
-	}
+	} `json:"inputs"`
+}
+
+func (contract interactionContract) validate(config map[string]any, inputs []TaskInput) error {
 	interaction, _ := config["interaction"].(map[string]any)
 	if contract.UI.AnalysisROI.Required && !validRect(interaction["roi"]) {
-		return apperr.New(apperr.KindInvalidArgument, "analysis ROI is required")
+		return apperr.New(apperr.KindInvalidArgument, "请框选有效的分析区域")
+	}
+	if len(inputs) != len(contract.Inputs) {
+		return apperr.New(apperr.KindInvalidArgument, "输入数量与方案不符")
 	}
 	byCode := map[string]TaskInput{}
 	for _, item := range inputs {
@@ -248,7 +277,11 @@ func validatePlanInteraction(manifest json.RawMessage, config map[string]any, in
 			var metadata map[string]any
 			_ = json.Unmarshal(byCode[slot.Code].Config, &metadata)
 			if !validRect(metadata["calibration_board"]) {
-				return apperr.New(apperr.KindInvalidArgument, "calibration board is required")
+				return apperr.New(apperr.KindInvalidArgument, "请框选标定板")
+			}
+			rect := metadata["calibration_board"].(map[string]any)
+			if rect["width"].(float64)*rect["height"].(float64) > .10 {
+				return apperr.New(apperr.KindInvalidArgument, "标定板不能超过画面的 10%，请只框选标定板内部")
 			}
 		}
 	}

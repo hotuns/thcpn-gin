@@ -51,7 +51,8 @@ func (s *Service) ListPlans(ctx context.Context, publishedOnly bool) ([]Plan, er
 	}
 	rows, err := s.db.Query(ctx, `SELECT p.id,p.code,p.name,p.description,p.status,p.current_version,p.published_version,
 v.processor_code,v.processor_version,v.processor_manifest_json,v.parameters_json,v.trigger_json,v.target_types_json,p.created_at,p.updated_at
-FROM processing_plans p JOIN processing_plan_versions v ON v.plan_id=p.id AND v.version=`+version+` `+where+` ORDER BY p.name`)
+FROM processing_plans p JOIN processing_plan_versions v ON v.plan_id=p.id AND v.version=`+version+`
+JOIN processing_processors a ON a.code=v.processor_code AND a.version=v.processor_version AND a.enabled `+where+` ORDER BY p.name`)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list processing plans", err)
 	}
@@ -77,7 +78,8 @@ func (s *Service) GetPlan(ctx context.Context, id uuid.UUID, published bool) (Pl
 	var item Plan
 	err := s.db.QueryRow(ctx, `SELECT p.id,p.code,p.name,p.description,p.status,p.current_version,p.published_version,
 v.processor_code,v.processor_version,v.processor_manifest_json,v.parameters_json,v.trigger_json,v.target_types_json,p.created_at,p.updated_at
-FROM processing_plans p JOIN processing_plan_versions v ON v.plan_id=p.id AND v.version=`+version+` WHERE p.id=$1`+condition, id).Scan(&item.ID, &item.Code, &item.Name, &item.Description, &item.Status, &item.CurrentVersion, &item.PublishedVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.Manifest, &item.Parameters, &item.Trigger, &item.TargetTypes, &item.CreatedAt, &item.UpdatedAt)
+FROM processing_plans p JOIN processing_plan_versions v ON v.plan_id=p.id AND v.version=`+version+`
+JOIN processing_processors a ON a.code=v.processor_code AND a.version=v.processor_version AND a.enabled WHERE p.id=$1`+condition, id).Scan(&item.ID, &item.Code, &item.Name, &item.Description, &item.Status, &item.CurrentVersion, &item.PublishedVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.Manifest, &item.Parameters, &item.Trigger, &item.TargetTypes, &item.CreatedAt, &item.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		return Plan{}, apperr.New(apperr.KindNotFound, "processing plan not found")
 	}
@@ -214,7 +216,10 @@ func validatePlanParameters(manifest, parameters json.RawMessage) error {
 		Parameters struct {
 			Required   []string `json:"required"`
 			Properties map[string]struct {
-				Type string `json:"type"`
+				Type    string   `json:"type"`
+				Title   string   `json:"title"`
+				Minimum *float64 `json:"minimum"`
+				Maximum *float64 `json:"maximum"`
 			} `json:"properties"`
 			AdditionalProperties bool `json:"additionalProperties"`
 		} `json:"parameters"`
@@ -248,6 +253,15 @@ func validatePlanParameters(manifest, parameters json.RawMessage) error {
 			(property.Type == "array" && isArray(value))
 		if !valid {
 			return apperr.New(apperr.KindInvalidArgument, "invalid processing parameter type: "+name)
+		}
+		if n, ok := value.(float64); ok {
+			label := property.Title
+			if label == "" {
+				label = name
+			}
+			if property.Minimum != nil && n < *property.Minimum || property.Maximum != nil && n > *property.Maximum {
+				return apperr.New(apperr.KindInvalidArgument, label+"超出允许范围")
+			}
 		}
 	}
 	return nil

@@ -35,6 +35,7 @@ type ExecuteRequest struct {
 }
 
 type ExecutionState struct {
+	ErrorCode   string          `json:"error_code"`
 	ExecutionID string          `json:"execution_id"`
 	RequestID   string          `json:"request_id"`
 	Status      string          `json:"status"`

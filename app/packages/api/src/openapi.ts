@@ -6164,6 +6164,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/processing-tasks/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 试算一组原图，不写入任务及成果
+         * @description 需要 processing.manage、对应数据流的图片查看权限和方案能力。试算凭证有效期 30 分钟。
+         */
+        post: operations["previewProcessingTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/processing-tasks": {
         parameters: {
             query?: never;
@@ -10827,22 +10850,29 @@ export interface components {
         ProcessingTaskListResponse: {
             items: components["schemas"]["ProcessingTask"][];
         };
-        CreateProcessingTaskRequest: {
-            name: string;
-            description?: string;
+        ProcessingPreviewRequest: {
+            plan_id: components["schemas"]["UUID"];
             /** @enum {string} */
             target_type: "device" | "site";
             target_id: components["schemas"]["UUID"];
-            processor_code: string;
-            processor_version: string;
-            config?: {
+            interaction: {
                 [key: string]: unknown;
             };
-            trigger?: {
-                [key: string]: unknown;
+            /** @description 以输入槽名为键，NDVI 的 red 和 nir 采集时间相差不能超过 120 秒。 */
+            samples: {
+                [key: string]: {
+                    id: string;
+                    captured_at: components["schemas"]["Timestamp"];
+                };
             };
-            start_at: components["schemas"]["Timestamp"];
             inputs: components["schemas"]["ProcessingTaskInput"][];
+        };
+        CreateProcessingTaskRequest: components["schemas"]["ProcessingPreviewRequest"] & {
+            name: string;
+            description?: string;
+            start_at?: components["schemas"]["Timestamp"];
+            /** @description 需要框选分析区域的图像方案必须提交与当前配置一致的试算凭证 */
+            preview_token: string;
         };
     };
     responses: {
@@ -19254,6 +19284,40 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             500: components["responses"]["Internal"];
+        };
+    };
+    previewProcessingTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProcessingPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 原图试算数值、摘要和分析区域的 PNG 预览 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        preview_token: string;
+                        outputs: {
+                            [key: string]: unknown;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            403: components["responses"]["PermissionDenied"];
         };
     };
     listProcessingTasks: {

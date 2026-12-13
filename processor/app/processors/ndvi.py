@@ -1,17 +1,12 @@
 from __future__ import annotations
 
-from io import BytesIO
-import os
-from pathlib import Path
-from uuid import uuid4
-
-import httpx
 import numpy as np
 from PIL import Image
 
 from ..contracts import ExecuteRequest, OutputValue
 from ..registry import register
 from .image_regions import crop
+from .images import InvalidPhoto, board_mean, check_frame, read_rgb, save_color, valid_pixels
 
 MANIFEST = {
     "code": "ndvi",
@@ -53,57 +48,49 @@ COLOR_PALETTE = np.array([
 ], dtype=np.uint8)
 
 
-def _read(value_url: str | None) -> bytes:
-    if not value_url:
-        raise ValueError("NDVI image input URL is required")
-    if value_url.startswith("file://"):
-        return Path(value_url[7:]).read_bytes()
-    response = httpx.get(value_url, timeout=60)
-    response.raise_for_status()
-    return response.content
-
-
-def _linear_gray(data: bytes) -> np.ndarray:
-    rgb = np.asarray(Image.open(BytesIO(data)).convert("RGB"), dtype=np.float32) / 255.0
-    linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-    return np.mean(linear, axis=2)
+def _band(value, label: str, roi: dict, size=None):
+    rgb = read_rgb(value.url, label)
+    check_frame(rgb, label)
+    rect = value.metadata["calibration_board"]
+    gray = np.zeros(rgb.shape[:2], dtype=np.float32)
+    levels = np.arange(256, dtype=np.float32) / 255.0
+    linear = np.where(levels <= 0.04045, levels / 12.92, ((levels + 0.055) / 1.055) ** 2.4)
+    for channel in range(3):
+        gray += linear[rgb[:, :, channel]]
+    gray /= 3
+    reference = board_mean(gray, rect, label + "标定板")
+    valid = valid_pixels(rgb, label)
+    crop(valid, rect, label + "标定板")[:] = False
+    gray /= reference
+    del rgb
+    if size and gray.shape != size:
+        gray = np.asarray(Image.fromarray(gray).resize(size[::-1], Image.Resampling.BILINEAR))
+        valid = np.asarray(Image.fromarray(valid).resize(size[::-1], Image.Resampling.NEAREST))
+    return crop(gray, roi, "分析区域"), crop(valid, roi, "分析区域"), gray.shape
 
 
 def run(request: ExecuteRequest) -> list[OutputValue]:
     values = {item.slot_code: item for item in request.inputs}
-    red = _linear_gray(_read(values.get("red").url if values.get("red") else None))
-    nir = _linear_gray(_read(values.get("nir").url if values.get("nir") else None))
-    if nir.shape != red.shape:
-        image = Image.fromarray(np.clip(nir * 255, 0, 255).astype(np.uint8), mode="L")
-        nir = np.asarray(image.resize((red.shape[1], red.shape[0]), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
-    red_board = crop(red, values["red"].metadata.get("calibration_board"), "red calibration board")
-    nir_board = crop(nir, values["nir"].metadata.get("calibration_board"), "NIR calibration board")
-    red = red / max(float(np.mean(red_board)), 1e-6)
-    nir = nir / max(float(np.mean(nir_board)), 1e-6)
     roi = request.parameters.get("interaction", {}).get("roi")
-    red = crop(red, roi, "analysis ROI")
-    nir = crop(nir, roi, "analysis ROI")
+    red, red_valid, shape = _band(values["red"], "红光", roi)
+    nir, nir_valid, _ = _band(values["nir"], "近红外", roi, shape)
+    valid = red_valid & nir_valid
+    if valid.mean() < .2:
+        raise InvalidPhoto("排除标定板及过暗、过曝区域后，有效像素不足 20%，请重新框选分析区域")
+    red, nir = red[valid], nir[valid]
     ndvi = np.clip((nir - red) / (nir + red + 1e-6), -1.0, 1.0)
     observed_at = values["red"].observed_at
     low = float(np.count_nonzero(ndvi < 0.2) / ndvi.size * 100)
     medium = float(np.count_nonzero((ndvi >= 0.2) & (ndvi < 0.5)) / ndvi.size * 100)
     high = float(np.count_nonzero(ndvi >= 0.5) / ndvi.size * 100)
-    image = Image.fromarray(COLOR_PALETTE[np.digitize(ndvi, COLOR_BINS, right=True)], mode="RGB")
-    artifact_dir = Path(os.getenv("PROCESSOR_ARTIFACT_DIR", "var/processor-artifacts"))
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    artifact_name = f"{uuid4()}.png"
-    image.save(artifact_dir / artifact_name, format="PNG")
-    upload_url = request.output_uploads.get("false_color")
-    if upload_url:
-        with (artifact_dir / artifact_name).open("rb") as handle:
-            response = httpx.put(upload_url, content=handle.read(), headers={"Content-Type": "image/png"}, timeout=60)
-            response.raise_for_status()
-    artifact_url = upload_url or f"/artifacts/{artifact_name}"
+    colors = np.zeros((*valid.shape, 3), dtype=np.uint8)
+    colors[valid] = COLOR_PALETTE[np.digitize(ndvi, COLOR_BINS, right=True)]
+    artifact_url = save_color(request, Image.fromarray(colors))
     return [
         OutputValue(code="ndvi_mean", kind="metric", value=round(float(np.mean(ndvi)), 4), unit="1", observed_at=observed_at),
         OutputValue(code="ndvi_min", kind="metric", value=round(float(np.min(ndvi)), 4), unit="1", observed_at=observed_at),
         OutputValue(code="ndvi_max", kind="metric", value=round(float(np.max(ndvi)), 4), unit="1", observed_at=observed_at),
-        OutputValue(code="summary", kind="record", value={"low_ratio": round(low, 1), "medium_ratio": round(medium, 1), "high_ratio": round(high, 1)}, observed_at=observed_at),
+        OutputValue(code="summary", kind="record", value={"valid_percent": round(float(valid.mean()) * 100, 2), "low_ratio": round(low, 1), "medium_ratio": round(medium, 1), "high_ratio": round(high, 1)}, observed_at=observed_at),
         OutputValue(code="false_color", kind="artifact", url=artifact_url, content_type="image/png", observed_at=observed_at),
     ]
 

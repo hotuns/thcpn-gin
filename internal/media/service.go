@@ -70,6 +70,7 @@ type ListResult struct {
 }
 
 type Item struct {
+	originalKey     string
 	ID              string    `json:"id"`
 	DeviceID        uuid.UUID `json:"device_id"`
 	DataStreamID    uuid.UUID `json:"data_stream_id"`
@@ -130,6 +131,12 @@ func NewService(db *pgxpool.Pool, dataSources *datasource.Service, runtime Runti
 		store:       store,
 		limits:      normalizeLimits(limits),
 	}
+}
+
+// MaxQueryWindow returns the same range allowed by List for a single request.
+func (s *Service) MaxQueryWindow(ctx context.Context) time.Duration {
+	limits := normalizeLimits(systemsettings.Query(ctx, s.limits, "media_days"))
+	return time.Duration(limits.MaxHistoryDays) * 24 * time.Hour
 }
 
 func (s *Service) List(ctx context.Context, input QueryInput) (ListResult, error) {
@@ -464,6 +471,7 @@ func (s *Service) itemsFromDatasource(stream sqlc.DataStream, records []platform
 			}
 		}
 		item := Item{
+			originalKey:     record.ObjectKey,
 			ID:              record.ID,
 			DeviceID:        stream.DeviceID,
 			DataStreamID:    stream.ID,
@@ -505,6 +513,19 @@ func (s *Service) itemsFromDatasource(stream sqlc.DataStream, records []platform
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+// OriginalURL signs only a server-resolved media record. Never expose this URL
+// in browser responses or persist it as an execution input.
+func (s *Service) OriginalURL(item Item) (string, error) {
+	if item.MediaType != "image" || s.signer == nil || item.originalKey == "" {
+		return "", apperr.New(apperr.KindInvalidArgument, "图片缺少原图，无法计算")
+	}
+	signed, err := s.signer.SignObjectURL(item.originalKey, mediaURLTTL)
+	if err != nil {
+		return "", err
+	}
+	return signed.URL, nil
 }
 
 func externalMediaURL(value string) (string, bool) {

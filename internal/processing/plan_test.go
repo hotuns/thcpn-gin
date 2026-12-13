@@ -25,3 +25,17 @@ func TestValidatePlanParameters(t *testing.T) {
 		})
 	}
 }
+
+func TestSnowPlanParameterBounds(t *testing.T) {
+	manifest := json.RawMessage(`{"parameters":{"properties":{"min_blue":{"type":"integer","minimum":1,"maximum":255},"max_saturation":{"type":"number","minimum":0,"maximum":1}}}}`)
+	for _, raw := range []string{`{}`, `{"min_blue":1,"max_saturation":0}`, `{"min_blue":255,"max_saturation":1}`} {
+		if err := validatePlanParameters(manifest, json.RawMessage(raw)); err != nil {
+			t.Fatal(raw, err)
+		}
+	}
+	for _, raw := range []string{`{"min_blue":0}`, `{"min_blue":256}`, `{"min_blue":120.5}`, `{"max_saturation":-0.1}`, `{"max_saturation":1.1}`} {
+		if err := validatePlanParameters(manifest, json.RawMessage(raw)); err == nil {
+			t.Fatal("accepted", raw)
+		}
+	}
+}

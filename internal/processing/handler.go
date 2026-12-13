@@ -14,15 +14,18 @@ import (
 	"thcpn-gin/internal/billing"
 	"thcpn-gin/internal/config"
 	"thcpn-gin/internal/httpx"
+	"thcpn-gin/internal/media"
 	"thcpn-gin/internal/permission"
 )
 
 type Handler struct {
-	limits  config.QueryLimitsConfig
-	service *Service
-	checker *permission.Checker
-	billing *billing.Service
-	audit   *audit.Service
+	media         *media.Service
+	previewSecret []byte
+	limits        config.QueryLimitsConfig
+	service       *Service
+	checker       *permission.Checker
+	billing       *billing.Service
+	audit         *audit.Service
 }
 
 type createTaskRequest struct {

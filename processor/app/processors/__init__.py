@@ -1,7 +1,7 @@
-from . import image_summary, ndvi, vegetation_cover
+from . import ndvi, vegetation_cover, visible_light
 
 
 def load() -> None:
-    image_summary.register_processor()
     ndvi.register_processor()
     vegetation_cover.register_processor()
+    visible_light.register_processors()

@@ -3,6 +3,7 @@ package processing
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -59,6 +60,15 @@ func TestResultsOverOneHundredExecutions(t *testing.T) {
 	run(`INSERT INTO processing_results(id,execution_id,output_code,kind,numeric_value,observed_at)
  SELECT gen_random_uuid(),id,'extra','metric',42,$2 FROM processing_executions WHERE task_id=$1 AND input_key='120'`, id, start)
 	svc := Service{db: db}
+	recent, err := svc.ListExecutions(ctx, ws, id)
+	if err != nil || len(recent) != 100 || recent[0].InputKey != "120" || len(recent[0].Results) != 2 {
+		t.Fatalf("recent executions and outputs: %v, count %d", err, len(recent))
+	}
+	for _, execution := range recent[1:] {
+		if len(execution.Results) != 1 || fmt.Sprint(*execution.Results[0].NumericValue) != execution.InputKey {
+			t.Fatalf("incorrect output for %s", execution.InputKey)
+		}
+	}
 	end := start.Add(time.Hour)
 	items, err := svc.resultsInRange(ctx, ws, id, start, end, 2)
 	if err != nil || len(items) != 3 || *items[0].Results[0].NumericValue != 0 {

@@ -122,6 +122,7 @@ type TaskOutput struct {
 }
 
 type CreateInput struct {
+	RequiresPreview  bool
 	WorkspaceID      uuid.UUID
 	Name             string
 	Description      string
@@ -213,7 +214,7 @@ VALUES($1,1,$2,$3,$4,'{}'::jsonb,$5,$6)`, planID, item.Code, item.Version, item.
 
 func (s *Service) ListProcessors(ctx context.Context) ([]ProcessorDefinition, error) {
 	rows, err := s.db.Query(ctx, `SELECT code, version, name, description, manifest_json, enabled, synced_at
-FROM processing_processors ORDER BY name, version DESC`)
+FROM processing_processors WHERE enabled ORDER BY name, version DESC`)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list processors", err)
 	}
@@ -305,7 +306,7 @@ func (s *Service) ListExecutions(ctx context.Context, workspaceID, taskID uuid.U
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, task_id, task_version, input_key, status, attempt, observed_at,
 queued_at, started_at, finished_at, error_message, request_json, created_at
-FROM processing_executions WHERE task_id=$1 ORDER BY created_at DESC LIMIT 100`, taskID)
+FROM processing_executions WHERE task_id=$1 ORDER BY created_at DESC, id DESC LIMIT 100`, taskID)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list processing executions", err)
 	}
@@ -317,37 +318,40 @@ FROM processing_executions WHERE task_id=$1 ORDER BY created_at DESC LIMIT 100`,
 			&item.ObservedAt, &item.QueuedAt, &item.StartedAt, &item.FinishedAt, &item.ErrorMessage, &item.Inputs, &item.CreatedAt); err != nil {
 			return nil, apperr.Wrap(apperr.KindInternal, "scan processing execution", err)
 		}
-		item.Results, err = s.listResults(ctx, workspaceID, item.ID)
-		if err != nil {
-			return nil, err
-		}
+		item.Results = []Result{}
 		items = append(items, item)
 	}
-	return items, rows.Err()
-}
-
-func (s *Service) listResults(ctx context.Context, workspaceID, executionID uuid.UUID) ([]Result, error) {
-	rows, err := s.db.Query(ctx, `SELECT id, output_code, kind, observed_at, numeric_value, unit,
+	if err := rows.Err(); err != nil || len(items) == 0 {
+		return items, err
+	}
+	ids := make([]uuid.UUID, len(items))
+	byID := make(map[uuid.UUID]*Execution, len(items))
+	for i := range items {
+		ids[i] = items[i].ID
+		byID[items[i].ID] = &items[i]
+	}
+	results, err := s.db.Query(ctx, `SELECT execution_id, id, output_code, kind, observed_at, numeric_value, unit,
 record_json, COALESCE(object_key, ''), content_type, created_at
-FROM processing_results WHERE execution_id=$1 ORDER BY created_at`, executionID)
+FROM processing_results WHERE execution_id=ANY($1::uuid[]) ORDER BY execution_id, created_at, id`, ids)
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list processing results", err)
 	}
-	defer rows.Close()
-	items := []Result{}
-	for rows.Next() {
+	defer results.Close()
+	for results.Next() {
+		var executionID uuid.UUID
 		var item Result
 		var objectKey string
-		if err := rows.Scan(&item.ID, &item.OutputCode, &item.Kind, &item.ObservedAt, &item.NumericValue,
+		if err := results.Scan(&executionID, &item.ID, &item.OutputCode, &item.Kind, &item.ObservedAt, &item.NumericValue,
 			&item.Unit, &item.Record, &objectKey, &item.ContentType, &item.CreatedAt); err != nil {
 			return nil, apperr.Wrap(apperr.KindInternal, "scan processing result", err)
 		}
 		if objectKey != "" {
 			item.URL = "/api/v1/workspaces/" + workspaceID.String() + "/processing-results/" + item.ID.String() + "/download"
 		}
-		items = append(items, item)
+		execution := byID[executionID]
+		execution.Results = append(execution.Results, item)
 	}
-	return items, rows.Err()
+	return items, results.Err()
 }
 
 func (s *Service) PrepareResultDownload(ctx context.Context, workspaceID, resultID, actorID uuid.UUID) (string, time.Time, error) {
@@ -556,11 +560,21 @@ func (s *Service) SetStatus(ctx context.Context, workspaceID, taskID uuid.UUID, 
 		return Task{}, apperr.New(apperr.KindInvalidArgument, "invalid processing task status")
 	}
 	command, err := s.db.Exec(ctx, `UPDATE processing_tasks SET status=$3, updated_at=now()
-WHERE workspace_id=$1 AND id=$2`, workspaceID, taskID, status)
+WHERE workspace_id=$1 AND id=$2 AND ($3 <> 'active' OR EXISTS (
+    SELECT 1 FROM processing_task_versions v
+    JOIN processing_processors a ON a.code=v.processor_code AND a.version=v.processor_version AND a.enabled
+    WHERE v.task_id=processing_tasks.id AND v.version=processing_tasks.current_version
+))`, workspaceID, taskID, status)
 	if err != nil {
 		return Task{}, apperr.Wrap(apperr.KindInternal, "update processing task", err)
 	}
 	if command.RowsAffected() == 0 {
+		if status == "active" {
+			if _, err := s.GetTask(ctx, workspaceID, taskID); err != nil {
+				return Task{}, err
+			}
+			return Task{}, apperr.New(apperr.KindConflict, "该算法已下架，无法恢复任务")
+		}
 		return Task{}, apperr.New(apperr.KindNotFound, "processing task not found")
 	}
 	return s.GetTask(ctx, workspaceID, taskID)

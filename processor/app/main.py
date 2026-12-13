@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .contracts import ExecuteRequest, ExecutionState
 from .processors import load
+from .processors.images import InvalidPhoto
 from .registry import catalog, get
 
 load()
@@ -30,16 +31,32 @@ def processors() -> dict[str, list[dict]]:
     return {"items": catalog()}
 
 
-async def _run(execution_id: str, request: ExecuteRequest) -> None:
-    state = executions[execution_id]
+# Bound peak memory for full-resolution originals, including concurrent previews.
+image_slot = asyncio.Semaphore(1)
+
+
+async def _run(state: ExecutionState, request: ExecuteRequest) -> None:
     state.status = "running"
     try:
         processor = get(request.processor_code, request.processor_version)
-        state.outputs = await asyncio.to_thread(processor.run, request)
+        async with image_slot:
+            state.outputs = await asyncio.to_thread(processor.run, request)
         state.status = "success"
-    except Exception as exc:
+    except InvalidPhoto as exc:
         state.status = "failed"
-        state.error = str(exc)
+        state.error_code = "invalid_photo"
+        state.error = "图片无效：" + str(exc)
+    except Exception:
+        # Never expose a signed original URL from an HTTP exception.
+        state.status = "failed"
+        state.error = "原图读取或处理失败，请检查图片来源后重试"
+
+
+@app.post("/v1/preview")
+async def preview(request: ExecuteRequest) -> ExecutionState:
+    state = ExecutionState(execution_id="", request_id=request.request_id, status="queued")
+    await _run(state, request.model_copy(update={"preview": True, "output_uploads": {}}))
+    return state
 
 
 @app.post("/v1/executions", status_code=202)
@@ -51,7 +68,7 @@ async def submit(request: ExecuteRequest) -> ExecutionState:
     execution_id = str(uuid4())
     state = ExecutionState(execution_id=execution_id, request_id=request.request_id, status="queued")
     executions[execution_id] = state
-    asyncio.create_task(_run(execution_id, request))
+    asyncio.create_task(_run(state, request.model_copy(update={"preview": False})))
     return state
 
 

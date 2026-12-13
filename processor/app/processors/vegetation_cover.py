@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-from io import BytesIO
-import os
+from functools import lru_cache
 from pathlib import Path
-from uuid import uuid4
 
-import httpx
 import joblib
 import numpy as np
 import pandas as pd
@@ -14,6 +11,7 @@ from PIL import Image
 from ..contracts import ExecuteRequest, OutputValue
 from ..registry import register
 from .image_regions import crop
+from .images import check_frame, read_rgb, save_color, valid_pixels
 
 MODEL_PATH = Path(__file__).with_name("random_forest_model.joblib")
 
@@ -45,47 +43,16 @@ MANIFEST = {
 }
 
 
-def _read(value_url: str | None) -> bytes:
-    if not value_url:
-        raise ValueError("visible-light image input URL is required")
-    if value_url.startswith("file://"):
-        return Path(value_url[7:]).read_bytes()
-    response = httpx.get(value_url, timeout=60)
-    response.raise_for_status()
-    return response.content
+@lru_cache(maxsize=1)
+def _model():
+    return joblib.load(MODEL_PATH)
 
 
-def _save_artifact(request: ExecuteRequest, image: Image.Image) -> str:
-    artifact_dir = Path(os.getenv("PROCESSOR_ARTIFACT_DIR", "var/processor-artifacts"))
-    artifact_dir.mkdir(parents=True, exist_ok=True)
-    artifact_name = f"{uuid4()}.png"
-    artifact_path = artifact_dir / artifact_name
-    image.save(artifact_path, format="PNG")
-    upload_url = request.output_uploads.get("false_color")
-    if upload_url:
-        with artifact_path.open("rb") as handle:
-            response = httpx.put(
-                upload_url,
-                content=handle.read(),
-                headers={"Content-Type": "image/png"},
-                timeout=60,
-            )
-            response.raise_for_status()
-    return upload_url or f"/artifacts/{artifact_name}"
-
-
-def run(request: ExecuteRequest) -> list[OutputValue]:
-    value = next((item for item in request.inputs if item.slot_code == "image"), None)
-    if value is None:
-        raise ValueError("visible-light image input is required")
-
-    with Image.open(BytesIO(_read(value.url))) as source:
-        rgb = np.asarray(source.convert("RGB"), dtype=np.uint8)
-    roi = request.parameters.get("interaction", {}).get("roi")
-    rgb = crop(rgb, roi, "analysis ROI")
-
-    pixels = rgb.reshape(-1, 3)
-    frame = pd.DataFrame(pixels, columns=["R", "G", "B"])
+def _predict(pixels: np.ndarray) -> np.ndarray:
+    # Equal RGB triples have exactly the same features and prediction.
+    packed = (pixels[:, 0].astype(np.uint32) << 16) | (pixels[:, 1].astype(np.uint32) << 8) | pixels[:, 2]
+    _, first, inverse = np.unique(packed, return_index=True, return_inverse=True)
+    frame = pd.DataFrame(pixels[first], columns=["R", "G", "B"])
     frame[["R", "G", "B"]] = frame[["R", "G", "B"]].replace(0, 1e-10).astype(float)
     total = frame["R"] + frame["G"] + frame["B"]
     frame["rr"] = 3 * frame["R"] / total
@@ -95,13 +62,29 @@ def run(request: ExecuteRequest) -> list[OutputValue]:
     frame["gb_ratio"] = frame["G"] / frame["B"]
     frame["br_ratio"] = frame["B"] / frame["R"]
     features = ["R", "G", "B", "rr", "rg", "rb", "gr_ratio", "gb_ratio", "br_ratio"]
-    vegetation = joblib.load(MODEL_PATH).predict(frame[features]).reshape(rgb.shape[:2]) == "veg"
+    return (_model().predict(frame[features]) == "veg")[inverse.ravel()]
 
-    coverage = float(np.count_nonzero(vegetation) / vegetation.size * 100.0)
+
+def run(request: ExecuteRequest) -> list[OutputValue]:
+    value = next(item for item in request.inputs if item.slot_code == "image")
+    rgb = read_rgb(value.url, "可见光照片")
+    check_frame(rgb, "可见光照片")
+    roi = request.parameters.get("interaction", {}).get("roi")
+    rgb = crop(rgb, roi, "分析区域")
+    valid = valid_pixels(rgb, "分析区域")
+    vegetation = np.zeros(valid.shape, dtype=bool)
+    # Bound the feature matrix even for large originals.
+    rows = max(1, 131072 // rgb.shape[1])
+    for start in range(0, rgb.shape[0], rows):
+        block = slice(start, start + rows)
+        mask = valid[block]
+        if mask.any():
+            vegetation[block][mask] = _predict(rgb[block][mask])
+    coverage = float(np.count_nonzero(vegetation) / np.count_nonzero(valid) * 100.0)
     false_color = np.zeros((*vegetation.shape, 3), dtype=np.uint8)
     false_color[vegetation] = (0, 255, 0)
-    false_color[~vegetation] = (255, 255, 0)
-    artifact_url = _save_artifact(request, Image.fromarray(false_color, mode="RGB"))
+    false_color[valid & ~vegetation] = (255, 255, 0)
+    artifact_url = save_color(request, Image.fromarray(false_color, mode="RGB"))
 
     return [
         OutputValue(
@@ -118,6 +101,8 @@ def run(request: ExecuteRequest) -> list[OutputValue]:
                 "method": "random_forest_rgb",
                 "vegetation_pixels": int(np.count_nonzero(vegetation)),
                 "total_pixels": int(vegetation.size),
+                "valid_pixels": int(valid.sum()),
+                "valid_percent": round(float(valid.mean()) * 100, 2),
             },
             observed_at=value.observed_at,
         ),

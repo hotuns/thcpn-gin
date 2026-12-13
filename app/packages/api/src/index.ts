@@ -196,7 +196,7 @@ export type FirmwareCandidate = Schema<"FirmwareCandidate">;
 export type JsonRecord = Record<string, unknown>;
 export type ProcessingProcessor = {
   code: string; version: string; name: string; description: string;
-  manifest: { category?: "image" | "timeseries"; execution?: JsonRecord; alignment?: { mode?: string; tolerance_seconds?: number }; inputs?: Array<{ code: string; name: string; kind: string; required?: boolean; ui?: { calibration_board?: { required?: boolean; shape?: "rectangle"; label?: string } } }>; outputs?: Array<{ code: string; name: string; kind: string; unit?: string }>; triggers?: string[]; parameters?: JsonRecord; ui?: { analysis_roi?: { required?: boolean; shape?: "rectangle"; label?: string } } };
+  manifest: { category?: "image" | "timeseries"; required_capability?: string; execution?: JsonRecord; alignment?: { mode?: string; tolerance_seconds?: number }; inputs?: Array<{ code: string; name: string; kind: string; required?: boolean; ui?: { calibration_board?: { required?: boolean; shape?: "rectangle"; label?: string } } }>; outputs?: Array<{ code: string; name: string; kind: string; unit?: string }>; triggers?: string[]; parameters?: JsonRecord; ui?: { legend?: Array<{name: string; color: string}>; analysis_roi?: { required?: boolean; shape?: "rectangle"; label?: string } } };
   enabled: boolean; synced_at: string;
 };
 export type ProcessingPlan = {
@@ -205,13 +205,17 @@ export type ProcessingPlan = {
   processor_manifest: ProcessingProcessor["manifest"]; parameters: JsonRecord; trigger: JsonRecord; target_types: Array<"device" | "site">;
   created_at: string; updated_at: string;
 };
+export type ProcessingPreview = {
+  preview_token: string;
+  outputs: Array<{ code: string; kind: string; value?: number | Record<string, number | string>; url?: string; unit?: string }>;
+};
 export type ProcessingTask = {
   id: string; workspace_id: string; name: string; description: string;
   target_type: "device" | "site"; target_id: string; target_name: string;
   status: "active" | "paused" | "archived"; current_version: number;
   processor_code: string; processor_version: string;
   plan_id?: string; plan_version?: number; plan_name?: string; plan_snapshot?: JsonRecord;
-  processor_manifest: JsonRecord; config: JsonRecord; trigger: JsonRecord;
+  processor_manifest: ProcessingProcessor["manifest"]; config: JsonRecord; trigger: JsonRecord;
   start_at: string; inputs?: Array<JsonRecord>; outputs?: Array<{ code: string; name: string; kind: string; unit?: string; content_type?: string }>; created_at: string; updated_at: string;
   last_execution_status?: string; last_execution_at?: string;
 };
@@ -1258,6 +1262,7 @@ export const api = {
     downloadResults: (workspaceId: string, taskId: string, range: { start_time: string; end_time: string }) =>
       download(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/processing-tasks/${encodeURIComponent(taskId)}/results/download${queryString(range)}`),
     executions: (workspaceId: string, taskId: string) => request<ListResponse<ProcessingExecution>>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/processing-tasks/${encodeURIComponent(taskId)}/executions`),
+    preview: (workspaceId: string, payload: JsonRecord) => jsonRequest<ProcessingPreview>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/processing-tasks/preview`, "POST", payload),
     create: (workspaceId: string, payload: JsonRecord) => jsonRequest<ProcessingTask>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/processing-tasks`, "POST", payload),
     status: (workspaceId: string, taskId: string, status: string) => jsonRequest<ProcessingTask>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/processing-tasks/${encodeURIComponent(taskId)}/status`, "PATCH", { status }),
     artifact: (url: string) => request<{ url: string; expires_at: string }>(url),

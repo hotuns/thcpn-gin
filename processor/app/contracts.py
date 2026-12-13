@@ -15,6 +15,7 @@ class InputValue(BaseModel):
 
 
 class ExecuteRequest(BaseModel):
+    preview: bool = False
     request_id: str
     processor_code: str
     processor_version: str
@@ -39,3 +40,4 @@ class ExecutionState(BaseModel):
     status: Literal["queued", "running", "success", "failed"]
     outputs: list[OutputValue] = Field(default_factory=list)
     error: str = ""
+    error_code: str = ""
