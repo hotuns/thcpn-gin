@@ -31,3 +31,11 @@ func (s *Service) IgnoreNodeDiscovery(ctx context.Context, deviceID uuid.UUID, d
 	path := "/device/" + url.PathEscape(ref.GatewaySN) + "/node-discoveries/" + strconv.FormatInt(discoveryID, 10) + "/ignore"
 	return s.LoRaWANV2Request(ctx, ref.DataSourceID, http.MethodPost, path, nil, nil)
 }
+
+func (s *Service) AutoBindRecoveries(ctx context.Context, deviceID uuid.UUID, method string, input any) (json.RawMessage, error) {
+	ref, err := s.LoRaWANV2GatewayForDevice(ctx, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	return s.LoRaWANV2Request(ctx, ref.DataSourceID, method, "/device/"+url.PathEscape(ref.GatewaySN)+"/auto-bind-recoveries", nil, input)
+}

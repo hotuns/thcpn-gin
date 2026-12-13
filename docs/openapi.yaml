@@ -559,6 +559,32 @@ paths:
         "200": {description: Parsed rows with line, sn, node_index and optional error; duplicate SN and indexes are marked on all affected rows, content: {application/json: {schema: {$ref: "#/components/schemas/LoRaWANV2Payload"}}}}
         "400": {$ref: "#/components/responses/InvalidArgument"}
         "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v1/admin/devices/{device_id}/lorawan-v2/auto-bind-recoveries:
+    parameters:
+      - { name: device_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      security: [{ bearerAuth: [] }]
+      operationId: listAdminAutoBindRecoveries
+      responses:
+        "200": { description: Gateway discovery candidates with blocked, ignored and occupied flags }
+    post:
+      security: [{ bearerAuth: [] }]
+      operationId: restoreAdminAutoBind
+      summary: Clear physical node protection globally and resolve this gateway discovery for the next uplink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, node_sn, node_index, version]
+              properties:
+                id: { type: integer, minimum: 1 }
+                node_sn: { type: string, pattern: '^[a-fA-F0-9]{12}$' }
+                node_index: { type: integer, minimum: 1, maximum: 254 }
+                version: { type: string }
+      responses:
+        "200": { description: Recovery accepted }
   /api/v1/admin/devices/{device_id}/lorawan-v2/node-discoveries/{discovery_id}/ignore:
     parameters:
       - $ref: "#/components/parameters/DeviceID"

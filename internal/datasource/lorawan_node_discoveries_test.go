@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -57,6 +58,14 @@ func TestNodeDiscoveriesAreScopedToTheRequestedGateway(t *testing.T) {
 		}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/device/GW-LOCAL/auto-bind-recoveries" {
+			if r.Method == "GET" {
+				fmt.Fprint(w, `{"success":true,"payload":{"items":[]}}`)
+				return
+			}
+			fmt.Fprint(w, `{"success":true,"payload":{"restored":true}}`)
+			return
+		}
 		if r.Method == "POST" && r.URL.Path == "/device/GW-LOCAL/node-discoveries/11/ignore" {
 			fmt.Fprint(w, `{"success":true,"payload":{"status":"ignored"}}`)
 			return
@@ -77,6 +86,30 @@ func TestNodeDiscoveriesAreScopedToTheRequestedGateway(t *testing.T) {
 		auth.SetActorContext(c, auth.Actor{UserID: actor, IsSystemAdmin: true})
 		c.Next()
 	})
+	handler := NewHandler(service, nil).AdminAutoBindRecoveries
+	route := "/devices/:device_id/lorawan-v2/auto-bind-recoveries"
+	router.GET(route, handler)
+	router.POST(route, handler)
+	url := "/devices/" + gateway.String() + "/lorawan-v2/auto-bind-recoveries?gateway_sn=OTHER"
+	for _, tc := range []struct {
+		method, body string
+		want         int
+	}{
+		{"GET", "", 200}, {"POST", `{}`, 400}, {"POST", `{"id":11,"node_index":3,"node_sn":"aabbccddeeff","version":"v"}`, 200},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(tc.method, url, strings.NewReader(tc.body)))
+		if rec.Code != tc.want {
+			t.Fatalf("recovery %s: %d %s", tc.method, rec.Code, rec.Body.String())
+		}
+	}
+	unauthorized := gin.New()
+	unauthorized.POST(route, handler)
+	denied := httptest.NewRecorder()
+	unauthorized.ServeHTTP(denied, httptest.NewRequest("POST", url, nil))
+	if denied.Code != 401 {
+		t.Fatalf("anonymous status %d", denied.Code)
+	}
 	router.GET("/devices/:device_id/lorawan-v2/node-discoveries", NewHandler(service, nil).AdminLoRaWANNodeDiscoveries)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest("GET", "/devices/"+gateway.String()+"/lorawan-v2/node-discoveries?page=2&page_size=10&gateway_sn=OTHER&status=resolved", nil))

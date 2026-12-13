@@ -9,6 +9,7 @@ import { Alert, App, Button, Card, Descriptions, Drawer, Form, Image, Input, Inp
 import { api, formatApiError, formatApiErrorText, type DeviceProfileImage, type GatewayNode, type JsonRecord } from "@thcpn/api";
 import { AdminNodeLocationEditor } from "./node-location-editor";
 import { AdminNodeNameEditor } from "./node-name-editor";
+import { AutoBindRecoveryButton } from "./auto-bind-recovery";
 import { AdminNodeDiscoveries, nodeDiscoveriesKey } from "./node-discoveries";
 import { GatewayNodeActions } from "./gateway-node-actions";
 import { invalidateNodeNames } from "@thcpn/workspace";
@@ -124,7 +125,7 @@ export function AdminDeviceNodes({device,onData,onTopology,onConfig,onHistory,co
       {title:"操作",hidden:compact,render:(_,node)=><Space wrap><Button size="small" onClick={()=>onData(node.key)}>查看数据</Button>{node.target.kind==="gateway_node"?<GatewayNodeActions deviceId={id} node={node} onDetails={()=>setDetailKey(node.key)} onConfig={onConfig?(index,kind)=>onConfig(index,kind):undefined}/>:<Button size="small"><Link to={`/admin/devices/${node.target.device_id}`}>设备资料</Link></Button>}</Space>},
     ]}/>
   </Space>;
-  const toolbar=<Space wrap>{lora&&<><GatewayNodeActions deviceId={id}/>{onHistory&&<Button onClick={onHistory}>历史数据</Button>}<Button onClick={()=>{void nodes.refetch();void client.invalidateQueries({queryKey:nodeDiscoveriesKey(id)});}} loading={nodes.isFetching}>刷新节点</Button><Button><Link to={`/admin/devices?kind=node_v2&gateway=${id}`}>节点v2库存</Link></Button></>}{onTopology&&<Button onClick={onTopology}>管理拓扑</Button>}</Space>;
+  const toolbar=<Space wrap>{lora&&<><GatewayNodeActions deviceId={id}/><AutoBindRecoveryButton key={id} deviceId={id}/>{onHistory&&<Button onClick={onHistory}>历史数据</Button>}<Button onClick={()=>{void nodes.refetch();void client.invalidateQueries({queryKey:nodeDiscoveriesKey(id)});}} loading={nodes.isFetching}>刷新节点</Button><Button><Link to={`/admin/devices?kind=node_v2&gateway=${id}`}>节点v2库存</Link></Button></>}{onTopology&&<Button onClick={onTopology}>管理拓扑</Button>}</Space>;
   return <Space orientation="vertical" size="middle" style={{width:"100%"}}>
     {lora&&!compact&&<AdminNodeDiscoveries key={id} deviceId={id}/>}
     {compact?<><Space wrap style={{justifyContent:"space-between",width:"100%"}}><Typography.Text strong>节点 · {visible.length} 个</Typography.Text></Space>{positions}</>:<Card title={lora?"节点管理":"THCPN · 组网节点"} extra={toolbar}>{positions}</Card>}

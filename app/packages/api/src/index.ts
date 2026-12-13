@@ -1526,6 +1526,10 @@ export const api = {
       ),
     physicalNodeGateways: (sourceId:string) => request<{items:Array<{id:string;name:string;sn:string}>}>(`/api/v1/admin/data-sources/${encodeURIComponent(sourceId)}/lorawan-v2/node-gateways`),
     previewPhysicalNodeCSV: (csv:string, skipFirstRow=false) => jsonRequest<{items:Array<{line:number;sn:string;node_index:number;error?:string}>}>("/api/v1/admin/lorawan-v2/nodes/csv-preview","POST",{csv,skip_first_row:skipFirstRow}),
+    autoBindRecoveries: (id: string) =>
+      request<{items: AutoBindRecovery[]}>(`/api/v1/admin/devices/${encodeURIComponent(id)}/lorawan-v2/auto-bind-recoveries`),
+    restoreAutoBind: (id: string, candidate: AutoBindRecovery["candidate"]) =>
+      jsonRequest<{restored: boolean}>(`/api/v1/admin/devices/${encodeURIComponent(id)}/lorawan-v2/auto-bind-recoveries`, "POST", candidate),
     ignoreNodeDiscovery: (deviceId: string, discoveryId: number) =>
       jsonRequest<{ status: "ignored" }>(`/api/v1/admin/devices/${encodeURIComponent(deviceId)}/lorawan-v2/node-discoveries/${discoveryId}/ignore`, "POST", {}),
     nodeDiscoveries: (id: string, page = 1, pageSize = 20) =>
@@ -1895,3 +1899,10 @@ export {
 } from "./device-config";
 
 export { request };
+
+export type AutoBindRecovery = {
+  candidate: {id: number; node_sn: string; node_index: number; version: string};
+  blocked: boolean;
+  ignored: boolean;
+  occupied: boolean;
+};
