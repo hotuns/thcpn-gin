@@ -151,10 +151,10 @@ func run() int {
 	}
 
 	concurrency := envInt("WORKER_CONCURRENCY", 5)
-	servers, mux := task.NewWorkerServers(redisClient, processor, log, concurrency, processingEngine)
+	servers, mux := task.NewWorkerServers(redisClient, processor, log, concurrency, task.ObserveScan(redisClient, task.TypeProcessingScan, processingEngine))
 	task.RegisterSourceSyncHandler(mux, dataSourceService)
-	task.RegisterAlertHandler(mux, alertEvaluator, log)
-	task.RegisterInspectionHandler(mux, inspectionService, log)
+	task.RegisterAlertHandler(mux, task.ObserveScan(redisClient, task.TypeAlertScan, alertEvaluator), log)
+	task.RegisterInspectionHandler(mux, task.ObserveScan(redisClient, task.TypeInspectionScan, inspectionService), log)
 	taskClient := task.NewClient(redisClient)
 	defer taskClient.Close()
 	startProcessingScan(ctx, taskClient, log, time.Duration(cfg.Processing.PollSeconds)*time.Second)

@@ -399,6 +399,7 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.PUT("/wallboards/:id", adminAtlas.Update)
 	admin.DELETE("/wallboards/:id", adminAtlas.Delete)
 	admin.GET("/me", adminAuthHandler.Me)
+	admin.GET("/queues", adminQueues(deps.Redis))
 	admin.GET("/announcements", liteGate(lite, notificationHandler.AdminListAnnouncements))
 	admin.POST("/announcements", liteGate(lite, notificationHandler.AdminCreateAnnouncement))
 	admin.PATCH("/announcements/:id/status", liteGate(lite, notificationHandler.AdminSetAnnouncementStatus))
@@ -813,5 +814,17 @@ func readyHandler(deps Dependencies) gin.HandlerFunc {
 		}
 
 		c.JSON(http.StatusOK, statusResponse{Status: "ok"})
+	}
+}
+
+func adminQueues(r *redis.Client) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		status, err := task.ReadQueues(c.Request.Context(), r)
+		if err != nil {
+			httpx.WriteError(c, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "queue status unavailable")
+			return
+		}
+		c.JSON(http.StatusOK, status)
 	}
 }

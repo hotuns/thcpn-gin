@@ -2372,6 +2372,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/queues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read platform queue counts, task type samples and latest scheduled scan results */
+        get: operations["adminQueueStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/traffic": {
         parameters: {
             query?: never;
@@ -8272,6 +8289,54 @@ export interface components {
             estimated_bytes: number;
             estimated_loads: number;
         };
+        AdminQueueSnapshot: {
+            /** Format: date-time */
+            observed_at: string;
+            queues: {
+                /** @enum {string} */
+                name: "exports" | "processing" | "alerts";
+                paused: boolean;
+                /** @description Asynq slots on active subscribers from the last heartbeat */
+                concurrency: number;
+                pending: number;
+                /** @description Age of the oldest pending message in seconds */
+                oldest_wait_seconds: number;
+                active: number;
+                retry: number;
+                scheduled: number;
+                archived: number;
+                /** @description Cumulative attempts including failures */
+                processed_total: number;
+                failed_total: number;
+                /** @description Types of up to 50 oldest pending messages */
+                pending_sample: {
+                    [key: string]: number;
+                };
+                /** @description Types of up to 50 active messages */
+                active_sample: {
+                    [key: string]: number;
+                };
+            }[];
+            scans: {
+                /** @enum {string} */
+                type: "processing:scan" | "alerts:scan" | "device-inspection:scan";
+                /** @enum {string} */
+                state: "idle" | "pending" | "active" | "retry" | "scheduled" | "archived" | "completed" | "aggregating";
+                /**
+                 * Format: date-time
+                 * @description Current scan start if visible in the latest heartbeat
+                 */
+                started_at?: string;
+                /** @description Latest processor return within seven days, if reported by the worker */
+                last_run?: {
+                    /** Format: date-time */
+                    finished_at: string;
+                    duration_ms: number;
+                    processed: number;
+                    failed: boolean;
+                };
+            }[];
+        };
         WorkspaceTrafficRow: {
             workspace_id: components["schemas"]["UUID"];
             workspace_name: string;
@@ -12894,6 +12959,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkspaceBillingSummary"];
                 };
+            };
+        };
+    };
+    adminQueueStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminQueueSnapshot"];
+                };
+            };
+            /** @description Administrator authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Queue status unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

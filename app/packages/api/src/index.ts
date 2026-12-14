@@ -443,6 +443,7 @@ export type DeviceDeletion = {
   operation_id?: string;
 };
 
+export type AdminQueueSnapshot = Schema<"AdminQueueSnapshot">;
 export type WorkspaceTrafficRow = Schema<"WorkspaceTrafficRow">;
 export type BrowserImageUsage = Schema<"BrowserImageUsage">;
 
@@ -1347,6 +1348,7 @@ export const api = {
       addTrafficPack: (id: string, reason: string, payload: JsonRecord) => adminReasonRequest<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/traffic-packs`, "POST", reason, payload),
       billingRisks: (risk?: string) => request<ListResponse<JsonRecord>>(`/api/v1/admin/billing/workspaces${queryString({ risk })}`),
     },
+    queues: () => request<AdminQueueSnapshot>("/api/v1/admin/queues"),
     traffic: (start: string, end: string) => request<{ items: WorkspaceTrafficRow[] }>(`/api/v1/admin/traffic${queryString({ start, end })}`),
     permissionsCatalog: () => request<JsonRecord>("/api/v1/admin/permissions/catalog"),
     processingPlans: {

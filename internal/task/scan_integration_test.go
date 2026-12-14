@@ -49,6 +49,32 @@ func TestScanPoolsAndLegacyDrain(t *testing.T) {
 			}
 		}
 	}
+	snapshot, err := ReadQueues(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := snapshot.Queues[2]; q.Pending != 120 || q.PendingSample["legacy_scan"] != 50 || q.Concurrency != 0 {
+		t.Fatal("expected bounded sample of old ticks", q)
+	}
+	if err := c.inspector.PauseQueue(QueueAlerts); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.EnqueueAlertScan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.inspector.ArchiveTask(QueueAlerts, TypeAlertScan); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err = ReadQueues(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := snapshot.Queues[2]; !q.Paused || q.Archived != 1 || q.Pending != 120 || snapshot.Scans[2].State != "archived" {
+		t.Fatal("paused queue or archived scan not reported", q, snapshot.Scans)
+	}
+	if err := c.inspector.UnpauseQueue(QueueAlerts); err != nil {
+		t.Fatal(err)
+	}
 	blocked := make(chan struct{})
 	started := make(chan struct{}, 2)
 	export := signalExport{make(chan uuid.UUID, 1)}
@@ -122,5 +148,12 @@ func TestScanPoolsAndLegacyDrain(t *testing.T) {
 		if err != nil || info.Pending != 0 || info.Archived != 0 || info.Retry != 0 {
 			t.Fatal(q, info, err)
 		}
+	}
+	snapshot, err = ReadQueues(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := snapshot.Queues[1]; q.Concurrency != ProcessingConcurrency || q.Active != 1 || q.ActiveSample[TypeProcessingScan] != 1 || snapshot.Scans[0].State != "active" {
+		t.Fatal("blocked processor missing from monitor", q, snapshot.Scans)
 	}
 }

@@ -100,6 +100,7 @@ const AdminWorkspacesPage = lazy(() =>
     default: module.AdminWorkspacesPage,
   })),
 );
+const AdminQueuesPage = lazy(() => import("./admin-queues"));
 const AdminTrafficPage = lazy(() => import("./admin-traffic"));
 const AdminBillingPage = lazy(() =>
   import("./admin-control").then((module) => ({
@@ -161,6 +162,7 @@ const allAdminNav = [
   ...(!adminEdition.lite && billingEnabled
     ? [{ to: "/admin/billing", key: "billing", icon: CreditCard, group: "accounts" } as const]
     : []),
+  { to: "/admin/queues", key: "queues", icon: Activity, group: "system" },
   { to: "/admin/logs", key: "logs", icon: FileText, group: "system" },
   { to: "/admin/administrators", key: "administrators", icon: UsersRound, group: "system" },
   { to: "/admin/settings", key: "settings", icon: Settings, group: "system" },
@@ -677,6 +679,7 @@ function AdminRoot() {
         <Route path="atlas/:id?" element={<AdminAtlasPage />} />
         <Route path="products" element={<AdminProductsPage />} />
         <Route path="device-map" element={<AdminDeviceInsightsPage />} />
+        <Route path="queues" element={<AdminQueuesPage />} />
         <Route path="logs" element={<AdminLogsPage />} />
         {!adminEdition.lite && (
           <>
