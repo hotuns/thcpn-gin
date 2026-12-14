@@ -6,8 +6,8 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
-	"thcpn-gin/internal/systemsettings"
 	"time"
 
 	"thcpn-gin/internal/accessgrant"
@@ -26,6 +26,7 @@ import (
 	"thcpn-gin/internal/notification"
 	"thcpn-gin/internal/objectstore"
 	"thcpn-gin/internal/processing"
+	"thcpn-gin/internal/systemsettings"
 	"thcpn-gin/internal/task"
 	"thcpn-gin/internal/telemetry"
 	"thcpn-gin/internal/tracing"
@@ -150,7 +151,7 @@ func run() int {
 	}
 
 	concurrency := envInt("WORKER_CONCURRENCY", 5)
-	server, mux := task.NewExportServer(redisClient, processor, log, concurrency, processingEngine)
+	servers, mux := task.NewWorkerServers(redisClient, processor, log, concurrency, processingEngine)
 	task.RegisterSourceSyncHandler(mux, dataSourceService)
 	task.RegisterAlertHandler(mux, alertEvaluator, log)
 	task.RegisterInspectionHandler(mux, inspectionService, log)
@@ -164,24 +165,24 @@ func run() int {
 	startExpiredExportFileCleanup(ctx, processor, log, time.Hour)
 	startExportRecovery(ctx, processor, log)
 
-	serverErr := make(chan error, 1)
-	go func() {
-		log.Info("worker started", slog.String("queue", task.QueueExports), slog.Int("concurrency", concurrency))
-		serverErr <- server.Run(mux)
-	}()
-
-	select {
-	case <-ctx.Done():
-		server.Shutdown()
-		log.Info("worker stopped")
-		return 0
-	case err := <-serverErr:
-		if err != nil {
+	for i, server := range servers {
+		if err := server.Start(mux); err != nil {
 			log.Error("worker failed", slog.Any("error", err))
+			for _, started := range servers[:i] {
+				started.Shutdown()
+			}
 			return 1
 		}
-		return 0
 	}
+	log.Info("worker started", "export_concurrency", concurrency, "processing_concurrency", task.ProcessingConcurrency, "alert_concurrency", task.AlertConcurrency)
+	<-ctx.Done()
+	var wg sync.WaitGroup
+	for _, server := range servers {
+		wg.Go(server.Shutdown)
+	}
+	wg.Wait()
+	log.Info("worker stopped")
+	return 0
 }
 
 func startAlertScan(ctx context.Context, client *task.Client, log *slog.Logger, interval time.Duration) {

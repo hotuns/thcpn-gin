@@ -72,6 +72,16 @@ func (p previewImages) QueryMedia(context.Context, platform.DataSource, platform
 	return platform.MediaResult{Total: 1, Items: []platform.MediaRecord{{ID: "photo", CapturedAt: p.at, MediaType: "image", ObjectKey: "raw/test.jpg"}}}, nil
 }
 
+type scanRecorder struct {
+	previewImages
+	windows []platform.MediaQuery
+}
+
+func (r *scanRecorder) QueryMedia(ctx context.Context, source platform.DataSource, q platform.MediaQuery) (platform.MediaResult, error) {
+	r.windows = append(r.windows, q)
+	return r.previewImages.QueryMedia(ctx, source, q)
+}
+
 func TestPreviewThenCreate(t *testing.T) {
 	db := testdb.Open(t, 0)
 	ctx := t.Context()
@@ -214,4 +224,27 @@ func TestPreviewThenCreate(t *testing.T) {
 			t.Fatal("valid frame", item)
 		}
 	}
+	t.Run("incremental scan and bounded backfill", func(t *testing.T) {
+		start := now.Add(-65 * 24 * time.Hour)
+		run("UPDATE processing_task_versions SET start_at=$2 WHERE task_id=$1", created.ID, start)
+		recorder := &scanRecorder{previewImages: previewImages{now}}
+		worker.media = media.NewService(db, datasource.NewService(db), recorder, signer, config.Default().QueryLimits)
+		for range 4 {
+			if n, err := worker.ProcessAvailable(ctx, 20); err != nil || n != 0 {
+				t.Fatal("existing inputs should not run again", n, err)
+			}
+		}
+		if len(recorder.windows) != 4 {
+			t.Fatalf("expected one live and three history windows, got %d", len(recorder.windows))
+		}
+		if live := recorder.windows[0]; live.Start.Before(now.Add(-liveOverlap)) || live.End.Before(now) {
+			t.Fatalf("live window %v to %v", live.Start, live.End)
+		}
+		for i, q := range recorder.windows[1:] {
+			if !q.Start.Equal(start.Add(time.Duration(i)*30*24*time.Hour)) || q.End.Sub(q.Start) > 30*24*time.Hour {
+				t.Fatal("history did not advance", q.Start, q.End)
+			}
+		}
+	})
+
 }

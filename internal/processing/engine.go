@@ -30,6 +30,8 @@ type Engine struct {
 }
 
 type executionCandidate struct {
+	Historical       bool
+	ResumeFrom       *time.Time
 	WorkspaceID      uuid.UUID
 	TargetID         uuid.UUID
 	TargetType       string
@@ -63,11 +65,16 @@ func (e *Engine) ProcessAvailable(ctx context.Context, limit int) (int, error) {
 		limit = 20
 	}
 	rows, err := e.db.Query(ctx, `
-SELECT t.id,t.workspace_id,t.target_id,t.target_type,v.legacy_inputs,t.input_issue,t.current_version, v.processor_code, v.processor_version, v.processor_manifest_json, v.config_json, v.start_at
+SELECT t.id,t.workspace_id,t.target_id,t.target_type,v.legacy_inputs,t.input_issue,t.current_version, v.processor_code, v.processor_version, v.processor_manifest_json, v.config_json, v.start_at, lane.historical, p.resume_from
 FROM processing_tasks t
 JOIN processing_task_versions v ON v.task_id=t.id AND v.version=t.current_version
 JOIN processing_processors a ON a.code=v.processor_code AND a.version=v.processor_version AND a.enabled
-WHERE t.status='active' ORDER BY t.updated_at`)
+CROSS JOIN (VALUES (false),(true)) AS lane(historical)
+LEFT JOIN processing_scan_progress p ON p.task_id=t.id AND p.task_version=t.current_version AND p.historical=lane.historical
+WHERE t.status='active' AND (p.next_scan_at IS NULL OR p.next_scan_at<=now())
+  AND (NOT lane.historical OR (v.start_at < now() - $1::interval AND t.input_issue=''))
+  AND COALESCE(v.processor_manifest_json->>'category','') <> 'timeseries'
+ORDER BY lane.historical, p.next_scan_at NULLS FIRST, t.updated_at, t.id`, liveOverlap)
 	if err != nil {
 		return 0, apperr.Wrap(apperr.KindInternal, "list runnable processing tasks", err)
 	}
@@ -75,7 +82,7 @@ WHERE t.status='active' ORDER BY t.updated_at`)
 	candidates := []executionCandidate{}
 	for rows.Next() {
 		var item executionCandidate
-		if err := rows.Scan(&item.TaskID, &item.WorkspaceID, &item.TargetID, &item.TargetType, &item.Legacy, &item.InputIssue, &item.TaskVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.Manifest, &item.Config, &item.StartAt); err != nil {
+		if err := rows.Scan(&item.TaskID, &item.WorkspaceID, &item.TargetID, &item.TargetType, &item.Legacy, &item.InputIssue, &item.TaskVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.Manifest, &item.Config, &item.StartAt, &item.Historical, &item.ResumeFrom); err != nil {
 			return 0, apperr.Wrap(apperr.KindInternal, "scan runnable processing task", err)
 		}
 		candidates = append(candidates, item)
@@ -85,11 +92,24 @@ WHERE t.status='active' ORDER BY t.updated_at`)
 	}
 	var failures []error
 	processed := 0
+	historyWindows := 0
 	for _, candidate := range candidates {
 		if ctx.Err() != nil {
 			return processed, ctx.Err()
 		}
-		count, err := e.processTask(ctx, candidate, limit-processed)
+		if candidate.Historical {
+			if historyWindows >= 4 {
+				break
+			}
+			historyWindows++
+		}
+		// Rotate between tasks during backfills, even when a single camera
+		// has thousands of new frames.
+		budget := min(5, limit-processed)
+		if len(candidates) == 1 {
+			budget = limit
+		}
+		count, err := e.processTask(ctx, candidate, budget)
 		processed += count
 		if err != nil {
 			failures = append(failures, fmt.Errorf("processing task %s: %w", candidate.TaskID, err))
@@ -101,7 +121,15 @@ WHERE t.status='active' ORDER BY t.updated_at`)
 	return processed, errors.Join(failures...)
 }
 
-func (e *Engine) processTask(ctx context.Context, task executionCandidate, limit int) (int, error) {
+func (e *Engine) processTask(ctx context.Context, task executionCandidate, limit int) (count int, err error) {
+	// An invalid historical task must not monopolize a limited backfill slot.
+	// Keep its cursor intact and let other tasks take the next turn.
+	attempted := false
+	defer func() {
+		if !attempted && task.Historical && ctx.Err() == nil {
+			err = errors.Join(err, e.saveProgress(ctx, task, task.ResumeFrom, time.Now().Add(time.Minute)))
+		}
+	}()
 	var contract struct {
 		Category  string `json:"category"`
 		Alignment struct {
@@ -144,31 +172,27 @@ func (e *Engine) processTask(ctx context.Context, task executionCandidate, limit
 		}
 	}
 	end := time.Now().UTC()
+	if !task.StartAt.Before(end) {
+		return 0, nil
+	}
 	tolerance := time.Duration(contract.Alignment.ToleranceSeconds) * time.Second
 	if tolerance <= 0 {
 		tolerance = 2 * time.Minute
 	}
 	window := min(e.media.MaxQueryWindow(ctx), 30*24*time.Hour)
-	processed := 0
-	for start := task.StartAt; start.Before(end) && processed < limit; {
-		stop := start.Add(window)
-		if stop.After(end) {
-			stop = end
-		}
-		streams, err := readImageWindow(ctx, e.media.List, inputs, task.StartAt, end, start, stop, window, tolerance)
-		if err != nil {
-			return processed, err
-		}
-		if len(streams[inputs[0].SlotCode]) > 0 {
-			count, err := e.processImages(ctx, task, inputs, streams, tolerance, limit-processed)
-			processed += count
-			if err != nil {
-				return processed, err
-			}
-		}
-		start = stop
+	start, stop := task.scanWindow(end, window)
+	if !start.Before(stop) {
+		return 0, nil
 	}
-	return processed, nil
+	attempted = true
+	streams, err := readImageWindow(ctx, e.media.List, inputs, task.StartAt, end, start, stop, window, tolerance)
+	if err == nil && len(streams[inputs[0].SlotCode]) > 0 {
+		count, err = e.processImages(ctx, task, inputs, streams, tolerance, limit)
+	}
+	if ctx.Err() != nil {
+		return count, ctx.Err()
+	}
+	return count, errors.Join(err, e.recordScan(ctx, task, start, stop, end, count == limit, err != nil))
 }
 
 // Only the anchor stream owns the window. Other streams include the matching

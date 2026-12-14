@@ -42,14 +42,15 @@ type ExportJobPayload struct {
 }
 
 type Client struct {
-	client *asynq.Client
+	client    *asynq.Client
+	inspector *asynq.Inspector
 }
 
 func NewClient(redisClient redis.UniversalClient) *Client {
 	if redisClient == nil {
 		return nil
 	}
-	return &Client{client: asynq.NewClientFromRedisClient(redisClient)}
+	return &Client{client: asynq.NewClientFromRedisClient(redisClient), inspector: asynq.NewInspectorFromRedisClient(redisClient)}
 }
 
 func (c *Client) EnqueueExportJob(ctx context.Context, jobID uuid.UUID) error {
@@ -68,50 +69,6 @@ func (c *Client) EnqueueExportJob(ctx context.Context, jobID uuid.UUID) error {
 		return apperr.Wrap(apperr.KindInternal, "enqueue export job task", err)
 	}
 	return nil
-}
-
-func (c *Client) EnqueueProcessingScan(ctx context.Context) error {
-	if c == nil || c.client == nil {
-		return apperr.New(apperr.KindInternal, "task client is not configured")
-	}
-	task := asynq.NewTask(TypeProcessingScan, nil)
-	_, err := c.client.EnqueueContext(ctx, task, asynq.Queue(QueueProcessing), asynq.MaxRetry(2), asynq.Timeout(2*time.Hour), asynq.Unique(30*time.Second))
-	if errors.Is(err, asynq.ErrDuplicateTask) || errors.Is(err, asynq.ErrTaskIDConflict) {
-		return nil
-	}
-	if err != nil {
-		return apperr.Wrap(apperr.KindInternal, "enqueue processing scan", err)
-	}
-	return nil
-}
-
-func (c *Client) EnqueueAlertScan(ctx context.Context) error {
-	if c == nil || c.client == nil {
-		return apperr.New(apperr.KindInternal, "task client is not configured")
-	}
-	_, err := c.client.EnqueueContext(ctx, asynq.NewTask(TypeAlertScan, nil), asynq.Queue(QueueAlerts), asynq.MaxRetry(2), asynq.Timeout(55*time.Second), asynq.Unique(55*time.Second))
-	if errors.Is(err, asynq.ErrDuplicateTask) || errors.Is(err, asynq.ErrTaskIDConflict) {
-		return nil
-	}
-	return err
-}
-
-func (c *Client) EnqueueInspectionScan(ctx context.Context) error {
-	_, err := c.client.EnqueueContext(ctx, asynq.NewTask(TypeInspectionScan, nil), asynq.Queue(QueueAlerts), asynq.MaxRetry(0), asynq.Timeout(50*time.Second), asynq.Unique(55*time.Second))
-	if errors.Is(err, asynq.ErrDuplicateTask) {
-		return nil
-	}
-	return err
-}
-
-func RegisterInspectionHandler(mux *asynq.ServeMux, processor ProcessingProcessor, logger *slog.Logger) {
-	mux.HandleFunc(TypeInspectionScan, func(ctx context.Context, _ *asynq.Task) error {
-		processed, err := processor.ProcessAvailable(ctx, 100)
-		if logger != nil {
-			logger.Info("device inspection scan handled", slog.Int("processed", processed))
-		}
-		return err
-	})
 }
 
 func (c *Client) Close() error {
@@ -185,49 +142,6 @@ func (h ExportJobHandler) ProcessTask(ctx context.Context, task *asynq.Task) err
 
 func RegisterExportHandlers(mux *asynq.ServeMux, processor ExportProcessor, logger *slog.Logger) {
 	mux.Handle(TypeExportJob, ExportJobHandler{Processor: processor, Logger: logger})
-}
-
-func RegisterAlertHandler(mux *asynq.ServeMux, processor AlertProcessor, logger *slog.Logger) {
-	mux.Handle(TypeAlertScan, ProcessingScanHandler{Processor: processor, Logger: logger})
-}
-
-type ProcessingScanHandler struct {
-	Processor ProcessingProcessor
-	Logger    *slog.Logger
-}
-
-func (h ProcessingScanHandler) ProcessTask(ctx context.Context, task *asynq.Task) error {
-	if h.Processor == nil {
-		return apperr.New(apperr.KindInternal, "processing engine is not configured")
-	}
-	processed, err := h.Processor.ProcessAvailable(ctx, 20)
-	if h.Logger != nil {
-		h.Logger.Info("processing scan handled", slog.Int("processed", processed))
-	}
-	return err
-}
-
-func NewExportServer(redisClient redis.UniversalClient, processor ExportProcessor, logger *slog.Logger, concurrency int, processingProcessors ...ProcessingProcessor) (*asynq.Server, *asynq.ServeMux) {
-	if concurrency <= 0 {
-		concurrency = 5
-	}
-	mux := asynq.NewServeMux()
-	RegisterExportHandlers(mux, processor, logger)
-	if len(processingProcessors) > 0 && processingProcessors[0] != nil {
-		mux.Handle(TypeProcessingScan, ProcessingScanHandler{Processor: processingProcessors[0], Logger: logger})
-	}
-
-	cfg := asynq.Config{
-		Concurrency: concurrency,
-		Queues: map[string]int{
-			QueueExports:    10,
-			QueueProcessing: 4,
-			QueueAlerts:     2,
-		},
-		Logger:       SlogLogger{Logger: logger},
-		ErrorHandler: exportTaskErrorHandler(logger),
-	}
-	return asynq.NewServerFromRedisClient(redisClient, cfg), mux
 }
 
 func exportTaskErrorHandler(logger *slog.Logger) asynq.ErrorHandler {

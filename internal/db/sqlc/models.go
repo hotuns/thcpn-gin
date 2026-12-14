@@ -897,6 +897,15 @@ type ProcessingResult struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type ProcessingScanProgress struct {
+	TaskID      uuid.UUID          `json:"task_id"`
+	TaskVersion int32              `json:"task_version"`
+	Historical  bool               `json:"historical"`
+	ResumeFrom  pgtype.Timestamptz `json:"resume_from"`
+	NextScanAt  pgtype.Timestamptz `json:"next_scan_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type ProcessingTask struct {
 	ID             uuid.UUID          `json:"id"`
 	WorkspaceID    uuid.UUID          `json:"workspace_id"`

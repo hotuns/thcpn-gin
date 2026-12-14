@@ -152,6 +152,7 @@ func TestImageSourceMigrationAndSelection(t *testing.T) {
 	checkPlans(a, "ndvi")
 	run("UPDATE data_streams SET status='disabled' WHERE id=$1", x)
 	checkPlans(a, "")
+	testdb.Apply(t, db, "../../migrations/000074_processing_scan_progress.down.sql")
 	testdb.Apply(t, db, "../../migrations/000073_operation_defaults.down.sql")
 	testdb.Apply(t, db, "../../migrations/000072_image_types.down.sql")
 	testdb.ApplyAfter(t, db, 71)
