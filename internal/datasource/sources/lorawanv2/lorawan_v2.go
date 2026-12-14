@@ -194,6 +194,10 @@ func (c *LoraWANV2Client) Request(ctx context.Context, method, requestPath strin
 		return nil, apperr.Wrap(apperr.KindDataSource, "request lorawan_v2", err)
 	}
 	defer response.Body.Close()
+	if response.StatusCode >= 300 && response.StatusCode != http.StatusNotFound {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		return nil, statusError(response.StatusCode)
+	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, loraWANV2MaxResponseBytes+1))
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindDataSource, "read lorawan_v2 response", err)
@@ -218,7 +222,7 @@ func (c *LoraWANV2Client) Request(ctx context.Context, method, requestPath strin
 				return nil, apperr.Wrap(apperr.KindDataSource, "lorawan_v2 returned non-success status", errLoRaWANV2GatewayNotFound)
 			}
 		}
-		return nil, apperr.New(apperr.KindDataSource, "lorawan_v2 returned non-success status")
+		return nil, statusError(response.StatusCode)
 	}
 	var envelope loraWANV2Envelope
 	if err := json.Unmarshal(raw, &envelope); err != nil {
@@ -268,7 +272,7 @@ func (c *LoraWANV2Client) scanRecords(ctx context.Context, cfg loraWANV2Telemetr
 		query := LoraWANV2PageQuery(page, loraWANV2MaxPageSize)
 		query.Set("start_at", strconv.FormatInt(start.UTC().Unix(), 10))
 		query.Set("end_at", strconv.FormatInt(end.UTC().Unix(), 10))
-		payload, err := c.Request(ctx, http.MethodGet, path, query, nil)
+		payload, err := c.readHistoryPage(ctx, path, query, cfg)
 		if err != nil {
 			return count, false, err
 		}
@@ -1080,7 +1084,11 @@ func (r *Runtime) queryLoRaWANV2TelemetryBatch(ctx context.Context, source platf
 	for _, binding := range bindings {
 		cfg, err := parseLoRaWANV2TelemetryConfig(binding.AdapterConfigJSON)
 		if err != nil {
-			return err
+			if result.Errors == nil {
+				result.Errors = map[uuid.UUID]string{}
+			}
+			result.Errors[binding.DataStreamID] = apperr.MessageOf(err)
+			continue
 		}
 		key := cfg.GatewaySN + "/gateway"
 		if cfg.NodeIndex != nil {
@@ -1098,6 +1106,9 @@ func (r *Runtime) queryLoRaWANV2TelemetryBatch(ctx context.Context, source platf
 		}
 		series, rows, err := queryLoRaWANV2Metrics(ctx, client, group[0].config, metrics, req.Start, req.End, req.Limit, req.Adaptive, req.TargetPoints)
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			if result.Errors == nil {
 				result.Errors = map[uuid.UUID]string{}
 			}

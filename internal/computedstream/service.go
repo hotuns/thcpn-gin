@@ -189,6 +189,26 @@ func (s *Service) ReplaceMetadata(ctx context.Context, deviceID, actorID uuid.UU
 	return s.ListMetadata(ctx, deviceID)
 }
 
+// FormulasByStream leaves compilation to the caller so one invalid formula
+// cannot suppress other streams in a batch export.
+func (s *Service) FormulasByStream(ctx context.Context, deviceID uuid.UUID) (map[uuid.UUID]string, error) {
+	rows, err := s.db.Query(ctx, `SELECT c.data_stream_id,c.formula FROM computed_data_streams c JOIN data_streams d ON d.id=c.data_stream_id WHERE d.device_id=$1 AND d.status='active'`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	formulas := make(map[uuid.UUID]string)
+	for rows.Next() {
+		var id uuid.UUID
+		var formula string
+		if err := rows.Scan(&id, &formula); err != nil {
+			return nil, err
+		}
+		formulas[id] = formula
+	}
+	return formulas, rows.Err()
+}
+
 func (s *Service) ListDefinitions(ctx context.Context, deviceID uuid.UUID) ([]Definition, error) {
 	rows, err := s.db.Query(ctx, definitionSelect+` WHERE ds.device_id = $1 ORDER BY ds.created_at, ds.id`, deviceID)
 	if err != nil {

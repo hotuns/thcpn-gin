@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"thcpn-gin/internal/apperr"
+	"thcpn-gin/internal/datastream"
 	"thcpn-gin/internal/device"
 )
 
@@ -47,15 +48,43 @@ func (p *Processor) queryGatewayTelemetry(ctx context.Context, gateway device.De
 	if len(ids) == 0 {
 		return nil, apperr.New(apperr.KindDataSource, "网关及其节点没有可导出的指标，请先同步网关节点和数据流后重试")
 	}
+	// Single-file downloads have no quality report. Keep failures explicit
+	// instead of silently omitting columns from a spreadsheet.
+	indexed := map[uuid.UUID]telemetrySeries{}
+	if gateway.SourceFamily == "lorawan_v2" {
+		for _, node := range nodes {
+			var wanted []datastream.DataStream
+			for _, stream := range node.Streams {
+				if stream.Purpose == "measurement" {
+					wanted = append(wanted, stream)
+				}
+			}
+			items, issues, err := p.indexedSeries(ctx, wanted, batchExportConfig{StartTime: start, EndTime: end}, gateway.AssetNo, node.Name)
+			if err != nil {
+				return nil, err
+			}
+			if len(issues) > 0 {
+				return nil, validateBatchReadResults(issues)
+			}
+			for _, item := range items {
+				indexed[item.DataStreamID] = item
+			}
+		}
+	}
 	result := make([]telemetrySeries, 0, len(ids))
 	for _, streamID := range ids {
 		stream, err := p.queries.GetDataStream(ctx, streamID)
 		if err != nil {
 			return nil, mapNotFoundOrInternal(err, "gateway stream not found")
 		}
-		item, err := p.queryTelemetryStreamFull(ctx, stream, start, end)
-		if err != nil {
-			return nil, err
+		item, ok := indexed[streamID]
+		if !ok {
+			item, err = p.queryTelemetryStreamFull(ctx, stream, start, end)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			item.Code = stream.Code
 		}
 		item.MetricName = stream.Name
 		item.NodeKey = "gateway:" + gateway.ID.String()

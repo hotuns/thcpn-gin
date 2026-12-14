@@ -2,8 +2,8 @@ package export
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"sort"
 	"thcpn-gin/internal/systemsettings"
 	"time"
 
@@ -13,6 +13,12 @@ import (
 
 const exportQueryWindow = 30 * 24 * time.Hour
 const maxExportTelemetryPoints = 10_000_000
+
+var errExportPointLimit = errors.New("export point limit exceeded")
+
+func exportPointLimitError(maximum int) error {
+	return apperr.Wrap(apperr.KindDataSource, fmt.Sprintf("每个指标单次最多导出 %d 条数据；当前指标超过上限，请缩短时间范围后分批导出", maximum), errExportPointLimit)
+}
 
 func PointLimit(ctx context.Context) int {
 	return systemsettings.Int(ctx, "export_points", maxExportTelemetryPoints)
@@ -42,8 +48,7 @@ func forExportWindows(ctx context.Context, start, end time.Time, read func(time.
 
 func (p *Processor) queryExportTelemetry(ctx context.Context, source platform.DataSource, req platform.TelemetryQuery) ([]platform.TelemetryPoint, error) {
 	maximum := PointLimit(ctx)
-	var points []platform.TelemetryPoint
-	previousBoundary := map[platform.TelemetryPoint]struct{}{}
+	var merged fullSeries
 	err := forExportWindows(ctx, req.Start, req.End, func(start, end time.Time) error {
 		part := req
 		part.Start = start
@@ -68,38 +73,19 @@ func (p *Processor) queryExportTelemetry(ctx context.Context, source platform.Da
 				break
 			}
 			if part.Limit >= maximum {
-				return apperr.New(apperr.KindDataSource, fmt.Sprintf("每个指标单次最多导出 %d 条数据；当前指标超过上限，请缩短时间范围后分批导出", maximum))
+				return exportPointLimitError(maximum)
 			}
 			part.Limit *= 2
 			if part.Limit > maximum {
 				part.Limit = maximum
 			}
 		}
-		boundary := map[platform.TelemetryPoint]struct{}{}
-		for _, point := range result.Points {
-			key := point
-			key.Timestamp = point.Timestamp.UTC()
-			if point.Timestamp.Equal(start) {
-				if _, seen := previousBoundary[key]; seen {
-					continue
-				}
-			}
-			if point.Timestamp.Equal(end) {
-				boundary[key] = struct{}{}
-			}
-			points = append(points, point)
-			if len(points) > maximum {
-				return apperr.New(apperr.KindDataSource, fmt.Sprintf("每个指标单次最多导出 %d 条数据；当前指标超过上限，请缩短时间范围后分批导出", maximum))
-			}
-		}
-		previousBoundary = boundary
-		return nil
+		return merged.merge(result.Points, start, end, maximum)
 	})
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(points, func(i, j int) bool { return points[i].Timestamp.Before(points[j].Timestamp) })
-	return points, nil
+	return merged.sorted(), nil
 }
 
 func (p *Processor) queryExportMedia(ctx context.Context, source platform.DataSource, req platform.MediaQuery) ([]platform.MediaRecord, error) {
@@ -155,17 +141,18 @@ func (p *Processor) queryExportMedia(ctx context.Context, source platform.DataSo
 }
 
 func validateBatchReadResults(rows []qualityReportRow) error {
-	failed, packed := false, 0
+	var first *qualityReportRow
+	packed := 0
 	for _, row := range rows {
-		if row.Status == "missing" {
-			failed = true
+		if row.Status == "missing" && first == nil {
+			first = &row
 		}
 		if row.Status == "packed" {
 			packed += row.Count
 		}
 	}
-	if failed && packed == 0 {
-		return apperr.New(apperr.KindDataSource, "导出未生成任何数据或图片：读取数据源或下载图片失败，请稍后重试；如持续失败，请联系管理员")
+	if first != nil && packed == 0 {
+		return apperr.New(apperr.KindDataSource, fmt.Sprintf("导出未生成任何数据或图片：%s %s，%s", first.AssetNo, first.Name, first.Detail))
 	}
 	return nil
 }

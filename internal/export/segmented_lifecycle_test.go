@@ -85,7 +85,7 @@ func TestBatchExportReadFailurePersistsFailedAndNeverUploads(t *testing.T) {
 				t.Fatal(err)
 			}
 			if failed {
-				if row.Status != "failed" || row.FileObjectKey != nil || store.size != 0 || row.ErrorMessage == nil || !strings.Contains(*row.ErrorMessage, "未生成任何数据或图片") {
+				if row.Status != "failed" || row.FileObjectKey != nil || store.size != 0 || row.ErrorMessage == nil || !strings.Contains(*row.ErrorMessage, "未生成任何数据或图片") || !strings.Contains(*row.ErrorMessage, "telemetry [telemetry]") || !strings.Contains(*row.ErrorMessage, "数据源读取失败") || strings.Contains(*row.ErrorMessage, "source unavailable") {
 					t.Fatalf("bad failure status: %+v upload bytes=%d", row, store.size)
 				}
 			} else if row.Status != "success" || store.size == 0 || calls < 15 || mediaCalls == 0 {

@@ -8,9 +8,11 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"thcpn-gin/internal/config"
+	"thcpn-gin/internal/datasource/platform"
 	"thcpn-gin/internal/device"
 	"thcpn-gin/internal/testdb"
 )
@@ -46,7 +48,14 @@ func TestNodeNameSnapshotSurvivesRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	must(`UPDATE node_profiles SET name='后来改名' WHERE device_id=$1`, gateway)
-	p := Processor{devices: device.NewService(db)}
+	stream := uuid.New()
+	must(`INSERT INTO data_streams(id,device_id,code,name,type,purpose,created_by,created_by_type) VALUES($1,$2,'lora_node_1_temp','温度','telemetry','measurement',$3,'system_admin')`, stream, gateway, admin)
+	must(`INSERT INTO data_stream_bindings(data_stream_id,data_source_id,payload_type,adapter_code,adapter_config_json,created_by,created_by_type) VALUES($1,$2,'json','lorawan_v2','{"gateway_sn":"TEST","node_index":1,"metric":"temp"}',$3,'system_admin')`, stream, source, admin)
+	cfg.StartTime = time.Now().UTC()
+	cfg.EndTime = cfg.StartTime.Add(time.Hour)
+	p := NewProcessor(db, nil, segmentedRuntime{telemetry: func(q platform.TelemetryQuery) (platform.TelemetryResult, error) {
+		return platform.TelemetryResult{Complete: true, Points: []platform.TelemetryPoint{{Timestamp: q.Start, Value: 12}}}, nil
+	}}, nil, config.ExportConfig{}, nil)
 	var output bytes.Buffer
 	err = p.renderIndexedNodeZIP(ctx, cfg, &output)
 	if err != nil {

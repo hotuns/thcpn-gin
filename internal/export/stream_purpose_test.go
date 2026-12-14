@@ -5,8 +5,12 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -128,4 +132,65 @@ func TestV2ExportSeparatesMeasurementsFromStatus(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("shared pages and isolated failures", func(t *testing.T) {
+		var calls atomic.Int32
+		var rejectAll atomic.Bool
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			if rejectAll.Load() || strings.Contains(r.URL.Path, "/node/2/") {
+				http.Error(w, "PRIVATE", 401)
+				return
+			}
+			q := r.URL.Query()
+			page := q.Get("page")
+			ts := q.Get("start_at")
+			if page == "2" {
+				ts = q.Get("end_at")
+			}
+			fmt.Fprintf(w, `{"success":true,"payload":{"pagination":{"current_page":%s,"total_page":2},"data":[{"ts":%s,"temp":12.125,"battery":3.21,"rssi":-50,"longitude":90}]}}`, page, ts)
+		}))
+		defer server.Close()
+		t.Setenv("UNUSED", fmt.Sprintf(`{"base_url":%q,"username":"test","password":"secret"}`, server.URL))
+		p := NewProcessor(db, nil, nil, nil, config.ExportConfig{}, nil)
+		second := 2
+		cfg := batchExportConfig{GatewayID: gateway.String(), StartTime: start, EndTime: start.Add(33 * 24 * time.Hour), IncludeData: true, IncludeStatus: true, NodeTargets: []device.NodeTarget{{Kind: "gateway_node", GatewayDeviceID: &gateway, NodeIndex: &second}, {Kind: "gateway_node", GatewayDeviceID: &gateway, NodeIndex: &index}}}
+		for n := 3; n <= 14; n++ {
+			must(`INSERT INTO lorawan_physical_nodes(data_source_id,external_id,sn,gateway_device_id,node_index,asset_no) VALUES($1,$2,$3,$4,$6,$5)`, source, n, fmt.Sprintf("NODE-%d", n), gateway, fmt.Sprintf("LR-%08d", 70000001+n), n)
+			cfg.NodeTargets = append(cfg.NodeTargets, device.NodeTarget{Kind: "gateway_node", GatewayDeviceID: &gateway, NodeIndex: &n})
+			for _, metric := range []string{"temp", "battery"} {
+				id := uuid.New()
+				purpose := "measurement"
+				if metric == "battery" {
+					purpose = "status"
+				}
+				must(`INSERT INTO data_streams(id,device_id,code,name,type,purpose,created_by,created_by_type) VALUES($1,$2,$3,$4,'telemetry',$5,$6,'system_admin')`, id, gateway, fmt.Sprintf("%d%s", n, metric), metric, purpose, admin)
+				binding := fmt.Sprintf(`{"gateway_sn":"GATEWAY-SN","node_index":%d,"metric":%q}`, n, metric)
+				must(`INSERT INTO data_stream_bindings(data_stream_id,data_source_id,payload_type,adapter_code,adapter_config_json,created_by,created_by_type) VALUES($1,$2,'json','lorawan_v2',$3,$4,'system_admin')`, id, source, binding, admin)
+			}
+		}
+		var buf bytes.Buffer
+		if err := p.renderIndexedNodeZIP(ctx, cfg, &buf); err != nil {
+			t.Fatal(err)
+		}
+		// Two windows x two pages for the gateway and 13 healthy nodes. Node 2 fails once.
+		if calls.Load() != 57 {
+			t.Fatalf("unexpected page count %d", calls.Load())
+		}
+		zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := readZipFile(t, zr, "LR-70000002/data.csv")
+		status := readZipFile(t, zr, "运行状态.csv")
+		report := readZipFile(t, zr, "generation-report.csv")
+		if strings.Count(data, "12.125") != 3 || strings.Count(status, "3.21") != 42 || !strings.Contains(report, "节点 2") || !strings.Contains(report, "[battery]") || !strings.Contains(report, "HTTP 401") || strings.Contains(report, "PRIVATE") {
+			t.Fatalf("%s %s %s", data, status, report)
+		}
+		rejectAll.Store(true)
+		err = p.renderIndexedNodeZIP(ctx, cfg, &bytes.Buffer{})
+		if err == nil || !strings.Contains(err.Error(), "HTTP 401") || !strings.Contains(err.Error(), "LR-70000001") {
+			t.Fatalf("all failed: %v", err)
+		}
+	})
 }

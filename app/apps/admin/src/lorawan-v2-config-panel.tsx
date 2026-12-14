@@ -8,7 +8,7 @@ import { validateSensorWaitTime } from "./sensor-config-wait-time";
 import { useLocale } from "@thcpn/i18n";
 import { describeNodeTimeSchedule, parseNodeTimeSchedule } from "@thcpn/api";
 import { NodeSensorEditor, readNodeSensorDraft, serializeNodeSensorDraft } from './node-sensor-editor';
-import { sensorConfigTargets, submitNodeSensorBatch, verifyNodeConfigTargets, type NodeConfigResult } from "./node-config-batch";
+import { sensorConfigTargets, submitNodeConfigBatch, type NodeConfigResult } from "./node-config-batch";
 import { AdminNodeLocationEditor } from "./node-location-editor";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -120,16 +120,19 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
   const [busy, setBusy] = useState("");
   const [applyToOthers, setApplyToOthers] = useState(false);
   const [selectedOtherNodes, setSelectedOtherNodes] = useState<number[]>([]);
-  const [sensorResults, setSensorResults] = useState<NodeConfigResult[]>([]);
+  const [configResults, setConfigResults] = useState<NodeConfigResult[]>([]);
   const sensorNodeOptions = (nodes.data?.items ?? []).flatMap(item => item.target.kind === "gateway_node" && item.bound ? [{ value: item.target.node_index, label: nodeOptionLabel(item) }] : []);
   const otherNodeOptions = sensorNodeOptions.filter(item => item.value !== node);
-  const nodeSetKey = sensorNodeOptions.map(item => item.value).sort((a,b) => a-b).join(",");
+  const bindings = new Map((nodes.data?.items ?? []).flatMap(item =>
+    item.bound && item.target.kind === "gateway_node" ? [[item.target.node_index, item.node_sn] as const] : []));
+  const nodeSetKey = JSON.stringify([...bindings].sort(([a],[b]) => a-b));
+  const configTab = params.get("config_tab");
   useEffect(() => {
     setSelectedOtherNodes([]);
     setApplyToOthers(false);
-    setSensorResults([]);
-  }, [deviceId, node, nodeSetKey]);
-  const sensorTargets = sensorConfigTargets(node, selectedOtherNodes, sensorNodeOptions.map(item => item.value), applyToOthers);
+    setConfigResults([]);
+  }, [deviceId, node, nodeSetKey, configTab]);
+  const configTargets = sensorConfigTargets(node, selectedOtherNodes, sensorNodeOptions.map(item => item.value), applyToOthers);
   const [feedback, setFeedback] = useState("");
   const gateways = useQuery({
     queryKey: ["admin", deviceId, "gateway-configs"],
@@ -221,14 +224,14 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
 
     setSensorDirty(false);
   }, [latest.data, loadedSensorConfig?.key, node, sensorDirty]);
-  const canSaveSensor = !busy && latest.isSuccess && loadedSensorConfig?.node === node && sensorTargets.length > 0;
+  const canSaveSensor = !busy && latest.isSuccess && loadedSensorConfig?.node === node && configTargets.length > 0;
   const buildSensorRequest = () => {
     const content = parseArray(sensorJSON);
     const metrics = parseArray(sensorMetricsJSON);
     const waitTime = validateSensorWaitTime(sensorWaitTime);
     const nativeUnchanged = loadedSensorConfig?.node === node && loadedSensorConfig.waitTime === waitTime && loadedSensorConfig.content === canonicalJSON(content);
     // A batch can still explicitly apply the existing full configuration to other nodes.
-    if (content.length > 0 && nativeUnchanged && (sensorTargets.length === 1 || loadedSensorConfig.metrics !== canonicalJSON(metrics))) {
+    if (content.length > 0 && nativeUnchanged && (configTargets.length === 1 || loadedSensorConfig.metrics !== canonicalJSON(metrics))) {
       return { mode: "metrics", metrics };
     }
     return { mode: "advanced", wait_time: waitTime, content, metrics };
@@ -271,9 +274,11 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
         );
         await gateways.refetch();
       }
-      if (kind === "sensor") {
-        if (!sensorRequest) return;
-        const results = await submitNodeSensorBatch(deviceId, sensorTargets, sensorRequest, setSensorResults);
+      if (kind === "sensor" || kind === "time") {
+        const payload = kind === "time" ? {content: timeContent} : sensorRequest;
+        if (!payload || !bindings.has(node)) return;
+        setConfigResults([]);
+        const results = await submitNodeConfigBatch(deviceId, configTargets, payload, setConfigResults, kind, bindings);
         setNeedsRecovery(results.some(item => item.status === "sync_failed"));
         const failed = results.filter(item => item.status === "failed").length;
         const pendingSync = results.filter(item => item.status === "sync_failed").length;
@@ -281,7 +286,13 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
         const synced = results.filter(item => item.status === "synced" && item.source === "accepted").length;
         const sent = results.some(item => item.source === "accepted");
         const summary = [platformOnly ? `${platformOnly} 个仅保存平台指标` : "", synced ? `${synced} 个源端已接受且平台已同步` : "", pendingSync ? `${pendingSync} 个待恢复平台同步` : "", failed ? `${failed} 个失败` : ""].filter(Boolean).join("，");
-        setFeedback(`${summary}。${sent ? "设备是否应用需等待回报。" : sensorRequest.mode === "metrics" ? "未下发设备配置。" : ""}`);
+        setFeedback(`${summary}。${sent ? "设备是否应用需等待回报。" : payload.mode === "metrics" ? "未下发设备配置。" : ""}`);
+        if (kind === "time") {
+          setFeedback(`时间配置：已提交 ${synced} 个，无变化 ${platformOnly} 个，待恢复同步 ${pendingSync} 个，失败 ${failed} 个。`);
+          await Promise.all(results.flatMap(item => ["time-config", "time-configs"].map(key =>
+            queryClient.invalidateQueries({queryKey: ["admin",deviceId,item.node,key]}))));
+          return;
+        }
         for (const item of results) {
           if (item.source === "accepted") void queryClient.invalidateQueries({ queryKey: ["admin",deviceId,item.node,"sensor-configs"] });
           void queryClient.invalidateQueries({ queryKey: ["admin",deviceId,item.node,"sensor-config-latest"] });
@@ -294,25 +305,14 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
         if (results.find(item => item.node === node)?.status !== "failed") setSensorDirty(false);
         return;
       }
-      if (kind === "time") {
-        await verifyNodeConfigTargets(deviceId,[node]);
-        result = await api.admin.updateDeviceSourceConfig(
-          deviceId,
-          "time",
-          { content: timeContent },
-          node,
-        );
-      }
       const state = result.write_state as JsonRecord | undefined;
-      if (kind==="time") { await timeConfig.refetch(); await timeHistory.refetch(); }
+
       const partial = state?.platform === "failed";
       setNeedsRecovery(partial);
       setFeedback(
         partial
           ? "源端已接受，平台同步失败。请恢复同步，不要重复提交。"
-          : kind === "gateway"
-            ? "网关配置已提交。需要更新平台节点和指标时，请手动同步网关。设备是否应用需等待回报。"
-            : "节点时间配置已提交，设备是否应用需等待回报。",
+          : "网关配置已提交。需要更新平台节点和指标时，请手动同步网关。设备是否应用需等待回报。",
       );
     } catch (error) {
       const detail =
@@ -334,7 +334,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       await sensorForm.validateFields();
       const request = buildSensorRequest();
       const metricsOnly = request.mode === "metrics";
-      const multiple = sensorTargets.length > 1;
+      const multiple = configTargets.length > 1;
       const description = metricsOnly
         ? "仅保存平台指标。每个节点保留原有协议配置和等待时间。"
         : "只向原生配置有变化的节点提交配置；设备是否应用需等待回报。";
@@ -344,8 +344,8 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       }
       modal.confirm({
         title: multiple ? "确认同时应用到其他节点？" : `保存节点 ${node} 的传感器配置？`,
-        content: <div><p>{description}</p>{multiple ? <ul>{sensorTargets.map(index => <li key={index}>{sensorNodeOptions.find(item => item.value === index)?.label ?? `节点 ${index}`}</li>)}</ul> : null}</div>,
-        okText: multiple ? `应用到 ${sensorTargets.length} 个节点` : "确认保存",
+        content: <div><p>{description}</p>{multiple ? <ul>{configTargets.map(index => <li key={index}>{sensorNodeOptions.find(item => item.value === index)?.label ?? `节点 ${index}`}</li>)}</ul> : null}</div>,
+        okText: multiple ? `应用到 ${configTargets.length} 个节点` : "确认保存",
         cancelText: "取消",
         autoFocusButton: "cancel",
         onOk: () => run("sensor", request),
@@ -353,6 +353,42 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
     } catch (error) {
       if (error instanceof Error) setFeedback(error instanceof SyntaxError ? "JSON 格式不正确" : error.message);
     }
+  };
+  const targetPicker = (
+    <div className="lora-config-apply-nodes">
+      <Space>
+        <Switch size="small" aria-label="同时应用到其他节点" checked={applyToOthers} disabled={Boolean(busy) || !otherNodeOptions.length}
+          onChange={enabled => { setApplyToOthers(enabled); setSelectedOtherNodes([]); }} />
+        同时应用到其他节点
+      </Space>
+      {applyToOthers && otherNodeOptions.length > 0 && <>
+        <Checkbox disabled={Boolean(busy)}
+          checked={selectedOtherNodes.length === otherNodeOptions.length}
+          indeterminate={selectedOtherNodes.length > 0 && selectedOtherNodes.length < otherNodeOptions.length}
+          onChange={event => setSelectedOtherNodes(event.target.checked ? otherNodeOptions.map(item => item.value) : [])}>
+          全选（{selectedOtherNodes.length}/{otherNodeOptions.length}）
+        </Checkbox>
+        <Checkbox.Group aria-label="同时应用的节点" disabled={Boolean(busy)} options={otherNodeOptions}
+          value={selectedOtherNodes} onChange={values => setSelectedOtherNodes(values.map(Number))} />
+      </>}
+      <span>应用范围：{configTargets.map(index => sensorNodeOptions.find(item => item.value === index)?.label ?? `节点 ${index}`).join("、")}</span>
+    </div>
+  );
+  const resultTable = configResults.length ? <Table size="small" rowKey="node" pagination={false} dataSource={configResults} columns={[{title:"节点",dataIndex:"node",width:90},{title:"提交状态",dataIndex:"status",width:140,render:(status:NodeConfigResult["status"]) => <Tag color={status === "synced" ? "green" : status === "submitting" ? "blue" : status === "sync_failed" ? "orange" : "red"}>{{submitting:"提交中",synced:configTab === "time" ? "处理成功" : "平台已同步",sync_failed:"待恢复同步",failed:"提交失败"}[status]}</Tag>},{title:"结果说明",dataIndex:"detail"}]} /> : null;
+  const confirmTimeSave = () => {
+    modal.confirm({
+      title: "确认提交节点时间配置？",
+      content: <>
+        <p>{describeNodeTimeSchedule(timeContent,locale)}</p>
+        <p>以下节点将使用相同的时间配置，实际生效需等待设备回报。</p>
+        <ul style={{maxHeight:240, overflowY:"auto"}}>{configTargets.map(index =>
+          <li key={index}>{sensorNodeOptions.find(item => item.value === index)?.label}</li>)}</ul>
+      </>,
+      okText: `应用到 ${configTargets.length} 个节点`,
+      cancelText: "取消",
+      autoFocusButton: "cancel",
+      onOk: () => run("time"),
+    });
   };
   const columns = [
     { title: "配置 ID", dataIndex: "id", width: 110 },
@@ -539,7 +575,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                   <div className="lora-config-step"><span className="lora-config-step-number">2</span><div><strong>编辑配置草稿</strong><span>协议和指标在同一表单编辑；可选择将同一份配置应用到其他节点。</span></div></div>
                   <LoRaWANV2SensorConfigCopy key={`sensor-copy-${deviceId}-${node}`} deviceId={deviceId} node={node}
                     disabled={!canSaveSensor}
-                    onCopy={draft => { setSensorJSON(draft.content); setSensorMetricsJSON(draft.metrics); setSensorWaitTime(draft.waitTime); setSensorDirty(true); setSensorResults([]); }} />
+                    onCopy={draft => { setSensorJSON(draft.content); setSensorMetricsJSON(draft.metrics); setSensorWaitTime(draft.waitTime); setSensorDirty(true); setConfigResults([]); }} />
                   <Form form={sensorForm} layout="vertical" disabled={!canSaveSensor} onValuesChange={(_, values) => {
                     const draft = serializeNodeSensorDraft(values.lora_items ?? []);
                     // The visual editor normalizes the protocol. Preserve its original JSON when only labels or other platform fields change.
@@ -553,27 +589,10 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                       <InputNumber aria-label="等待时间（秒）" min={0} max={65535} precision={0} step={1} value={sensorWaitTime} onChange={value=>{setSensorWaitTime(value);setSensorDirty(true);}} addonAfter="秒" style={{width:240,maxWidth:"100%"}} />
                     </Form.Item>
                     <div className="lora-config-step"><span className="lora-config-step-number">3</span><div><strong>保存配置</strong><span>只有协议配置或等待时间变化才会下发。</span></div></div>
-                    <div className="lora-config-apply-nodes">
-                      <Space>
-                        <Switch size="small" aria-label="同时应用到其他节点" checked={applyToOthers} disabled={Boolean(busy) || !otherNodeOptions.length}
-                          onChange={enabled => { setApplyToOthers(enabled); setSelectedOtherNodes([]); }} />
-                        同时应用到其他节点
-                      </Space>
-                      {applyToOthers && otherNodeOptions.length > 0 && <>
-                        <Checkbox disabled={Boolean(busy)}
-                          checked={selectedOtherNodes.length === otherNodeOptions.length}
-                          indeterminate={selectedOtherNodes.length > 0 && selectedOtherNodes.length < otherNodeOptions.length}
-                          onChange={event => setSelectedOtherNodes(event.target.checked ? otherNodeOptions.map(item => item.value) : [])}>
-                          全选（{selectedOtherNodes.length}/{otherNodeOptions.length}）
-                        </Checkbox>
-                        <Checkbox.Group aria-label="同时应用的节点" disabled={Boolean(busy)} options={otherNodeOptions}
-                          value={selectedOtherNodes} onChange={values => setSelectedOtherNodes(values.map(Number))} />
-                      </>}
-                      <span>应用范围：{sensorTargets.map(index => sensorNodeOptions.find(item => item.value === index)?.label ?? `节点 ${index}`).join("、")}</span>
-                    </div>
+                    {targetPicker}
                     <Button type="primary" disabled={!canSaveSensor} loading={busy === "sensor"} onClick={() => void confirmSensorSave()}>保存配置</Button>
                   </Form>
-                  {sensorResults.length ? <Table size="small" rowKey="node" pagination={false} dataSource={sensorResults} columns={[{title:"节点",dataIndex:"node",width:90},{title:"提交状态",dataIndex:"status",width:140,render:(status:NodeConfigResult["status"]) => <Tag color={status === "synced" ? "green" : status === "submitting" ? "blue" : status === "sync_failed" ? "orange" : "red"}>{{submitting:"提交中",synced:"平台已同步",sync_failed:"待恢复同步",failed:"提交失败"}[status]}</Tag>},{title:"结果说明",dataIndex:"detail"}]} /> : null}
+                  {resultTable}
                   <Collapse className="lora-config-history" items={[{ key: "history", label: `节点 ${node} 历史配置（${list(sensors.data).length}）`, children: <Table rowKey={(item) => text(item.id)} size="small" dataSource={list(sensors.data)} columns={columns} pagination={false} /> }]} />
                 </>
               ),
@@ -590,15 +609,8 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                       value={sensorNodeOptions.some(item=>item.value===node)?node:undefined}
                       placeholder="请先选择已绑定节点"
                       aria-label="选择时间配置节点"
-                      options={(nodes.data?.items ?? [])
-                        .filter((item) => item.target.kind === "gateway_node")
-                        .map((item) => ({
-                          value:
-                            item.target.kind === "gateway_node"
-                              ? item.target.node_index
-                              : 0,
-                          label: nodeOptionLabel(item),
-                        }))}
+                      options={sensorNodeOptions}
+                      disabled={Boolean(busy)}
                       onChange={(next) => {
                         if (sensorDirty || timeContent) {
                           modal.confirm({
@@ -630,9 +642,10 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                       onChange={(event) => setTimeContent(event.target.value)}
                     />
                   </Form.Item>
-                  <Popconfirm title={`提交节点 ${node} 的时间配置？`} description="配置将写入 LoRa V2 服务，设备是否应用需等待回报。" okText="确认提交" cancelText="取消" onConfirm={() => void run("time")}>
-                    <Button type="primary" disabled={Boolean(busy) || !timeContent.trim() || !sensorNodeOptions.some(item=>item.value===node)} loading={busy === "time"}>提交到 LoRa V2</Button>
-                  </Popconfirm>
+                  {targetPicker}
+                  <Button type="primary" disabled={Boolean(busy) || !timeContent.trim() || !bindings.has(node)}
+                    loading={busy === "time"} onClick={confirmTimeSave}>提交到 LoRa V2</Button>
+                  {resultTable}
                   {timeContent.trim() ? <Alert type={parseNodeTimeSchedule(timeContent).valid ? "info" : "warning"} showIcon message={describeNodeTimeSchedule(timeContent,locale)}/> : null}
                   {timeHistory.error ? <Alert type="warning" message={formatApiError(timeHistory.error).message}/> : <Collapse items={(timeHistory.data ?? []).map(item => ({key:String(item.id),label:`配置 ${item.id} · ${new Date(item.created_at).toLocaleString()}`,children:<><p>{describeNodeTimeSchedule(item.content,locale)}</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.content}</pre></>}))}/>}
                 </Form>

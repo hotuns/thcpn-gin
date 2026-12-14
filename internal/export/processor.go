@@ -32,10 +32,12 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"thcpn-gin/internal/apperr"
+	"thcpn-gin/internal/computedstream"
 	"thcpn-gin/internal/config"
 	"thcpn-gin/internal/datasource"
 	platform "thcpn-gin/internal/datasource/platform"
 	carbon "thcpn-gin/internal/datasource/sources/carbon"
+	"thcpn-gin/internal/datastream"
 	"thcpn-gin/internal/db/sqlc"
 	"thcpn-gin/internal/device"
 	"thcpn-gin/internal/metrics"
@@ -64,6 +66,7 @@ type Runtime interface {
 }
 
 type Processor struct {
+	computed    *computedstream.Service
 	settings    *systemsettings.Service
 	devices     *device.Service
 	queries     *sqlc.Queries
@@ -180,6 +183,7 @@ func NewProcessor(db *pgxpool.Pool, dataSources *datasource.Service, runtime Run
 		telemetryService = telemetryServices[0]
 	}
 	return &Processor{
+		computed:    computedstream.NewService(db),
 		devices:     device.NewService(db),
 		queries:     sqlc.New(db),
 		dataSources: dataSources,
@@ -662,10 +666,12 @@ func (p *Processor) renderDeviceBatchZIP(ctx context.Context, job Job, cfg batch
 		}
 
 		if cfg.IncludeData {
-			series, telemetryErr := p.queryDeviceTelemetryRaw(ctx, id, cfg.StartTime, cfg.EndTime)
-			if telemetryErr != nil {
-				quality = append(quality, qualityReportRow{device.AssetNo, "telemetry", "遥测数据", "missing", 0, telemetryErr.Error()})
-			} else {
+			series, issues, err := p.queryBatchTelemetry(ctx, id, device.AssetNo, cfg.StartTime, cfg.EndTime)
+			if err != nil {
+				return err
+			}
+			quality = append(quality, issues...)
+			if len(series) > 0 {
 				columns := []exportCSVColumn{{"asset_no", device.AssetNo}}
 				if gatewayAssetNo != "" {
 					columns = append(columns, exportCSVColumn{"gateway_asset_no", gatewayAssetNo})
@@ -690,7 +696,7 @@ func (p *Processor) renderDeviceBatchZIP(ctx context.Context, job Job, cfg batch
 		if cfg.IncludeImages {
 			items, mediaErr := p.queryDeviceMediaAll(ctx, device, cfg.StartTime, cfg.EndTime, cfg.ImageStreamIDs)
 			if mediaErr != nil {
-				quality = append(quality, qualityReportRow{device.AssetNo, "images", "图片", "missing", 0, mediaErr.Error()})
+				quality = append(quality, qualityReportRow{device.AssetNo, "images", "图片", "missing", 0, safeReadReason(mediaErr)})
 			} else {
 				packed := make([]mediaExportItem, 0, len(items))
 				used := map[string]int{}
@@ -699,7 +705,7 @@ func (p *Processor) renderDeviceBatchZIP(ctx context.Context, job Job, cfg batch
 					if getErr != nil || result.Body == nil {
 						detail := "对象存储读取失败"
 						if getErr != nil {
-							detail = getErr.Error()
+							detail = safeReadReason(getErr)
 						}
 						quality = append(quality, qualityReportRow{device.AssetNo, "image", item.CameraName + " " + exportTime(item.CapturedAt), "missing", 0, detail})
 						continue
@@ -738,25 +744,6 @@ func (p *Processor) renderDeviceBatchZIP(ctx context.Context, job Job, cfg batch
 		return apperr.Wrap(apperr.KindInternal, "close batch export zip", err)
 	}
 	return nil
-}
-
-func (p *Processor) queryDeviceTelemetryRaw(ctx context.Context, deviceID uuid.UUID, start, end time.Time) ([]telemetrySeries, error) {
-	streams, err := p.queries.ListDataStreamsByDevice(ctx, deviceID)
-	if err != nil {
-		return nil, apperr.Wrap(apperr.KindInternal, "list data streams", err)
-	}
-	series := make([]telemetrySeries, 0, len(streams))
-	for _, stream := range streams {
-		if stream.Type != "telemetry" || stream.Status != "active" {
-			continue
-		}
-		item, err := p.queryTelemetryStreamFull(ctx, stream, start, end)
-		if err != nil {
-			return nil, err
-		}
-		series = append(series, item)
-	}
-	return series, nil
 }
 
 func (p *Processor) queryTelemetryStreamFull(ctx context.Context, stream sqlc.DataStream, start, end time.Time) (telemetrySeries, error) {
@@ -1708,6 +1695,14 @@ func (p *Processor) renderIndexedNodeZIP(ctx context.Context, cfg batchExportCon
 	if err != nil {
 		return err
 	}
+	streams, err := p.queries.ListDataStreamsByDevice(ctx, gatewayID)
+	if err != nil {
+		return err
+	}
+	codes := make(map[uuid.UUID]string, len(streams))
+	for _, stream := range streams {
+		codes[stream.ID] = stream.Code
+	}
 	selected := map[string]bool{}
 	for _, target := range cfg.NodeTargets {
 		selected[target.Key()] = true
@@ -1742,32 +1737,41 @@ func (p *Processor) renderIndexedNodeZIP(ctx context.Context, cfg batchExportCon
 		}
 		index := *node.Target.NodeIndex
 		entry := archiveNode{Index: index, Name: name, CurrentAssetNo: node.AssetNo}
+		var wanted []datastream.DataStream
+		statusIDs := map[uuid.UUID]bool{}
 		for _, stream := range node.Streams {
-			purpose := stream.Purpose
-			wantData := cfg.IncludeData && purpose == "measurement"
-			wantStatus := cfg.IncludeStatus && purpose != "measurement"
-			if !wantData && !wantStatus {
-				continue
+			status := stream.Purpose != "measurement"
+			if status && cfg.IncludeStatus || !status && cfg.IncludeData {
+				wanted = append(wanted, stream)
+				statusIDs[stream.ID] = status
 			}
-			row, err := p.queries.GetDataStream(ctx, stream.ID)
-			if err != nil {
-				return err
-			}
-			item, err := p.queryTelemetryStreamFull(ctx, row, cfg.StartTime, cfg.EndTime)
-			if err != nil {
-				return err
-			}
-			if wantStatus {
+		}
+		scope := fmt.Sprintf("节点 %d", index)
+		if name != "" && name != scope {
+			scope += " · " + name
+		}
+		items, issues, err := p.indexedSeries(ctx, wanted, cfg, gateway.AssetNo, scope)
+		if err != nil {
+			return err
+		}
+		report = append(report, issues...)
+		if len(wanted) == 0 {
+			report = append(report, qualityReportRow{gateway.AssetNo, scope, scope, "missing", 0, "没有符合导出条件的指标"})
+		}
+		for _, item := range items {
+			if statusIDs[item.DataStreamID] {
 				item.NodeKey, item.NodeName, item.NodeIndex, item.CurrentNodeSN = node.Key, name, node.Target.NodeIndex, node.NodeSN
 				item.AssetNo = node.AssetNo
-				item.Code = stream.Code
 				item.MetricName = strings.TrimPrefix(item.Name, fmt.Sprintf("节点 %d · ", index))
 				statusSeries = append(statusSeries, item)
 			} else {
+				if code := codes[item.DataStreamID]; code != "" {
+					item.Code = code
+				}
 				series = append(series, item)
 			}
 		}
-		if cfg.IncludeData {
+		if cfg.IncludeData && len(series) > 0 {
 			entry.Folder = safeArchiveSegment(node.AssetNo)
 			if entry.Folder == "" {
 				entry.Folder = strings.TrimPrefix(fmt.Sprintf("%s-node-%d", safeArchiveSegment(gateway.AssetNo), index), "-")
@@ -1796,40 +1800,49 @@ func (p *Processor) renderIndexedNodeZIP(ctx context.Context, cfg batchExportCon
 		exportedNodes = append(exportedNodes, entry)
 	}
 	if cfg.IncludeStatus {
-		streams, err := p.queries.ListDataStreamsByDevice(ctx, gatewayID)
-		if err != nil {
-			return err
-		}
 		nodeStreams := map[uuid.UUID]bool{}
 		for _, node := range nodes {
 			for _, stream := range node.Streams {
 				nodeStreams[stream.ID] = true
 			}
 		}
+		var wanted []datastream.DataStream
 		for _, stream := range streams {
 			if stream.Status != "active" || stream.Type != "telemetry" || stream.Purpose == "measurement" || nodeStreams[stream.ID] {
 				continue
 			}
-			item, err := p.queryTelemetryStreamFull(ctx, stream, cfg.StartTime, cfg.EndTime)
-			if err != nil {
-				return err
-			}
+			wanted = append(wanted, datastream.DataStream{ID: stream.ID, DeviceID: stream.DeviceID, Name: stream.Name, Code: stream.Code, Unit: stream.Unit})
+		}
+		items, issues, err := p.indexedSeries(ctx, wanted, cfg, gateway.AssetNo, "网关")
+		if err != nil {
+			return err
+		}
+		report = append(report, issues...)
+		if len(wanted) == 0 && len(statusSeries) == 0 {
+			report = append(report, qualityReportRow{gateway.AssetNo, "status", "网关", "missing", 0, "没有可导出的运行状态指标"})
+		}
+		for _, item := range items {
 			item.NodeKey = gatewayID.String()
 			item.Code = strings.TrimPrefix(item.Code, "lora_gateway_")
 			item.MetricName = strings.TrimPrefix(item.Name, "网关 · ")
 			statusSeries = append(statusSeries, item)
 		}
-		body, err := renderV2StatusCSV(statusSeries, gateway.AssetNo)
-		if err != nil {
-			return err
+		if len(statusSeries) > 0 {
+			body, err := renderV2StatusCSV(statusSeries, gateway.AssetNo)
+			if err != nil {
+				return err
+			}
+			if err := writeBytesFile(zw, "运行状态.csv", body); err != nil {
+				return err
+			}
+			report = append(report, qualityReportRow{gateway.AssetNo, "status", "运行状态", "packed", len(gatewayWideRows(statusSeries)) - 1, ""})
 		}
-		if err := writeBytesFile(zw, "运行状态.csv", body); err != nil {
-			return err
-		}
-		report = append(report, qualityReportRow{gateway.AssetNo, "status", "运行状态", "packed", len(gatewayWideRows(statusSeries)) - 1, ""})
 	}
 	if len(selected) > 0 {
 		return apperr.New(apperr.KindInvalidArgument, "selected node no longer exists")
+	}
+	if err := validateBatchReadResults(report); err != nil {
+		return err
 	}
 	if err := writeJSONFile(zw, "gateway.json", map[string]any{
 		"gateway_asset_no": gateway.AssetNo, "gateway_name": gateway.Name, "nodes": exportedNodes,

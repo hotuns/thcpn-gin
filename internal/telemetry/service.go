@@ -75,11 +75,7 @@ type Series struct {
 	Complete      bool      `json:"complete"`
 }
 
-type Point struct {
-	Timestamp time.Time `json:"ts"`
-	Value     float64   `json:"value"`
-	Quality   string    `json:"quality"`
-}
+type Point = platform.TelemetryPoint
 
 type EarliestDeviceData struct {
 	DeviceID       uuid.UUID  `json:"device_id"`
@@ -439,6 +435,37 @@ func (s *Service) queryComputedSeriesWithStreams(ctx context.Context, definition
 	if err != nil {
 		return Series{}, apperr.New(apperr.KindInvalidArgument, "computed stream formula is invalid")
 	}
+	if len(dependencySeries) == 0 {
+		return Series{}, apperr.New(apperr.KindInvalidArgument, "computed stream has no inputs")
+	}
+	points, missing, invalid := EvaluateComputedPoints(expression, metadata, dependencySeries)
+	sourceCount := len(points)
+	if adaptive && targetPoints > 1 && len(points) > targetPoints {
+		points = evenlySamplePoints(points, targetPoints)
+	}
+	if len(points) > limit {
+		points = points[len(points)-limit:]
+	}
+	warnings := make([]Warning, 0, 2)
+	if missing > 0 {
+		warnings = append(warnings, Warning{Code: "computed_input_missing", Message: "computed points skipped because an input was missing", Count: missing})
+	}
+	if invalid > 0 {
+		warnings = append(warnings, Warning{Code: "computed_evaluation_failed", Message: "computed points skipped because evaluation failed", Count: invalid})
+	}
+	return Series{
+		DataStreamID: definition.DataStreamID, Code: definition.Code, Name: definition.Name, Unit: definition.Unit,
+		Points: points, Warnings: warnings, SourceCount: sourceCount, ReturnedCount: len(points),
+		Sampled: len(points) < sourceCount, Complete: missing == 0 && invalid == 0,
+	}, nil
+}
+
+// EvaluateComputedPoints aligns raw inputs by timestamp before any display sampling.
+// Both interactive queries and full-resolution exports use this evaluator.
+func EvaluateComputedPoints(expression computedstream.Expression, metadata map[string]float64, dependencySeries []Series) ([]Point, int, int) {
+	if len(dependencySeries) == 0 {
+		return nil, 0, 0
+	}
 	pointsByCode := make(map[string]map[int64]Point, len(dependencySeries))
 	for _, series := range dependencySeries {
 		values := make(map[int64]Point, len(series.Points))
@@ -472,25 +499,7 @@ func (s *Service) queryComputedSeriesWithStreams(ctx context.Context, definition
 		}
 		points = append(points, Point{Timestamp: primaryPoint.Timestamp, Value: value, Quality: "calculated"})
 	}
-	sourceCount := len(points)
-	if adaptive && targetPoints > 1 && len(points) > targetPoints {
-		points = evenlySamplePoints(points, targetPoints)
-	}
-	if len(points) > limit {
-		points = points[len(points)-limit:]
-	}
-	warnings := make([]Warning, 0, 2)
-	if missing > 0 {
-		warnings = append(warnings, Warning{Code: "computed_input_missing", Message: "computed points skipped because an input was missing", Count: missing})
-	}
-	if invalid > 0 {
-		warnings = append(warnings, Warning{Code: "computed_evaluation_failed", Message: "computed points skipped because evaluation failed", Count: invalid})
-	}
-	return Series{
-		DataStreamID: definition.DataStreamID, Code: definition.Code, Name: definition.Name, Unit: definition.Unit,
-		Points: points, Warnings: warnings, SourceCount: sourceCount, ReturnedCount: len(points),
-		Sampled: len(points) < sourceCount, Complete: missing == 0 && invalid == 0,
-	}, nil
+	return points, missing, invalid
 }
 
 func evenlySamplePoints(points []Point, target int) []Point {
