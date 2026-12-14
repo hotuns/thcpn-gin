@@ -94,6 +94,10 @@ func (s *Service) withInteractions(ctx context.Context, items []Device) ([]Devic
              ELSE (SELECT count(*) FROM device_relations WHERE parent_device_id=d.id AND relation_type='gateway_node' AND status='active') END,
         EXISTS (SELECT 1 FROM data_streams WHERE device_id=d.id AND status='active' AND type='telemetry'),
         EXISTS (SELECT 1 FROM data_streams WHERE device_id=d.id AND status='active' AND type='image'), d.iccid, COALESCE(d.asset_no,''), d.hardware_sn,
+        EXISTS (SELECT 1 FROM data_streams WHERE device_id=d.id AND status='active' AND type='telemetry' AND purpose='measurement'),
+        EXISTS (SELECT 1 FROM data_streams WHERE device_id=d.id AND status='active' AND purpose='location'),
+        EXISTS (SELECT 1 FROM camera_bindings WHERE device_id=d.id AND status='active'),
+        (SELECT jsonb_object_agg(o.capability_code,o.enabled) FROM device_operation_overrides o WHERE o.device_id=d.id),
         d.product_model_id, COALESCE(pm.name_zh, ''), series.id, COALESCE(series.name_zh,''), COALESCE(series.business_type, '')
         FROM devices d LEFT JOIN device_source_refs ref ON ref.device_id=d.id AND ref.status='active'
         LEFT JOIN data_sources src ON src.id=ref.data_source_id
@@ -107,11 +111,12 @@ func (s *Service) withInteractions(ctx context.Context, items []Device) ([]Devic
 		var id uuid.UUID
 		var family, status, externalKey, adapter string
 		var count int64
-		var telemetry, media bool
+		var telemetry, media, measurement, location, video bool
 		var iccid, hardwareSN *string
 		var assetNo, productName, seriesName, businessType string
+		var overrides map[string]bool
 		var productModelID, seriesID *uuid.UUID
-		if err := rows.Scan(&id, &family, &status, &externalKey, &adapter, &count, &telemetry, &media, &iccid, &assetNo, &hardwareSN, &productModelID, &productName, &seriesID, &seriesName, &businessType); err != nil {
+		if err := rows.Scan(&id, &family, &status, &externalKey, &adapter, &count, &telemetry, &media, &iccid, &assetNo, &hardwareSN, &measurement, &location, &video, &overrides, &productModelID, &productName, &seriesID, &seriesName, &businessType); err != nil {
 			return nil, err
 		}
 		item := &items[indices[id]]
@@ -123,6 +128,8 @@ func (s *Service) withInteractions(ctx context.Context, items []Device) ([]Devic
 		item.SourceFamily, item.SourceStatus, item.ChildCount = family, status, count
 		item.ExternalKey = externalKey
 		item.Features = interactionFeatures(item.DeviceType, family, telemetry, media)
+		item.OperationOverrides = overrides
+		deriveAbilities(item, measurement, location, video)
 		if adapter != "lorawan_v2" && externalKey != "" {
 			externalID, err := strconv.ParseInt(externalKey, 10, 64)
 			if err != nil {
@@ -133,6 +140,9 @@ func (s *Service) withInteractions(ctx context.Context, items []Device) ([]Devic
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if err := s.attachAbilities(ctx, items, ids, indices); err != nil {
+		return nil, apperr.Wrap(apperr.KindInternal, "load device abilities", err)
 	}
 	return items, nil
 }

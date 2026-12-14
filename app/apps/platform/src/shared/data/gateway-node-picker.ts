@@ -43,6 +43,7 @@ export function useDeviceNodeSelection(options: {
   nodeKey: string;
   enabled?: boolean;
   loadStreams?: boolean;
+  allowGatewaySource?: boolean;
   streamType?: "telemetry" | "image" | "all";
 }) {
   const {
@@ -60,6 +61,7 @@ export function useDeviceNodeSelection(options: {
     [devices, deviceId],
   );
   const isGateway = isGatewayDevice(selectedDevice);
+  const direct = options.allowGatewaySource && isGateway && nodeKey === "gateway-self";
 
   const nodesQuery = useQuery({
     queryKey: workspaceQueryKey(workspaceId ?? null, "gateway-nodes-picker", deviceId, "all"),
@@ -80,15 +82,15 @@ export function useDeviceNodeSelection(options: {
 
   const effectiveDeviceId = useMemo(() => {
     if (!deviceId) return "";
-    if (!isGateway) return deviceId;
+    if (!isGateway || direct) return deviceId;
     return resolveGatewayNodeDeviceId(deviceId, selectedNode);
-  }, [deviceId, isGateway, selectedNode]);
+  }, [deviceId, isGateway, selectedNode, direct]);
 
   const needsDeviceStreamsFetch = Boolean(
     enabled &&
       loadStreams &&
       effectiveDeviceId &&
-      (!isGateway || selectedNode?.target.kind === "device"),
+      (!isGateway || direct || selectedNode?.target.kind === "device"),
   );
 
   const streamsQuery = useQuery({
@@ -100,7 +102,7 @@ export function useDeviceNodeSelection(options: {
 
   const rawStreams: DataStream[] = useMemo(() => {
     if (!deviceId) return [];
-    if (isGateway) {
+    if (isGateway && !direct) {
       if (!selectedNode) return [];
       if (selectedNode.target.kind === "device") {
         return streamsQuery.data?.items ?? selectedNode.streams ?? [];
@@ -108,7 +110,7 @@ export function useDeviceNodeSelection(options: {
       return selectedNode.streams ?? [];
     }
     return streamsQuery.data?.items ?? [];
-  }, [deviceId, isGateway, selectedNode, streamsQuery.data?.items]);
+  }, [deviceId, isGateway, selectedNode, direct, streamsQuery.data?.items]);
 
   const streams = useMemo(
     () =>

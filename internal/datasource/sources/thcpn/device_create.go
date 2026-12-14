@@ -67,7 +67,7 @@ func (s *Service) createTHCPNSourceDevice(ctx context.Context, source sqlc.DataS
 	committed = true
 	return id, sn, nil
 }
-func (s *Service) syncCreatedTHCPNDevice(ctx context.Context, source sqlc.DataSource, externalID int64, deviceType string, actorID uuid.UUID) (THCPNStandardStationSyncResult, error) {
+func (s *Service) syncCreatedTHCPNDevice(ctx context.Context, source sqlc.DataSource, externalID int64, deviceType string, actorID uuid.UUID, profile platform.Registration) (THCPNStandardStationSyncResult, error) {
 	input := thcpnDeviceSyncInput{ExternalDeviceID: externalID, DeviceType: deviceType, ActorUserID: actorID}
 	if err := validateTHCPNDeviceSyncInput(input); err != nil {
 		return THCPNStandardStationSyncResult{}, err
@@ -93,6 +93,11 @@ func (s *Service) syncCreatedTHCPNDevice(ctx context.Context, source sqlc.DataSo
 	result, err := s.syncTHCPNDevice(ctx, s.Queries.WithTx(tx), source, input)
 	if err != nil {
 		return THCPNStandardStationSyncResult{}, err
+	}
+	if result.created {
+		if err := profile.Initialize(ctx, tx, result.Device.ID, "thcpn"); err != nil {
+			return THCPNStandardStationSyncResult{}, err
+		}
 	}
 	// Carry the manually entered ICCID through creation and retry only.
 	if card := result.ExternalDevice.ICCID; card != nil {

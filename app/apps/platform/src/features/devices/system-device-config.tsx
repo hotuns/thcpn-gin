@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, configFieldsFromDetail, deviceLifecycleLabel, deviceLifecycleOptions, deviceStatusLabel, deviceStatusOptions, formatApiError, parseDeviceConfig, type Device, type JsonRecord, type DeviceConfigFields } from "@thcpn/api";
+import { api, isDerivedCapability, configFieldsFromDetail, deviceLifecycleLabel, deviceLifecycleOptions, deviceStatusLabel, deviceStatusOptions, formatApiError, parseDeviceConfig, type Device, type JsonRecord, type DeviceConfigFields } from "@thcpn/api";
 import { Badge, Button, CheckboxInput, Input, Panel, SelectInput, StateView, Textarea, useConfirm } from "../../shared/ui";
 import { text, isCameraDevice } from "./device-model";
 
@@ -73,7 +73,7 @@ export function SystemDeviceConfig({
       setLocalError(formatApiError(error).message);
     }
   };
-  const capabilityItems = metadata.data?.items ?? [];
+  const capabilityItems = (metadata.data?.items ?? []).filter(item => !isDerivedCapability(item.code));
   return (
     <Panel className="section-gap system-device-config">
       <div className="panel-header">
@@ -164,7 +164,7 @@ export function SystemDeviceConfig({
           </Button>
         </section>
         <section>
-          <h3>最终能力</h3>
+          <h3>运维与扩展能力</h3>
           <div className="system-capabilities">
             {capabilityItems.map((item) => {
               const code = text(item.code, "");

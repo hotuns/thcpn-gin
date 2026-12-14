@@ -3963,6 +3963,32 @@ paths:
         "400": { $ref: "#/components/responses/InvalidArgument" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/Internal" }
+  /api/v1/admin/devices/{device_id}/image-types:
+    patch:
+      tags: [Admin]
+      operationId: adminSetImageTypes
+      summary: Set active camera types or restore model inheritance, atomically per device
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: device_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 256
+                  items: { $ref: "#/components/schemas/ImageTypeUpdate" }
+      responses:
+        "204": { description: Image types updated. }
+        "400": { description: Invalid stream or type. }
+        "403": { description: System administrator required. }
+        "409": { description: Stream changed since review. }
   /api/v1/admin/data-streams:
     get:
       tags: [Admin]
@@ -11229,6 +11255,23 @@ components:
         - created_at
         - updated_at
       properties:
+        capture_features: { type: array, items: { type: string } }
+        operation_overrides: { $ref: "#/components/schemas/OperationSettings" }
+        operation_features: { type: array, items: { type: string } }
+        processing_options:
+          type: array
+          items:
+            type: object
+            required: [plan_id, processor_code, device_id, name, streams, complete]
+            properties:
+              plan_id: { $ref: "#/components/schemas/UUID" }
+              processor_code: { type: string }
+              device_id: { $ref: "#/components/schemas/UUID" }
+              name: { type: string }
+              streams:
+                type: object
+                additionalProperties: { type: array, items: { $ref: "#/components/schemas/UUID" } }
+              complete: { type: boolean, description: All slots can use distinct streams from this device. }
         asset_no: {type: string, description: Stable platform asset number}
         hardware_sn: {type: string, description: Registered factory serial number; omitted when unknown}
         tags: {type: array, items: {type: string}, description: Custom tags in the requested workspace}
@@ -11446,10 +11489,34 @@ components:
         target_kind: { $ref: "#/components/schemas/ProductTargetKind" }
         status: { type: string, enum: [active, inactive] }
         sort_order: { type: integer }
+    ImageType:
+      type: string
+      enum: [rgb, red, nir, thermal, other, unknown]
+    ImageTypeUpdate:
+      type: object
+      required: [stream_id, code, image_type, previous_type, previous_source]
+      properties:
+        stream_id: { $ref: "#/components/schemas/UUID" }
+        code: { type: string }
+        image_type: { type: string, enum: [rgb, red, nir, thermal, other, unknown, inherit] }
+        previous_type: { $ref: "#/components/schemas/ImageType" }
+        previous_source: { type: string, enum: [stream, model, unknown] }
+    OperationSettings:
+      type: object
+      description: Explicit switches. Missing keys inherit. Send an empty object to restore all inherited settings.
+      additionalProperties: false
+      properties:
+        firmware_update: {type: boolean}
+        calibratable: {type: boolean}
     ProductModel:
       type: object
       required: [id, series_id, code, name_zh, name_en, source_family, status, sort_order, system_defined]
       properties:
+        operation_defaults: { $ref: "#/components/schemas/OperationSettings" }
+        image_defaults:
+          type: object
+          description: Default image type keyed by exact camera stream code. Omit to preserve existing defaults.
+          additionalProperties: { $ref: "#/components/schemas/ImageType" }
         id: { $ref: "#/components/schemas/UUID" }
         series_id: { $ref: "#/components/schemas/UUID" }
         code: { type: string }
@@ -11463,6 +11530,11 @@ components:
       type: object
       required: [series_id, name_zh, source_family]
       properties:
+        operation_defaults: { $ref: "#/components/schemas/OperationSettings" }
+        image_defaults:
+          type: object
+          description: Default image type keyed by exact camera stream code. Omit to preserve existing defaults.
+          additionalProperties: { $ref: "#/components/schemas/ImageType" }
         id: { $ref: "#/components/schemas/UUID" }
         series_id: { $ref: "#/components/schemas/UUID" }
         code: { type: string, description: Generated when omitted on creation. Immutable after creation. }
@@ -11756,6 +11828,9 @@ components:
         - name
         - device_serial
       properties:
+        product_model_id: { $ref: "#/components/schemas/UUID" }
+        hardware_sn: { type: string, maxLength: 128 }
+        iccid: { type: string, pattern: '^([0-9A-Fa-f]{19,20})?$' }
         product_id:
           type: string
         name:
@@ -12009,6 +12084,7 @@ components:
       required:
         - capabilities
       properties:
+        operation_overrides: { $ref: "#/components/schemas/OperationSettings" }
         capabilities:
           type: array
           items:
@@ -12371,6 +12447,9 @@ components:
         - created_at
         - updated_at
       properties:
+        image_type: { $ref: "#/components/schemas/ImageType" }
+        image_type_source: { type: string, enum: [stream, model, unknown] }
+        legacy_ndvi: { type: boolean }
         purpose:
           type: string
           enum: [measurement, status, location]
@@ -12799,12 +12878,18 @@ components:
       type: object
       required: [idempotency_key]
       properties:
+        product_model_id: { $ref: "#/components/schemas/UUID" }
+        hardware_sn: { type: string, maxLength: 128 }
+        iccid: { type: string, pattern: '^([0-9A-Fa-f]{19,20})?$' }
+        name: { type: string, maxLength: 255 }
         idempotency_key: { $ref: "#/components/schemas/UUID", description: "Client-generated request key. The backend generates a stable gateway SN for retries." }
         node_count: {type: integer, deprecated: true, description: Ignored legacy field; protocol limit is fixed at 254}
     CreateSourceDeviceRequest:
       type: object
       required: [source_kind, name]
       properties:
+        product_model_id: { $ref: "#/components/schemas/UUID" }
+        hardware_sn: { type: string, maxLength: 128 }
         source_kind:
           type: string
           enum: [thcpn_standard, thcpn_gateway, thcpn_node, carbon]
@@ -12812,7 +12897,7 @@ components:
           type: string
         iccid:
           type: string
-          description: Optional SIM card ICCID for THCPN devices.
+          description: Optional SIM card ICCID, stored on the platform and passed to THCPN at creation.
         version:
           type: string
           enum: ["1.0", "2.0"]
@@ -12828,6 +12913,9 @@ components:
       type: object
       required: [source_kind, source_device_id]
       properties:
+        product_model_id: { $ref: "#/components/schemas/UUID" }
+        hardware_sn: { type: string, maxLength: 128 }
+        iccid: { type: string, pattern: '^([0-9A-Fa-f]{19,20})?$' }
         source_kind:
           type: string
           enum: [thcpn_standard, thcpn_gateway, thcpn_node, carbon]
@@ -14740,6 +14828,7 @@ components:
       type: object
       required: [id, workspace_id, name, target_type, target_id, status, current_version, processor_code, processor_version, processor_manifest, config, trigger, start_at, created_at, updated_at]
       properties:
+        input_issue: { type: string }
         id: { $ref: "#/components/schemas/UUID" }
         workspace_id: { $ref: "#/components/schemas/UUID" }
         name: { type: string }

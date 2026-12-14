@@ -21,7 +21,7 @@ INSERT INTO devices (
     lifecycle_updated_at,
     device_type
 )
-VALUES ($1, $2, 'active', now(), 'online', now(), 'camera')
+VALUES ($1, $2, 'active', now(), 'inbound', now(), 'camera')
 RETURNING id, product_id, serial_no, name, status, activated_at, created_at, updated_at, lifecycle_status, lifecycle_updated_at, device_type, iccid, asset_no, hardware_sn, product_term_id, ecosystem_term_id, product_model_id
 `
 

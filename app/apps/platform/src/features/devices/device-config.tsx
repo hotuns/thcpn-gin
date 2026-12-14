@@ -69,7 +69,7 @@ export function DeviceConfig({
           canEdit={Boolean(context.data?.actions.source_configure)}
         />
       )}
-      {device.features?.includes("sampling") && (
+      {device.operation_features?.includes("sampling") && (
         isTHCPNGateway && thcpnSamplingTargets.length > 1 ? (
           <div style={{ display: "grid", gap: 12 }}>
             <label className="field device-capture-target">
@@ -90,7 +90,7 @@ export function DeviceConfig({
           <SamplingProfilePanel deviceId={device.id} workspaceId={currentWorkspaceId} carbon={device.device_type === "carbon_sink"} />
         )
       )}
-      {context.data?.actions.source_configure && device.features?.includes("sensor_config") && <DeviceCaptureSettings key={`${currentWorkspaceId}:${device.id}`} device={device} workspaceId={currentWorkspaceId} />}
+      {context.data?.actions.source_configure && device.operation_features?.includes("sensor_config") && <DeviceCaptureSettings key={`${currentWorkspaceId}:${device.id}`} device={device} workspaceId={currentWorkspaceId} />}
       {systemAdmin && (
         <SystemDeviceConfig device={device} workspaces={workspaces} run={run} />
       )}

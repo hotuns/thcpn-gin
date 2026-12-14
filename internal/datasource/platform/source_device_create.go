@@ -3,6 +3,7 @@ package platform
 import (
 	"crypto/md5"
 	"fmt"
+	"thcpn-gin/internal/deviceclassification"
 
 	"github.com/google/uuid"
 )
@@ -14,11 +15,12 @@ const (
 	CreatedSourceDeviceCarbon        = "carbon"
 )
 
+type Registration = deviceclassification.Registration
 type CreateSourceDeviceInput struct {
+	Registration
 	DataSourceID uuid.UUID
 	SourceKind   string
 	Name         string
-	ICCID        string
 	Version      string
 	NodesCount   *int64
 	ActorUserID  uuid.UUID

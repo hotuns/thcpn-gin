@@ -18,16 +18,16 @@ func (s *Service) CreateManagedDevice(ctx context.Context, input platform.Create
 	if err != nil {
 		return result, err
 	}
-	result, err = s.RetryCreatedDevice(ctx, input.DataSourceID, input.SourceKind, id, input.ActorUserID)
+	result, err = s.RetryCreatedDevice(ctx, input.DataSourceID, input.SourceKind, id, input.ActorUserID, input.Registration)
 	result.SN = sn
 	return result, err
 }
-func (s *Service) RetryCreatedDevice(ctx context.Context, sourceID uuid.UUID, kind string, externalID int64, actor uuid.UUID) (platform.CreatedSourceDevice, error) {
+func (s *Service) RetryCreatedDevice(ctx context.Context, sourceID uuid.UUID, kind string, externalID int64, actor uuid.UUID, profile platform.Registration) (platform.CreatedSourceDevice, error) {
 	result := platform.CreatedSourceDevice{DataSourceID: sourceID, SourceKind: kind, SourceDeviceID: externalID}
 	if kind != platform.CreatedSourceDeviceCarbon {
 		return result, apperr.New(apperr.KindInvalidArgument, "invalid carbon source kind")
 	}
-	synced, err := s.SyncCarbonDevice(ctx, SyncCarbonDeviceInput{DataSourceID: sourceID, ExternalDeviceID: externalID, ActorUserID: actor})
+	synced, err := s.SyncCarbonDevice(ctx, SyncCarbonDeviceInput{DataSourceID: sourceID, ExternalDeviceID: externalID, ActorUserID: actor, Registration: profile})
 	if err != nil {
 		result.SyncError = apperr.MessageOf(err)
 		return result, nil

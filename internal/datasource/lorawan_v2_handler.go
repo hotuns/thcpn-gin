@@ -8,6 +8,7 @@ import (
 	"strings"
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/audit"
+	"thcpn-gin/internal/datasource/platform"
 	lorawanv2 "thcpn-gin/internal/datasource/sources/lorawanv2"
 	"thcpn-gin/internal/httpx"
 
@@ -16,6 +17,8 @@ import (
 )
 
 type createLoRaWANV2GatewayRequest struct {
+	platform.Registration
+	Name      string    `json:"name"`
 	RequestID uuid.UUID `json:"idempotency_key"`
 	NodeCount int       `json:"node_count"`
 }
@@ -54,7 +57,7 @@ func (h *Handler) AdminCreateLoRaWANV2Gateway(c *gin.Context) {
 		return
 	}
 	sn := lorawanv2.GeneratedLoRaWANV2SN(id, actor.UserID, req.RequestID)
-	result, err := h.service.LoRaWAN.CreateLoRaWANV2Gateway(c.Request.Context(), id, sn, req.NodeCount, actor.UserID)
+	result, err := h.service.LoRaWAN.RegisterGateway(c.Request.Context(), id, sn, actor.UserID, req.Name, req.Registration)
 	if err != nil {
 		h.recordLoRaWANV2(c, actor.UserID, id, "lorawan_v2.gateway.create", audit.ResultFailure, apperr.MessageOf(err))
 		httpx.WriteAppError(c, err)

@@ -14,7 +14,7 @@ import (
 )
 
 func TestPhysicalNodeRefreshPreservesPositionAndAssetIdentity(t *testing.T) {
-	db := testdb.Open(t, 0)
+	db := testdb.Open(t, 65)
 	ctx := t.Context()
 	actor := testdb.Admin(t, db)
 	source, gateway := uuid.New(), uuid.New()
@@ -31,6 +31,7 @@ func TestPhysicalNodeRefreshPreservesPositionAndAssetIdentity(t *testing.T) {
 	testdb.Apply(t, db, "../../../../migrations/000048_lorawan_physical_nodes.up.sql")
 	testdb.Apply(t, db, "../../../../migrations/000057_asset_numbers.up.sql")
 	testdb.Apply(t, db, "../../../../migrations/000065_product_catalog_and_site_profiles.up.sql")
+	testdb.ApplyAfter(t, db, 65)
 	must(`INSERT INTO data_sources(id,name,type,source_family,dsn_secret_ref,created_by) VALUES($1,'LoRa','http_api','lorawan_v2','secret:test',$2)`, source, actor)
 	must(`INSERT INTO devices(id,name,device_type) VALUES($1,'Gateway','gateway')`, gateway)
 	must(`INSERT INTO device_source_refs(device_id,data_source_id,adapter_code,external_key) VALUES($1,$2,'lorawan_v2','GW')`, gateway, source)

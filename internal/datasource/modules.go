@@ -72,7 +72,7 @@ func unsupportedCapability() error {
 
 type deviceCreator struct {
 	Create func(context.Context, platform.CreateSourceDeviceInput) (platform.CreatedSourceDevice, error)
-	Retry  func(context.Context, uuid.UUID, string, int64, uuid.UUID) (platform.CreatedSourceDevice, error)
+	Retry  func(context.Context, uuid.UUID, string, int64, uuid.UUID, platform.Registration) (platform.CreatedSourceDevice, error)
 }
 
 var creationFamilies = map[string]string{

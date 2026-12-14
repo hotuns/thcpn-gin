@@ -1,4 +1,3 @@
-import { ProductModelPicker } from "./product-model-picker";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Cascader, Checkbox, Col, DatePicker, Descriptions, Divider, Drawer, Form, Input, Modal, Row, Select, Space, Tag, Typography } from "antd";
@@ -300,37 +299,34 @@ function DossierSource({ record, onApply }: {
   </Space>;
 }
 
-export function AdminDeviceScenes({deviceId, sourceFamily}:{deviceId:string; sourceFamily?:string}){
+export function AdminDeviceScenes({deviceId}:{deviceId:string}){
  const client=useQueryClient();const {message}=App.useApp();const [form]=Form.useForm();const [busy,setBusy]=useState(false);
  const data=useQuery({queryKey:["admin","device",deviceId,"environment"],queryFn:()=>api.admin.deviceEnvironment(deviceId)});
  const catalog=useQuery({queryKey:["admin","device-taxonomy"],queryFn:api.admin.deviceTaxonomy});
- const productCatalog=useQuery({queryKey:["admin","product-catalog"],queryFn:api.admin.productCatalog});
  useEffect(() => {
    if (data.data) form.setFieldsValue({
-     product_model_id: data.data.direct.product?.id,
      ecosystem_term_id: data.data.direct.ecosystem?.id,
    });
  }, [data.data, form]);
  const ecosystemOptions = (catalog.data?.items ?? [])
    .filter(term => term.kind === "ecosystem" && (term.status === "active" || term.id === data.data?.direct.ecosystem?.id))
    .map(term => ({value: term.id, label: term.name_zh}));
- const save = async (values: { product_model_id?: string; ecosystem_term_id?: string }) => {
+ const save = async (values: { ecosystem_term_id?: string }) => {
    setBusy(true);
    try {
      await api.admin.updateDeviceEnvironment(deviceId, {
-       product_model_id: values.product_model_id ?? null, ecosystem_term_id: values.ecosystem_term_id ?? null,
+       ecosystem_term_id: values.ecosystem_term_id ?? null,
      });
      await Promise.all(["device", "device-map", "devices"].map(key => client.invalidateQueries({queryKey: ["admin", key]})));
-     void message.success("设备分类已保存");
+     void message.success("生态分类已保存");
    } catch (error) { void message.error(formatApiErrorText(error)); }
    finally { setBusy(false); }
  };
- const loadError = data.error || catalog.error || productCatalog.error;
- return <Card title="设备分类" loading={data.isLoading || catalog.isLoading || productCatalog.isLoading}>
+ const loadError = data.error || catalog.error;
+ return <Card title="生态分类" loading={data.isLoading || catalog.isLoading}>
    {loadError ? <Alert type="error" title="分类读取失败" description={formatApiError(loadError).message}/> :
      <Form form={form} layout="vertical" onFinish={save}>
        <Form.Item name="ecosystem_term_id" label="生态分类"><Select allowClear placeholder={data.data?.direct.ecosystem ? "沿用网关或样地" : data.data?.effective.ecosystem?.name_zh ?? "沿用网关或样地"} options={ecosystemOptions}/></Form.Item>
-       <Form.Item name="product_model_id" label="产品型号"><ProductModelPicker catalog={productCatalog.data} targetKind="device" sourceFamily={sourceFamily}/></Form.Item>
        <Button type="primary" htmlType="submit" loading={busy}>保存分类</Button>
      </Form>}
  </Card>;

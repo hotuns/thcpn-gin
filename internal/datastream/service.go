@@ -30,18 +30,21 @@ const listComputedDataStreamIDsByDeviceQuery = `
 `
 
 type DataStream struct {
-	Purpose   string    `json:"purpose"`
-	ID        uuid.UUID `json:"id"`
-	DeviceID  uuid.UUID `json:"device_id"`
-	Code      string    `json:"code"`
-	Name      string    `json:"name"`
-	Type      string    `json:"type"`
-	Unit      *string   `json:"unit,omitempty"`
-	Status    string    `json:"status"`
-	CreatedBy uuid.UUID `json:"created_by"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Computed  bool      `json:"computed"`
+	ImageType       string    `json:"image_type,omitempty"`
+	ImageTypeSource string    `json:"image_type_source,omitempty"`
+	LegacyNDVI      bool      `json:"legacy_ndvi,omitempty"`
+	Purpose         string    `json:"purpose"`
+	ID              uuid.UUID `json:"id"`
+	DeviceID        uuid.UUID `json:"device_id"`
+	Code            string    `json:"code"`
+	Name            string    `json:"name"`
+	Type            string    `json:"type"`
+	Unit            *string   `json:"unit,omitempty"`
+	Status          string    `json:"status"`
+	CreatedBy       uuid.UUID `json:"created_by"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
+	Computed        bool      `json:"computed"`
 }
 
 type CreateInput struct {
@@ -127,7 +130,11 @@ func (s *Service) Get(ctx context.Context, dataStreamID uuid.UUID) (DataStream, 
 	if err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM computed_data_streams WHERE data_stream_id=$1)`, dataStreamID).Scan(&result.Computed); err != nil {
 		return DataStream{}, apperr.Wrap(apperr.KindInternal, "read data stream kind", err)
 	}
-	return result, nil
+	items := []DataStream{result}
+	if err := s.imageTypes(ctx, items); err != nil {
+		return DataStream{}, err
+	}
+	return items[0], nil
 }
 
 func (s *Service) ListByDevice(ctx context.Context, deviceID uuid.UUID) ([]DataStream, error) {
@@ -160,7 +167,7 @@ func (s *Service) ListByDevice(ctx context.Context, deviceID uuid.UUID) ([]DataS
 		_, item.Computed = computed[item.ID]
 		items = append(items, item)
 	}
-	return items, nil
+	return items, s.imageTypes(ctx, items)
 }
 
 func (s *Service) Update(ctx context.Context, input UpdateInput) (DataStream, error) {

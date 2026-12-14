@@ -76,7 +76,7 @@ func (s *Service) Candidates(ctx context.Context, firmwareID *uuid.UUID, page, s
  JOIN data_sources s ON s.id=ref.data_source_id
  WHERE d.status='active' AND s.status='active' AND s.source_family IN ('lorawan_v2','thcpn','carbon')
  AND ((s.source_family='lorawan_v2' AND d.device_type='gateway' AND btrim(ref.external_key)!='') OR (s.source_family IN ('thcpn','carbon') AND ref.external_key ~ '^[0-9]{1,18}$' AND ref.external_key !~ '^0+$'))
- AND EXISTS(SELECT 1 FROM device_capabilities c WHERE c.device_id=d.id AND c.capability_code='firmware_update')
+ AND EXISTS(SELECT 1 FROM effective_device_capabilities c WHERE c.device_id=d.id AND c.capability_code='firmware_update')
  AND ($1::uuid IS NULL OR (s.id=$1 AND s.source_family=$2))
  ORDER BY d.name,d.id LIMIT $3 OFFSET $4`, sourceID, family, size, (page-1)*size)
 	if err != nil {

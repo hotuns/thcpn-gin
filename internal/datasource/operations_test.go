@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"thcpn-gin/internal/datasource/platform"
 	lorawanv2 "thcpn-gin/internal/datasource/sources/lorawanv2"
 	"thcpn-gin/internal/testdb"
 
@@ -136,10 +137,34 @@ func TestGatewayDefaultConfigurationRetryDoesNotCreateDuplicateDevice(t *testing
 		t.Fatal(err)
 	}
 	service := NewService(db)
+	var model, wrong uuid.UUID
+	if err := db.QueryRow(t.Context(), "SELECT id FROM product_models WHERE code='gt200'").Scan(&model); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(t.Context(), "SELECT id FROM product_models WHERE code='lr100'").Scan(&wrong); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.LoRaWAN.RegisterGateway(t.Context(), source, sn, actor, "test", platform.Registration{ProductModelID: &wrong}); err == nil || deviceCreates != 0 {
+		t.Fatal("node product reached upstream")
+	}
+	profile := platform.Registration{ProductModelID: &model, HardwareSN: "H-01", ICCID: "8986000000000000001f"}
 	for attempt := 0; attempt < 3; attempt++ {
-		result, err := service.LoRaWAN.CreateLoRaWANV2Gateway(t.Context(), source, sn, 1, actor)
+		result, err := service.LoRaWAN.RegisterGateway(t.Context(), source, sn, actor, "GT200", profile)
 		if err != nil || result.Sync == nil {
 			t.Fatalf("gateway create failed: %v", err)
+		}
+		var matches bool
+		expected := "GT200"
+		if attempt > 0 {
+			expected = "renamed"
+		}
+		if err := db.QueryRow(t.Context(), `SELECT product_model_id=$2 AND hardware_sn='H-01' AND iccid='8986000000000000001F' AND name=$3 FROM devices WHERE id=$1`, result.Sync.Device.ID, model, expected).Scan(&matches); err != nil || !matches {
+			t.Fatalf("base profile lost on attempt %d: %v", attempt, err)
+		}
+		if attempt == 0 {
+			if _, err := db.Exec(t.Context(), "UPDATE devices SET name='renamed' WHERE id=$1", result.Sync.Device.ID); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if (attempt == 0) != (result.ConfigError != "") {
 			t.Fatal("default configuration result did not reflect failure or recovery")

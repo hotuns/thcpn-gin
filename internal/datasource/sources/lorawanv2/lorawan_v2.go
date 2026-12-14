@@ -439,6 +439,16 @@ func (s *Service) ListLoRaWANV2Gateways(ctx context.Context, dataSourceID uuid.U
 	return s.LoRaWANV2Request(ctx, dataSourceID, http.MethodGet, "/devices", LoraWANV2PageQuery(page, pageSize), nil)
 }
 func (s *Service) CreateLoRaWANV2Gateway(ctx context.Context, dataSourceID uuid.UUID, sn string, _ int, actorID uuid.UUID) (LoRaWANV2CreateGatewayResult, error) {
+	return s.RegisterGateway(ctx, dataSourceID, sn, actorID, "", platform.Registration{})
+}
+func (s *Service) RegisterGateway(ctx context.Context, dataSourceID uuid.UUID, sn string, actorID uuid.UUID, name string, profile platform.Registration) (LoRaWANV2CreateGatewayResult, error) {
+	if err := profile.Validate(ctx, s.DB, "lorawan_v2"); err != nil {
+		return LoRaWANV2CreateGatewayResult{}, err
+	}
+	name = strings.TrimSpace(name)
+	if len([]rune(name)) > 255 {
+		return LoRaWANV2CreateGatewayResult{}, apperr.New(apperr.KindInvalidArgument, "网关名称最多 255 个字符")
+	}
 	if actorID == uuid.Nil || strings.TrimSpace(sn) == "" {
 		return LoRaWANV2CreateGatewayResult{}, apperr.New(apperr.KindInvalidArgument, "gateway sn, node_count and actor are required")
 	}
@@ -473,7 +483,7 @@ func (s *Service) CreateLoRaWANV2Gateway(ctx context.Context, dataSourceID uuid.
 	}
 	result := LoRaWANV2CreateGatewayResult{Gateway: gateway}
 	specs, catalogErr := loraWANV2DiscoverStreams(ctx, client, gateway)
-	synced, err := s.persistLoRaWANV2Gateway(ctx, source, gateway, specs, false, actorID)
+	synced, err := s.persistGateway(ctx, source, gateway, specs, false, actorID, name, profile)
 	if err != nil {
 		return LoRaWANV2CreateGatewayResult{}, err
 	}
@@ -634,6 +644,9 @@ func (s *Service) syncLoRaWANV2Gateway(ctx context.Context, source sqlc.DataSour
 	return result, err
 }
 func (s *Service) persistLoRaWANV2Gateway(ctx context.Context, source sqlc.DataSource, gateway LoRaWANV2Gateway, specs []loraWANV2StreamSpec, catalogComplete bool, actorID uuid.UUID, nodeScope ...int) (LoRaWANV2GatewaySyncResult, error) {
+	return s.persistGateway(ctx, source, gateway, specs, catalogComplete, actorID, "", platform.Registration{}, nodeScope...)
+}
+func (s *Service) persistGateway(ctx context.Context, source sqlc.DataSource, gateway LoRaWANV2Gateway, specs []loraWANV2StreamSpec, catalogComplete bool, actorID uuid.UUID, name string, profile platform.Registration, nodeScope ...int) (LoRaWANV2GatewaySyncResult, error) {
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return LoRaWANV2GatewaySyncResult{}, apperr.Wrap(apperr.KindInternal, "begin lorawan_v2 gateway sync", err)
@@ -647,7 +660,9 @@ func (s *Service) persistLoRaWANV2Gateway(ctx context.Context, source sqlc.DataS
 	q := s.Queries.WithTx(tx)
 	var ref LoRaWANV2GatewayRef
 	lookupErr := tx.QueryRow(ctx, `SELECT device_id, data_source_id, external_key, status, synced_at FROM device_source_refs WHERE data_source_id=$1 AND external_key=$2 AND adapter_code='lorawan_v2'`, source.ID, gateway.SN).Scan(&ref.DeviceID, &ref.DataSourceID, &ref.GatewaySN, &ref.Status, &ref.SyncedAt)
-	name := "LoRa 网关 " + gateway.SN
+	if name == "" {
+		name = "LoRa 网关 " + gateway.SN
+	}
 	var device sqlc.Device
 	if lookupErr == nil {
 		device, err = q.GetDevice(ctx, ref.DeviceID)
@@ -664,6 +679,9 @@ func (s *Service) persistLoRaWANV2Gateway(ctx context.Context, source sqlc.DataS
 		}
 	} else if errors.Is(lookupErr, pgx.ErrNoRows) {
 		device, err = q.CreateDevice(ctx, sqlc.CreateDeviceParams{ProductID: nil, Name: name})
+		if err == nil {
+			err = profile.Initialize(ctx, tx, device.ID, "lorawan_v2")
+		}
 		if err == nil {
 			_, err = tx.Exec(ctx, `UPDATE devices SET serial_no=$2,updated_at=now() WHERE id=$1`, device.ID, gateway.SN)
 		}

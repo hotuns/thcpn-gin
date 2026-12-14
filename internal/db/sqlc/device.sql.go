@@ -251,7 +251,7 @@ func (q *Queries) CreateDeviceOperation(ctx context.Context, arg CreateDeviceOpe
 
 const deleteDeviceCapabilities = `-- name: DeleteDeviceCapabilities :exec
 DELETE FROM device_capabilities
-WHERE device_id = $1
+WHERE device_id = $1 AND capability_code NOT IN ('firmware_update','calibratable')
 `
 
 func (q *Queries) DeleteDeviceCapabilities(ctx context.Context, deviceID uuid.UUID) error {
@@ -459,7 +459,7 @@ func (q *Queries) GetDeviceWithActiveAssignment(ctx context.Context, id uuid.UUI
 
 const listDeviceCapabilities = `-- name: ListDeviceCapabilities :many
 SELECT capability_code
-FROM device_capabilities
+FROM effective_device_capabilities dc
 WHERE device_id = $1
 ORDER BY capability_code ASC
 `

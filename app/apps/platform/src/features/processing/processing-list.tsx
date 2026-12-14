@@ -100,7 +100,7 @@ export function ProcessingPage() {
                 <div className="cell-sub">{task.plan_name || task.processor_code}</div>
               </td>
               <td data-label="设备或样地" className="mobile-cell-wide">{task.target_name || "—"}</td>
-              <td data-label="任务状态" className="mobile-cell-status"><Badge tone={statusTone(task.status)}>{statusLabel[task.status]}</Badge></td>
+              <td data-label="任务状态" className="mobile-cell-status"><Badge tone={statusTone(task.status)}>{statusLabel[task.status]}</Badge>{task.status==="active" && task.input_issue && <div className="form-error">等待输入修正 · {task.input_issue}</div>}</td>
               <td data-label="最近执行" className="mobile-cell-wide">
                 <Link to={url + "?view=executions"} state={source} title="查看执行记录">
                   {last ? <Badge tone={executionTone(last)}>{executionStatusLabel[last] ?? last}</Badge> : "暂无执行记录"}

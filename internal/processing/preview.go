@@ -113,10 +113,7 @@ func (h *Handler) previewTask(c *gin.Context, in CreateInput, samples map[string
 		return
 	}
 	var plan Plan
-	var manifest struct {
-		Required string `json:"required_capability"`
-	}
-	if json.Unmarshal(in.PlanSnapshot, &plan) != nil || json.Unmarshal(plan.Manifest, &manifest) != nil || h.media == nil || len(h.previewSecret) == 0 {
+	if json.Unmarshal(in.PlanSnapshot, &plan) != nil || h.media == nil || len(h.previewSecret) == 0 {
 		httpx.WriteAppError(c, apperr.New(apperr.KindInternal, "invalid preview configuration"))
 		return
 	}
@@ -124,7 +121,7 @@ func (h *Handler) previewTask(c *gin.Context, in CreateInput, samples map[string
 		httpx.WriteAppError(c, err)
 		return
 	}
-	if err := h.service.validateInputCapabilities(ctx, in.WorkspaceID, in.Inputs, manifest.Required); err != nil {
+	if err := h.service.validateInputCapabilities(ctx, in, plan.Manifest, false); err != nil {
 		httpx.WriteAppError(c, err)
 		return
 	}

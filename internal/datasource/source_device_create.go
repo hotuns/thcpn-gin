@@ -19,9 +19,16 @@ func (s *Service) CreateSourceDevice(ctx context.Context, input platform.CreateS
 	if creator.Create == nil {
 		return platform.CreatedSourceDevice{}, unsupportedCapability()
 	}
+	family, err := sourceFamilyForCreatedDeviceKind(input.SourceKind)
+	if err != nil {
+		return platform.CreatedSourceDevice{}, err
+	}
+	if err := input.Registration.Validate(ctx, s.DB, family); err != nil {
+		return platform.CreatedSourceDevice{}, err
+	}
 	return creator.Create(ctx, input)
 }
-func (s *Service) RetryCreatedSourceDeviceSync(ctx context.Context, sourceID uuid.UUID, kind string, externalID int64, actor uuid.UUID) (platform.CreatedSourceDevice, error) {
+func (s *Service) RetryCreatedSourceDeviceSync(ctx context.Context, sourceID uuid.UUID, kind string, externalID int64, actor uuid.UUID, profile platform.Registration) (platform.CreatedSourceDevice, error) {
 	if sourceID == uuid.Nil || externalID <= 0 || actor == uuid.Nil {
 		return platform.CreatedSourceDevice{}, apperr.New(apperr.KindInvalidArgument, "data source, source device and actor are required")
 	}
@@ -29,7 +36,14 @@ func (s *Service) RetryCreatedSourceDeviceSync(ctx context.Context, sourceID uui
 	if creator.Retry == nil {
 		return platform.CreatedSourceDevice{}, unsupportedCapability()
 	}
-	return creator.Retry(ctx, sourceID, kind, externalID, actor)
+	family, err := sourceFamilyForCreatedDeviceKind(kind)
+	if err != nil {
+		return platform.CreatedSourceDevice{}, err
+	}
+	if err := profile.Validate(ctx, s.DB, family); err != nil {
+		return platform.CreatedSourceDevice{}, err
+	}
+	return creator.Retry(ctx, sourceID, kind, externalID, actor, profile)
 }
 func sourceFamilyForCreatedDeviceKind(kind string) (string, error) {
 	family := creationFamilies[kind]

@@ -17,6 +17,7 @@ import (
 
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/billing"
+	"thcpn-gin/internal/imagery"
 	"thcpn-gin/internal/objectstore"
 )
 
@@ -85,6 +86,7 @@ type TaskInput struct {
 }
 
 type Task struct {
+	InputIssue          string          `json:"input_issue,omitempty"`
 	ID                  uuid.UUID       `json:"id"`
 	WorkspaceID         uuid.UUID       `json:"workspace_id"`
 	Name                string          `json:"name"`
@@ -232,7 +234,7 @@ FROM processing_processors WHERE enabled ORDER BY name, version DESC`)
 
 func (s *Service) ListTasks(ctx context.Context, workspaceID uuid.UUID) ([]Task, error) {
 	rows, err := s.db.Query(ctx, `
-SELECT t.id, t.workspace_id, t.name, t.description, t.target_type, t.target_id, t.status, t.current_version,
+SELECT t.id, t.workspace_id, t.name, t.description, t.target_type, t.target_id, t.status, t.input_issue,t.current_version,
        v.processor_code, v.processor_version, v.plan_id, v.plan_version, COALESCE(p.name,''), v.plan_snapshot_json, v.processor_manifest_json, v.config_json, v.trigger_json, v.start_at,
        t.created_at, t.updated_at,
        (SELECT e.status FROM processing_executions e WHERE e.task_id=t.id ORDER BY e.created_at DESC LIMIT 1),
@@ -251,7 +253,7 @@ WHERE t.workspace_id = $1 ORDER BY t.created_at DESC`, workspaceID)
 	for rows.Next() {
 		var item Task
 		if err := rows.Scan(&item.ID, &item.WorkspaceID, &item.Name, &item.Description, &item.TargetType, &item.TargetID,
-			&item.Status, &item.CurrentVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.PlanID, &item.PlanVersion, &item.PlanName, &item.PlanSnapshot, &item.Manifest,
+			&item.Status, &item.InputIssue, &item.CurrentVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.PlanID, &item.PlanVersion, &item.PlanName, &item.PlanSnapshot, &item.Manifest,
 			&item.Config, &item.Trigger, &item.StartAt, &item.CreatedAt, &item.UpdatedAt, &item.LastExecutionStatus, &item.LastExecutionAt, &item.TargetName); err != nil {
 			return nil, apperr.Wrap(apperr.KindInternal, "scan processing task", err)
 		}
@@ -263,7 +265,7 @@ WHERE t.workspace_id = $1 ORDER BY t.created_at DESC`, workspaceID)
 func (s *Service) GetTask(ctx context.Context, workspaceID, taskID uuid.UUID) (Task, error) {
 	var item Task
 	err := s.db.QueryRow(ctx, `
-SELECT t.id, t.workspace_id, t.name, t.description, t.target_type, t.target_id, t.status, t.current_version,
+SELECT t.id, t.workspace_id, t.name, t.description, t.target_type, t.target_id, t.status, t.input_issue,t.current_version,
        v.processor_code, v.processor_version, v.plan_id, v.plan_version, COALESCE(p.name,''), v.plan_snapshot_json, v.processor_manifest_json, v.config_json, v.trigger_json, v.start_at,
        t.created_at, t.updated_at,
        (SELECT e.status FROM processing_executions e WHERE e.task_id=t.id ORDER BY e.created_at DESC LIMIT 1),
@@ -275,7 +277,7 @@ JOIN processing_task_versions v ON v.task_id = t.id AND v.version = t.current_ve
 LEFT JOIN processing_plans p ON p.id=v.plan_id
 WHERE t.workspace_id = $1 AND t.id = $2`, workspaceID, taskID).Scan(
 		&item.ID, &item.WorkspaceID, &item.Name, &item.Description, &item.TargetType, &item.TargetID,
-		&item.Status, &item.CurrentVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.PlanID, &item.PlanVersion, &item.PlanName, &item.PlanSnapshot, &item.Manifest,
+		&item.Status, &item.InputIssue, &item.CurrentVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.PlanID, &item.PlanVersion, &item.PlanName, &item.PlanSnapshot, &item.Manifest,
 		&item.Config, &item.Trigger, &item.StartAt, &item.CreatedAt, &item.UpdatedAt, &item.LastExecutionStatus, &item.LastExecutionAt, &item.TargetName)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -411,24 +413,26 @@ func (s *Service) CreateTask(ctx context.Context, input CreateInput) (Task, erro
 		input.Trigger = json.RawMessage(`{"mode":"each_input"}`)
 	}
 	var manifest json.RawMessage
-	err := s.db.QueryRow(ctx, `SELECT manifest_json FROM processing_processors
-WHERE code = $1 AND version = $2 AND enabled = true`, input.ProcessorCode, input.ProcessorVersion).Scan(&manifest)
+	// Keep the same input contract as the published plan used for preview.
+	// Refreshing the processor catalog must not silently change its bands.
+	err := s.db.QueryRow(ctx, `
+SELECT COALESCE(v.processor_manifest_json, a.manifest_json)
+FROM processing_processors a
+LEFT JOIN processing_plan_versions v ON v.plan_id=$3 AND v.version=$4
+  AND v.processor_code=a.code AND v.processor_version=a.version
+WHERE a.code=$1 AND a.version=$2 AND a.enabled
+  AND ($3::uuid IS NULL OR v.plan_id IS NOT NULL)`,
+		input.ProcessorCode, input.ProcessorVersion, input.PlanID, input.PlanVersion).Scan(&manifest)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return Task{}, apperr.New(apperr.KindInvalidArgument, "processor is not available")
 		}
 		return Task{}, apperr.Wrap(apperr.KindInternal, "load processor", err)
 	}
-	var contract struct {
-		RequiredCapability string `json:"required_capability"`
-	}
-	if err := json.Unmarshal(manifest, &contract); err != nil {
-		return Task{}, apperr.Wrap(apperr.KindInternal, "decode processor manifest", err)
-	}
 	if err := s.validateTarget(ctx, input.WorkspaceID, input.TargetType, input.TargetID); err != nil {
 		return Task{}, err
 	}
-	if err := s.validateInputCapabilities(ctx, input.WorkspaceID, input.Inputs, contract.RequiredCapability); err != nil {
+	if err := s.validateInputCapabilities(ctx, input, manifest, false); err != nil {
 		return Task{}, err
 	}
 	if err := s.rejectDuplicateTask(ctx, input); err != nil {
@@ -487,15 +491,39 @@ VALUES ($1,1,$2,$3,$4,$5,$6)`, taskID, item.SlotCode, item.SourceType, item.Sour
 	return s.GetTask(ctx, input.WorkspaceID, taskID)
 }
 
-func (s *Service) validateInputCapabilities(ctx context.Context, workspaceID uuid.UUID, inputs []TaskInput, required string) error {
-	for _, input := range inputs {
+func (s *Service) validateInputCapabilities(ctx context.Context, in CreateInput, manifest json.RawMessage, legacy bool) error {
+	var contract struct {
+		Required string `json:"required_capability"`
+	}
+	if err := json.Unmarshal(manifest, &contract); err != nil {
+		return apperr.Wrap(apperr.KindInternal, "decode processor", err)
+	}
+	requirement := imagery.Requirements(in.ProcessorCode, manifest)
+	required := contract.Required
+	typed := len(requirement.Slots) > 0
+	if typed {
+		if len(in.Inputs) != len(requirement.Slots) {
+			return apperr.New(apperr.KindInvalidArgument, "图片来源数量与方案不符")
+		}
+		if required == "image_capture" || required == "ndvi_processing" {
+			required = ""
+		}
+	}
+	seen := map[uuid.UUID]bool{}
+	slots := map[string]bool{}
+	for _, input := range in.Inputs {
+		if typed && (input.SourceType != "data_stream" || input.SourceID == nil || input.SourceTaskID != nil || seen[*input.SourceID] || slots[input.SlotCode]) {
+			return apperr.New(apperr.KindInvalidArgument, "每个输入需要选择不同的图片数据流")
+		}
 		if input.SourceType != "data_stream" || input.SourceID == nil {
 			continue
 		}
-		var allowed bool
+		var deviceID uuid.UUID
+		var src imagery.Source
+		var source string
 		err := s.db.QueryRow(ctx, `
-SELECT EXISTS (
-  SELECT 1 FROM data_streams ds
+SELECT ds.device_id,ds.id,COALESCE(i.image_type,''),COALESCE(i.image_type_source,''),COALESCE(i.legacy_ndvi,false) FROM data_streams ds
+  LEFT JOIN device_image_sources i ON i.id=ds.id
   JOIN devices d ON d.id=ds.device_id
   WHERE ds.id=$1 AND ds.status='active'
     AND (
@@ -510,16 +538,23 @@ SELECT EXISTS (
           )
       ))
     )
-    AND ($3='' OR EXISTS (SELECT 1 FROM device_capabilities dc WHERE dc.device_id=ds.device_id AND dc.capability_code=$3))
-)`, input.SourceID, workspaceID, required).Scan(&allowed)
+    AND ($3='' OR EXISTS (SELECT 1 FROM effective_device_capabilities dc WHERE dc.device_id=ds.device_id AND dc.capability_code=$3))
+`, input.SourceID, in.WorkspaceID, required).Scan(&deviceID, &src.ID, &src.Type, &source, &src.LegacyNDVI)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.New(apperr.KindInvalidArgument, "数据来源已停用、不可访问或不满足方案要求")
+		}
 		if err != nil {
 			return apperr.Wrap(apperr.KindInternal, "validate processing input", err)
 		}
-		if !allowed {
-			if required != "" {
-				return apperr.New(apperr.KindInvalidArgument, "input device does not support "+required)
+		if typed {
+			if in.TargetType == "device" && deviceID != in.TargetID {
+				return apperr.New(apperr.KindInvalidArgument, "图片来源不属于目标设备")
 			}
-			return apperr.New(apperr.KindInvalidArgument, "input data stream is outside the workspace")
+			seen[src.ID] = true
+			slots[input.SlotCode] = true
+			if !requirement.Accepts(input.SlotCode, src) && !(legacy && source == "unknown" && requirement.Accepts(input.SlotCode, imagery.Source{Type: "rgb"})) {
+				return apperr.New(apperr.KindInvalidArgument, "图片波段与方案不符，请核对相机影像类型")
+			}
 		}
 	}
 	return nil

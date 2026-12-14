@@ -2,6 +2,7 @@ package camera
 
 import (
 	"net/http"
+	"thcpn-gin/internal/deviceclassification"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -22,6 +23,7 @@ type Handler struct {
 }
 
 type createCameraRequest struct {
+	deviceclassification.Registration
 	ProductID             string `json:"product_id"`
 	Name                  string `json:"name"`
 	DeviceSerial          string `json:"device_serial"`
@@ -74,6 +76,7 @@ func (h *Handler) AdminCreate(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Create(c.Request.Context(), CreateInput{
+		Registration:          req.Registration,
 		ProductID:             req.ProductID,
 		Name:                  req.Name,
 		DeviceSerial:          req.DeviceSerial,

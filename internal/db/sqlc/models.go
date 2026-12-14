@@ -392,6 +392,16 @@ type DeviceConfigSnapshot struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
+type DeviceImageSource struct {
+	ID              uuid.UUID `json:"id"`
+	DeviceID        uuid.UUID `json:"device_id"`
+	Code            string    `json:"code"`
+	Status          string    `json:"status"`
+	ImageType       string    `json:"image_type"`
+	ImageTypeSource string    `json:"image_type_source"`
+	LegacyNdvi      bool      `json:"legacy_ndvi"`
+}
+
 type DeviceInspectionEvent struct {
 	ID             uuid.UUID          `json:"id"`
 	DeviceID       uuid.UUID          `json:"device_id"`
@@ -512,6 +522,12 @@ type DeviceOperation struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type DeviceOperationOverride struct {
+	DeviceID       uuid.UUID `json:"device_id"`
+	CapabilityCode string    `json:"capability_code"`
+	Enabled        bool      `json:"enabled"`
+}
+
 // 平台安装资料与人工登记的静态 WGS84 安装位置；不保存设备实时上报位置。
 type DeviceProfile struct {
 	DeviceID     uuid.UUID          `json:"device_id"`
@@ -615,6 +631,11 @@ type DeviceWorkspaceTag struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type EffectiveDeviceCapability struct {
+	DeviceID       uuid.UUID `json:"device_id"`
+	CapabilityCode string    `json:"capability_code"`
+}
+
 // 异步数据导出任务及结果对象、状态、错误和下载有效期。
 type ExportJob struct {
 	ID           uuid.UUID  `json:"id"`
@@ -695,6 +716,12 @@ type FirmwareReleaseTarget struct {
 	PublishedAt        pgtype.Timestamptz `json:"published_at"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ImageStreamSetting struct {
+	StreamID   uuid.UUID `json:"stream_id"`
+	ImageType  *string   `json:"image_type"`
+	LegacyNdvi bool      `json:"legacy_ndvi"`
 }
 
 // 待接受的工作区或资源邀请，包含邀请对象、作用域、权限模板和期限。
@@ -882,6 +909,7 @@ type ProcessingTask struct {
 	CreatedBy      uuid.UUID          `json:"created_by"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	InputIssue     string             `json:"input_issue"`
 }
 
 type ProcessingTaskInput struct {
@@ -921,6 +949,13 @@ type ProcessingTaskVersion struct {
 	PlanID                *uuid.UUID         `json:"plan_id"`
 	PlanVersion           pgtype.Int4        `json:"plan_version"`
 	PlanSnapshotJson      []byte             `json:"plan_snapshot_json"`
+	LegacyInputs          bool               `json:"legacy_inputs"`
+}
+
+type ProductImageDefault struct {
+	ModelID    uuid.UUID `json:"model_id"`
+	StreamCode string    `json:"stream_code"`
+	ImageType  string    `json:"image_type"`
 }
 
 // 具体产品型号目录，关联所属产品系列并标注后台数据接入协议族（source_family）。
@@ -937,6 +972,12 @@ type ProductModel struct {
 	SystemDefined bool               `json:"system_defined"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ProductOperationDefault struct {
+	ModelID        uuid.UUID `json:"model_id"`
+	CapabilityCode string    `json:"capability_code"`
+	Enabled        bool      `json:"enabled"`
 }
 
 // 产品系列目录，定义用户端业务分类（standalone/network/carbon/camera）与归属对象类型（device/node）。

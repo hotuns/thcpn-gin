@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"thcpn-gin/internal/deviceclassification"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,6 +58,7 @@ type Camera struct {
 }
 
 type CreateInput struct {
+	Registration          deviceclassification.Registration
 	ProductID             string
 	Name                  string
 	DeviceSerial          string
@@ -166,6 +168,13 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Camera, error)
 	})
 	if err != nil {
 		return Camera{}, mapWriteError(err, "upsert camera device")
+	}
+	if err := input.Registration.Initialize(ctx, tx, device.ID, "camera"); err != nil {
+		return Camera{}, err
+	}
+	device, err = q.GetDevice(ctx, device.ID)
+	if err != nil {
+		return Camera{}, apperr.Wrap(apperr.KindInternal, "read registered camera", err)
 	}
 	binding, err := q.UpsertCameraBinding(ctx, sqlc.UpsertCameraBindingParams{
 		DeviceID:              device.ID,
@@ -514,6 +523,7 @@ func assignDeviceInTx(ctx context.Context, q *sqlc.Queries, input assignDeviceIn
 
 func deviceFromSQL(model sqlc.Device, assignment *sqlc.DeviceAssignment, capabilities []string) devicex.Device {
 	result := devicex.Device{
+		ProductModelID: model.ProductModelID, HardwareSN: model.HardwareSn, ICCID: model.Iccid,
 		ID:                 model.ID,
 		ProductID:          model.ProductID,
 		SerialNo:           model.SerialNo,

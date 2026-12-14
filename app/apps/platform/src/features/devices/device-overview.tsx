@@ -33,7 +33,7 @@ function StandardDeviceOverview({
   }, [device.id, curveDays]);
   const camera = isCameraDevice(device);
   const hasTelemetry =
-    !camera && device.features?.includes("telemetry");
+    !camera && device.capture_features?.includes("telemetry");
   const hasImages =
     !camera && device.features?.includes("media");
   const telemetry = useQuery({

@@ -113,7 +113,8 @@ type updateDeviceLifecycleRequest struct {
 }
 
 type updateDeviceCapabilitiesRequest struct {
-	Capabilities []string `json:"capabilities"`
+	OperationOverrides map[string]bool `json:"operation_overrides"`
+	Capabilities       []string        `json:"capabilities"`
 }
 
 type createCapabilityDefinitionRequest struct {
@@ -377,10 +378,11 @@ func (h *Handler) AdminUpdateCapabilities(c *gin.Context) {
 		return
 	}
 	capabilities, err := h.service.UpdateCapabilities(c.Request.Context(), UpdateCapabilitiesInput{
-		AppendOnly:   c.Request.Method == http.MethodPost,
-		DeviceID:     deviceID,
-		Capabilities: req.Capabilities,
-		ActorUserID:  actor.UserID,
+		OperationOverrides: req.OperationOverrides,
+		AppendOnly:         c.Request.Method == http.MethodPost,
+		DeviceID:           deviceID,
+		Capabilities:       req.Capabilities,
+		ActorUserID:        actor.UserID,
 	})
 	if err != nil {
 		if !h.record(c, audit.RecordInput{

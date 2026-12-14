@@ -45,6 +45,7 @@ type SyncTHCPNGatewayInput struct {
 	ActorUserID       uuid.UUID
 }
 type THCPNStandardStationSyncResult struct {
+	created        bool
 	Device         platform.SyncedDevice         `json:"device"`
 	SourceRef      platform.DeviceSourceRef      `json:"source_ref"`
 	ConfigSnapshot platform.DeviceConfigSnapshot `json:"config_snapshot"`
@@ -749,6 +750,7 @@ func (s *Service) syncTHCPNDevice(ctx context.Context, q *sqlc.Queries, source s
 	}
 
 	return THCPNStandardStationSyncResult{
+		created:        created,
 		Device:         platform.SyncedDeviceFromSQL(deviceRow, assignmentRow),
 		SourceRef:      platform.DeviceSourceRefFromSQL(refRow),
 		ConfigSnapshot: applied.Snapshot,

@@ -287,13 +287,13 @@ RETURNING id, device_id, workspace_id, project_id, site_id, status, assigned_by,
 
 -- name: ListDeviceCapabilities :many
 SELECT capability_code
-FROM device_capabilities
+FROM effective_device_capabilities dc
 WHERE device_id = $1
 ORDER BY capability_code ASC;
 
 -- name: DeleteDeviceCapabilities :exec
 DELETE FROM device_capabilities
-WHERE device_id = $1;
+WHERE device_id = $1 AND capability_code NOT IN ('firmware_update','calibratable');
 
 -- name: AddDeviceCapability :one
 INSERT INTO device_capabilities (device_id, capability_code)

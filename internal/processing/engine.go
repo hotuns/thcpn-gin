@@ -30,6 +30,11 @@ type Engine struct {
 }
 
 type executionCandidate struct {
+	WorkspaceID      uuid.UUID
+	TargetID         uuid.UUID
+	TargetType       string
+	Legacy           bool
+	InputIssue       string
 	TaskID           uuid.UUID
 	TaskVersion      int32
 	ProcessorCode    string
@@ -58,7 +63,7 @@ func (e *Engine) ProcessAvailable(ctx context.Context, limit int) (int, error) {
 		limit = 20
 	}
 	rows, err := e.db.Query(ctx, `
-SELECT t.id, t.current_version, v.processor_code, v.processor_version, v.processor_manifest_json, v.config_json, v.start_at
+SELECT t.id,t.workspace_id,t.target_id,t.target_type,v.legacy_inputs,t.input_issue,t.current_version, v.processor_code, v.processor_version, v.processor_manifest_json, v.config_json, v.start_at
 FROM processing_tasks t
 JOIN processing_task_versions v ON v.task_id=t.id AND v.version=t.current_version
 JOIN processing_processors a ON a.code=v.processor_code AND a.version=v.processor_version AND a.enabled
@@ -70,7 +75,7 @@ WHERE t.status='active' ORDER BY t.updated_at`)
 	candidates := []executionCandidate{}
 	for rows.Next() {
 		var item executionCandidate
-		if err := rows.Scan(&item.TaskID, &item.TaskVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.Manifest, &item.Config, &item.StartAt); err != nil {
+		if err := rows.Scan(&item.TaskID, &item.WorkspaceID, &item.TargetID, &item.TargetType, &item.Legacy, &item.InputIssue, &item.TaskVersion, &item.ProcessorCode, &item.ProcessorVersion, &item.Manifest, &item.Config, &item.StartAt); err != nil {
 			return 0, apperr.Wrap(apperr.KindInternal, "scan runnable processing task", err)
 		}
 		candidates = append(candidates, item)
@@ -115,6 +120,26 @@ func (e *Engine) processTask(ctx context.Context, task executionCandidate, limit
 	}
 	for _, input := range inputs {
 		if input.SourceType != "data_stream" || input.SourceID == nil {
+			return 0, nil
+		}
+	}
+	if task.WorkspaceID != uuid.Nil {
+		in := CreateInput{WorkspaceID: task.WorkspaceID, TargetID: task.TargetID, TargetType: task.TargetType, ProcessorCode: task.ProcessorCode, Inputs: inputs}
+		svc := Service{db: e.db}
+		err = svc.validateInputCapabilities(ctx, in, task.Manifest, task.Legacy)
+		if err != nil && apperr.KindOf(err) != apperr.KindInvalidArgument {
+			return 0, err
+		}
+		issue := ""
+		if err != nil {
+			issue = apperr.MessageOf(err)
+		}
+		if issue != task.InputIssue {
+			if _, err := e.db.Exec(ctx, `UPDATE processing_tasks SET input_issue=$1 WHERE id=$2 AND current_version=$3 AND status='active'`, issue, task.TaskID, task.TaskVersion); err != nil {
+				return 0, err
+			}
+		}
+		if issue != "" {
 			return 0, nil
 		}
 	}

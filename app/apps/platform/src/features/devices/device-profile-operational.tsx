@@ -1,7 +1,8 @@
+import { DeviceAbilities } from "./device-abilities";
 import { GatewayReportedDetails } from "./lorawan-data-view";
 import { useQuery } from "@tanstack/react-query";
 import { Clock3, DatabaseZap, Gauge } from "lucide-react";
-import { api, deviceCapabilityLabel, formatApiError, type Device } from "@thcpn/api";
+import { api, formatApiError, type Device } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { Badge, Panel, StateView } from "../../shared/ui";
 import { deviceCategory, overviewTime, text, sourceDeviceStatus } from "./device-model";
@@ -19,12 +20,12 @@ export function DeviceProfileOperational({ device, workspaceId }: { device: Devi
     queryFn: () => api.carbon.overview(device.id),
     enabled: carbonDevice,
   });
-  if (device.source_family === "lorawan_v2") return <><GatewayReportedDetails deviceId={device.id} workspaceId={workspaceId} location/><Panel><div className="panel-header"><h3>设备接入</h3><Badge tone={device.source_status === "active" ? "success" : "warning"}>{device.source_status === "active" ? "已启用" : "已停用"}</Badge></div><p>LoRaWAN V2 组网站 · {device.child_count} 个节点</p></Panel></>;
+  if (device.source_family === "lorawan_v2") return <><GatewayReportedDetails deviceId={device.id} workspaceId={workspaceId} location/><Panel><div className="panel-header"><h3>设备接入</h3><Badge tone={device.source_status === "active" ? "success" : "warning"}>{device.source_status === "active" ? "已启用" : "已停用"}</Badge></div><p>LoRaWAN V2 组网站 · {device.child_count} 个节点</p><DeviceAbilities device={device}/></Panel></>;
   return <div className="device-profile-operational">
     <section className="device-profile-runtime-summary">
       <div className="device-profile-section-heading"><div><h3><Gauge size={16} />运行概况</h3><span>能力与设备最新状态</span></div><span title={`最近更新 ${overviewTime(device.updated_at)}`}><Clock3 size={14} aria-hidden="true" />{overviewTime(device.updated_at)}</span></div>
       <div className="device-overview-summary">
-        <div className="device-detail-capabilities device-overview-capabilities">{device.capabilities.length ? device.capabilities.map((item) => <span key={item} title={item}><Badge tone="info">{deviceCapabilityLabel(item)}</Badge></span>) : <span className="muted">未声明设备能力</span>}</div>
+        <DeviceAbilities device={device}/>
         <DeviceVitalIndicators attributes={latestAttributes.data?.attributes} loading={!carbonDevice && latestAttributes.isLoading} csq={deviceCategory(device) === "standalone"} lithiumVoltage={device.source_family === "thcpn" && ["gateway", "gateway_node"].includes(deviceCategory(device))} />
       </div>
     </section>

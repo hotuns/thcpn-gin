@@ -1,7 +1,8 @@
+import { DeviceAbilities } from "./device-abilities";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, X } from "lucide-react";
-import { api, deviceCapabilityLabel, deviceLifecycleLabel, deviceStatusLabel, formatApiError } from "@thcpn/api";
+import { api, deviceLifecycleLabel, deviceStatusLabel, formatApiError } from "@thcpn/api";
 import { Badge, Button, Panel, StateView } from "../../shared/ui";
 import { text } from "./device-model";
 
@@ -96,13 +97,7 @@ export function DeviceDetail({
           <strong>{text(device?.updated_at)}</strong>
         </div>
       </div>
-      <div className="device-detail-capabilities">
-        {device?.capabilities.map((item) => (
-          <span key={item} title={item}>
-            <Badge tone="info">{deviceCapabilityLabel(item)}</Badge>
-          </span>
-        ))}
-      </div>
+      <DeviceAbilities device={device}/>
       <div className="panel-header">
         <div>
           <h3 className="panel-title">数据流</h3>

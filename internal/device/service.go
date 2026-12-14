@@ -17,6 +17,7 @@ import (
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/db/sqlc"
 	"thcpn-gin/internal/deviceclassification"
+	"thcpn-gin/internal/imagery"
 	"thcpn-gin/internal/nodeprofile"
 )
 
@@ -26,47 +27,51 @@ type Service struct {
 }
 
 type Device struct {
-	AssetNo             string     `json:"asset_no,omitempty"`
-	HardwareSN          *string    `json:"hardware_sn,omitempty"`
-	Tags                []string   `json:"tags,omitempty"`
-	ICCID               *string    `json:"iccid,omitempty"`
-	SourceFamily        string     `json:"source_family,omitempty"`
-	SourceStatus        string     `json:"source_status,omitempty"`
-	Features            []string   `json:"features"`
-	ID                  uuid.UUID  `json:"id"`
-	AssignmentID        *uuid.UUID `json:"assignment_id,omitempty"`
-	WorkspaceID         *uuid.UUID `json:"workspace_id,omitempty"`
-	SourceWorkspaceName string     `json:"source_workspace_name,omitempty"`
-	SourceProjectName   string     `json:"source_project_name,omitempty"`
-	SourceSiteName      string     `json:"source_site_name,omitempty"`
-	ProjectID           *uuid.UUID `json:"project_id,omitempty"`
-	SiteID              *uuid.UUID `json:"site_id,omitempty"`
-	ProductID           *string    `json:"product_id,omitempty"`
-	ProductModelID      *uuid.UUID `json:"product_model_id,omitempty"`
-	ProductSeriesID     *uuid.UUID `json:"product_series_id,omitempty"`
-	ProductSeriesName   string     `json:"product_series_name,omitempty"`
-	ProductName         string     `json:"product_name,omitempty"`
-	BusinessType        string     `json:"business_type,omitempty"`
-	SerialNo            string     `json:"serial_no"`
-	Name                string     `json:"name"`
-	Status              string     `json:"status"`
-	ActivatedAt         *time.Time `json:"activated_at,omitempty"`
-	LifecycleStatus     string     `json:"lifecycle_status"`
-	LifecycleUpdatedAt  *time.Time `json:"lifecycle_updated_at,omitempty"`
-	DeviceType          string     `json:"device_type"`
-	AssignedBy          *uuid.UUID `json:"assigned_by,omitempty"`
-	AssignedAt          *time.Time `json:"assigned_at,omitempty"`
-	WorkspaceName       *string    `json:"workspace_name,omitempty"`
-	ProjectName         *string    `json:"project_name,omitempty"`
-	SiteName            *string    `json:"site_name,omitempty"`
-	AssignedByName      string     `json:"assigned_by_name,omitempty"`
-	ExternalKey         string     `json:"external_key,omitempty"`
-	ExternalDeviceID    *int64     `json:"external_device_id,omitempty"`
-	Capabilities        []string   `json:"capabilities"`
-	TopologyRole        string     `json:"topology_role"`
-	ChildCount          int64      `json:"child_count"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
+	OperationOverrides  map[string]bool  `json:"operation_overrides,omitempty"`
+	Capture             []string         `json:"capture_features"`
+	Operations          []string         `json:"operation_features"`
+	ProcessingOptions   []imagery.Option `json:"processing_options"`
+	AssetNo             string           `json:"asset_no,omitempty"`
+	HardwareSN          *string          `json:"hardware_sn,omitempty"`
+	Tags                []string         `json:"tags,omitempty"`
+	ICCID               *string          `json:"iccid,omitempty"`
+	SourceFamily        string           `json:"source_family,omitempty"`
+	SourceStatus        string           `json:"source_status,omitempty"`
+	Features            []string         `json:"features"`
+	ID                  uuid.UUID        `json:"id"`
+	AssignmentID        *uuid.UUID       `json:"assignment_id,omitempty"`
+	WorkspaceID         *uuid.UUID       `json:"workspace_id,omitempty"`
+	SourceWorkspaceName string           `json:"source_workspace_name,omitempty"`
+	SourceProjectName   string           `json:"source_project_name,omitempty"`
+	SourceSiteName      string           `json:"source_site_name,omitempty"`
+	ProjectID           *uuid.UUID       `json:"project_id,omitempty"`
+	SiteID              *uuid.UUID       `json:"site_id,omitempty"`
+	ProductID           *string          `json:"product_id,omitempty"`
+	ProductModelID      *uuid.UUID       `json:"product_model_id,omitempty"`
+	ProductSeriesID     *uuid.UUID       `json:"product_series_id,omitempty"`
+	ProductSeriesName   string           `json:"product_series_name,omitempty"`
+	ProductName         string           `json:"product_name,omitempty"`
+	BusinessType        string           `json:"business_type,omitempty"`
+	SerialNo            string           `json:"serial_no"`
+	Name                string           `json:"name"`
+	Status              string           `json:"status"`
+	ActivatedAt         *time.Time       `json:"activated_at,omitempty"`
+	LifecycleStatus     string           `json:"lifecycle_status"`
+	LifecycleUpdatedAt  *time.Time       `json:"lifecycle_updated_at,omitempty"`
+	DeviceType          string           `json:"device_type"`
+	AssignedBy          *uuid.UUID       `json:"assigned_by,omitempty"`
+	AssignedAt          *time.Time       `json:"assigned_at,omitempty"`
+	WorkspaceName       *string          `json:"workspace_name,omitempty"`
+	ProjectName         *string          `json:"project_name,omitempty"`
+	SiteName            *string          `json:"site_name,omitempty"`
+	AssignedByName      string           `json:"assigned_by_name,omitempty"`
+	ExternalKey         string           `json:"external_key,omitempty"`
+	ExternalDeviceID    *int64           `json:"external_device_id,omitempty"`
+	Capabilities        []string         `json:"capabilities"`
+	TopologyRole        string           `json:"topology_role"`
+	ChildCount          int64            `json:"child_count"`
+	CreatedAt           time.Time        `json:"created_at"`
+	UpdatedAt           time.Time        `json:"updated_at"`
 }
 
 type DeviceOperation struct {
@@ -261,10 +266,11 @@ type UpdateLifecycleInput struct {
 }
 
 type UpdateCapabilitiesInput struct {
-	AppendOnly   bool
-	DeviceID     uuid.UUID
-	Capabilities []string
-	ActorUserID  uuid.UUID
+	OperationOverrides map[string]bool
+	AppendOnly         bool
+	DeviceID           uuid.UUID
+	Capabilities       []string
+	ActorUserID        uuid.UUID
 }
 
 func NewService(db *pgxpool.Pool) *Service {
@@ -305,7 +311,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Device, error)
 	}()
 
 	q := s.queries.WithTx(tx)
-	if err := validateCapabilityCodes(ctx, q, capabilities, false); err != nil {
+	if err := validateCapabilityCodes(ctx, q, capabilities); err != nil {
 		return Device{}, err
 	}
 	created, err := q.CreateDevice(ctx, sqlc.CreateDeviceParams{
@@ -327,6 +333,9 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (Device, error)
 		return Device{}, mapWriteError(err, "assign device")
 	}
 
+	if err := saveOperations(ctx, tx, created.ID, capabilities, nil, true); err != nil {
+		return Device{}, err
+	}
 	if err := replaceCapabilities(ctx, q, created.ID, capabilities); err != nil {
 		return Device{}, err
 	}
@@ -827,11 +836,17 @@ func (s *Service) UpdateCapabilities(ctx context.Context, input UpdateCapabiliti
 	if _, err := q.GetDevice(ctx, input.DeviceID); err != nil {
 		return nil, mapNotFoundOrInternal(err, "device not found")
 	}
-	if err := validateCapabilityCodes(ctx, q, capabilities, input.AppendOnly); err != nil {
+	if err := validateCapabilityCodes(ctx, q, capabilities); err != nil {
+		return nil, err
+	}
+	if err := saveOperations(ctx, tx, input.DeviceID, capabilities, input.OperationOverrides, input.AppendOnly); err != nil {
 		return nil, err
 	}
 	if input.AppendOnly {
 		for _, code := range capabilities {
+			if deviceclassification.IsOperation(code) {
+				continue
+			}
 			_, err := q.AddDeviceCapability(ctx, sqlc.AddDeviceCapabilityParams{DeviceID: input.DeviceID, CapabilityCode: code})
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return nil, mapWriteError(err, "append device capability")
@@ -1131,7 +1146,7 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 		return Device{}, mapNotFoundOrInternal(err, "device not found")
 	}
 	if input.Capabilities != nil {
-		if err := validateCapabilityCodes(ctx, q, normalizedCapabilities, false); err != nil {
+		if err := validateCapabilityCodes(ctx, q, normalizedCapabilities); err != nil {
 			return Device{}, err
 		}
 	}
@@ -1211,17 +1226,17 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 		}
 	}
 
-	var capabilities []string
 	if input.Capabilities != nil {
+		if err := saveOperations(ctx, tx, input.DeviceID, normalizedCapabilities, nil, false); err != nil {
+			return Device{}, err
+		}
 		if err := replaceCapabilities(ctx, q, input.DeviceID, normalizedCapabilities); err != nil {
 			return Device{}, err
 		}
-		capabilities = normalizedCapabilities
-	} else {
-		capabilities, err = q.ListDeviceCapabilities(ctx, input.DeviceID)
-		if err != nil {
-			return Device{}, apperr.Wrap(apperr.KindInternal, "list device capabilities", err)
-		}
+	}
+	capabilities, err := q.ListDeviceCapabilities(ctx, input.DeviceID)
+	if err != nil {
+		return Device{}, apperr.Wrap(apperr.KindInternal, "list device capabilities", err)
 	}
 
 	assignment, err := q.GetActiveDeviceAssignment(ctx, input.DeviceID)
@@ -1695,7 +1710,7 @@ func isValidCapabilityCodeFormat(value string) bool {
 	return true
 }
 
-func validateCapabilityCodes(ctx context.Context, q *sqlc.Queries, capabilities []string, activeOnly bool) error {
+func validateCapabilityCodes(ctx context.Context, q *sqlc.Queries, capabilities []string) error {
 	if len(capabilities) == 0 {
 		return nil
 	}
@@ -1705,7 +1720,7 @@ func validateCapabilityCodes(ctx context.Context, q *sqlc.Queries, capabilities 
 	}
 	found := map[string]struct{}{}
 	for _, row := range rows {
-		if activeOnly && row.Status != "active" {
+		if row.Status != "active" {
 			return apperr.New(apperr.KindInvalidArgument, "device capability is disabled")
 		}
 		found[row.Code] = struct{}{}
@@ -1799,6 +1814,9 @@ func replaceCapabilities(ctx context.Context, q *sqlc.Queries, deviceID uuid.UUI
 		return apperr.Wrap(apperr.KindInternal, "delete device capabilities", err)
 	}
 	for _, capability := range capabilities {
+		if deviceclassification.IsOperation(capability) {
+			continue
+		}
 		if _, err := q.AddDeviceCapability(ctx, sqlc.AddDeviceCapabilityParams{
 			DeviceID:       deviceID,
 			CapabilityCode: capability,

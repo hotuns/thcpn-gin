@@ -380,7 +380,7 @@ func (s *Service) targetRefs(ctx context.Context, ids []uuid.UUID) ([]targetRef,
  JOIN data_sources src ON src.id=ref.data_source_id AND src.source_family IN ('thcpn','carbon','lorawan_v2') AND src.status='active'
  LEFT JOIN device_assignments a ON a.device_id=d.id AND a.status='active' LEFT JOIN workspaces w ON w.id=a.workspace_id
  WHERE d.id=$1 AND d.status='active' AND (src.source_family!='lorawan_v2' OR d.device_type='gateway')
- AND EXISTS(SELECT 1 FROM device_capabilities c WHERE c.device_id=d.id AND c.capability_code='firmware_update') LIMIT 1`, id).Scan(&ref.DeviceID, &ref.DataSourceID, &ref.DeviceName, &ref.WorkspaceName, &ref.SourceFamily, &ref.GatewaySN, &ref.ExternalDeviceID, &ref.DeviceType, &ref.ProductID)
+ AND EXISTS(SELECT 1 FROM effective_device_capabilities c WHERE c.device_id=d.id AND c.capability_code='firmware_update') LIMIT 1`, id).Scan(&ref.DeviceID, &ref.DataSourceID, &ref.DeviceName, &ref.WorkspaceName, &ref.SourceFamily, &ref.GatewaySN, &ref.ExternalDeviceID, &ref.DeviceType, &ref.ProductID)
 		if err == pgx.ErrNoRows {
 			return nil, apperr.New(apperr.KindInvalidArgument, "device is not an active firmware target")
 		}

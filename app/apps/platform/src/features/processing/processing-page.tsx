@@ -10,7 +10,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { PhotoSlider } from "react-photo-view";
 import "react-photo-view/dist/react-photo-view.css";
 import { Activity, ChartNoAxesCombined, ChevronDown, Download, Eye, FileImage, ListTree, RefreshCw, Workflow } from "lucide-react";
-import { api, formatApiError, formatApiErrorText, type Device, type JsonRecord, type MediaItem, type ProcessingExecution, type ProcessingPreview, type ProcessingPlan, type ProcessingProcessor, type ProcessingResult } from "@thcpn/api";
+import { api, deviceCapabilityLabel, formatApiError, formatApiErrorText, type Device, type JsonRecord, type MediaItem, type ProcessingExecution, type ProcessingPreview, type ProcessingPlan, type ProcessingProcessor, type ProcessingResult } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
 import { useEditorNavigation } from "../../app/platform-navigation";
 import { Badge, Button, Input, PageHeader, Panel, SelectInput, StateView, Table, Tabs, TabsContent, TabsList, TabsTrigger } from "../../shared/ui";
@@ -92,6 +92,7 @@ export function ProcessingTaskDetailPage() {
   };
   return <>
     <PageHeader eyebrow="数据 / 数据处理" title={item.name} description={item.description || item.target_name} actions={<Button variant="secondary" onClick={() => void refresh()}><RefreshCw size={14}/>刷新</Button>} />
+    {item.status==="active" && item.input_issue && <div className="form-error" role="alert">等待输入修正 · {item.input_issue}</div>}
     <div className="processing-detail-summary"><div><span>处理方案</span><strong>{item.plan_name || "历史直接配置任务"}</strong></div><div><span>任务状态</span><Badge tone={statusTone(item.status) as any}>{statusLabel[item.status]}</Badge></div><div><span>处理起点</span><strong>{displayTime(item.start_at)}</strong></div><div><span>{showResults ? "区间内成果批次" : "最近执行次数"}</span><strong>{(showResults ? results.data : executions.data)?.items.length ?? "—"}</strong></div></div>
     <details className="panel section-gap processing-task-config"><summary className="processing-config-toggle"><div><strong>任务配置</strong><span>{item.target_name || "未命名"} · {(item.inputs ?? []).length} 个输入 · 每个输入触发</span></div><ChevronDown size={17}/></summary>
       <div className="processing-config-overview"><div><span>{item.target_type === "device" ? "设备" : "样地"}</span><strong>{item.target_name || "未命名"}</strong></div><div><span>处理器版本</span><strong>{item.processor_code}</strong><small className="mono">{item.processor_version}</small></div><div><span>触发方式</span><strong>{String(item.trigger?.mode ?? "each_input") === "each_input" ? "每个输入触发" : String(item.trigger?.mode)}</strong><small>任务版本 v{item.current_version}</small></div></div>
@@ -364,8 +365,15 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
   const selected = plans.find((item) => item.id === planId);
   const slots = selected?.processor_manifest.inputs ?? [];
   const required = selected?.processor_manifest.required_capability;
+  const imagePlan = slots.some(slot => slot.kind === "media" || slot.image_type) ? selected?.id : undefined;
   const eligibleDevices = (devices.data?.items ?? []).filter(device =>
-    !required || isGatewayDevice(device) || device.capabilities?.includes(required));
+    imagePlan ? device.processing_options?.some(match => match.plan_id === imagePlan && (targetType === "site" || match.complete))
+      : !required || isGatewayDevice(device) || device.capabilities?.includes(required));
+  const devicesForSlot = (code: string) => targetType === "site" && imagePlan
+    ? eligibleDevices.filter(device => device.processing_options?.some(match =>
+        match.plan_id === imagePlan && match.streams[code]?.length))
+    : eligibleDevices;
+  const missingSlot = slots.find(slot => !devicesForSlot(slot.code).length);
   const repeatedBand = selected?.processor_code === "ndvi" && Boolean(sourceStreams.red)
     && sourceStreams.red === sourceStreams.nir;
   const requiresRoi = selected?.processor_manifest.ui?.analysis_roi?.required;
@@ -386,7 +394,11 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
     nodeKey: targetNodeKey,
     enabled: targetType === "device",
     loadStreams: false,
+    allowGatewaySource: true,
   });
+  const targetMatches = targetSelection.selectedDevice?.processing_options?.filter(m => m.plan_id === imagePlan && m.complete) ?? [];
+  const targetSelf = targetMatches.some(m => m.device_id === targetId);
+  const targetNodes = targetSelection.nodes.filter(n => !imagePlan || targetMatches.some(m => n.target.kind === "device" && m.device_id === n.target.device_id));
   const resolvedTargetId = targetType === "device" ? targetSelection.effectiveDeviceId : targetId;
 
   const targetName = targetType === "device" ? targetSelection.targetDisplayName
@@ -558,7 +570,7 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
                 required
                 aria-label="选择目标节点"
                 value={targetNodeKey}
-                disabled={targetSelection.nodesQuery.isLoading || !targetSelection.nodes.length}
+                disabled={targetSelection.nodesQuery.isLoading || !(targetNodes.length || targetSelf)}
                 onChange={(event) => {
                   setTargetNodeKey(event.target.value);
                   setSourceStreams({});
@@ -569,11 +581,12 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
                 <option value="">
                   {targetSelection.nodesQuery.isLoading
                     ? "正在加载网关节点…"
-                    : targetSelection.nodes.length
+                    : (targetNodes.length || targetSelf)
                       ? "请选择网关下的节点"
                       : "该网关下暂无可选节点"}
                 </option>
-                {targetSelection.nodes.map((node) => (
+                {targetSelf && <option value="gateway-self">网关本机</option>}
+                {targetNodes.map((node) => (
                   <option key={node.key} value={node.key}>{gatewayNodeDisplayLabel(node)}</option>
                 ))}
               </SelectInput>
@@ -582,7 +595,7 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
           <div className="processing-inputs">
             <div className="section-label">数据来源</div>
             {repeatedBand && <div role="alert" className="form-error">红光和近红外需要选择不同的图片来源。</div>}
-            {devices.isSuccess && !eligibleDevices.length && <div role="status" className="form-error">当前组织没有支持此方案的设备，请检查设备能力或更换方案。</div>}
+            {devices.isSuccess && missingSlot && <div role="status" className="form-error">{imagePlan ? "当前组织没有匹配的" + missingSlot.name + "来源，请联系管理员核对图片通道和影像类型。" : "当前组织没有支持此方案的设备。"}</div>}
             {devices.error && <div role="alert" className="form-error">{formatApiErrorText(devices.error)}</div>}
             {targetType === "site" && sites.error && <div role="alert" className="form-error">{formatApiErrorText(sites.error)}</div>}
             {slots.map((slot) => (
@@ -590,7 +603,8 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
                 key={slot.code}
                 workspaceId={workspaceId}
                 slot={slot}
-                devices={eligibleDevices}
+                planId={imagePlan}
+                devices={devicesForSlot(slot.code)}
                 deviceId={targetType === "device" ? targetId : sourceDevices[slot.code] ?? ""}
                 nodeKey={targetType === "device" ? targetNodeKey : sourceNodes[slot.code] ?? ""}
                 streamId={sourceStreams[slot.code] ?? ""}
@@ -718,6 +732,7 @@ type InputSlot = NonNullable<ProcessingProcessor["manifest"]["inputs"]>[number];
 type CalibrationBoard = { shape: "rectangle"; x: number; y: number; width: number; height: number; reference_media_id: string; reference_width: number; reference_height: number };
 
 function InputBinding({
+  planId,
   workspaceId,
   slot,
   devices,
@@ -730,6 +745,7 @@ function InputBinding({
   onStream,
 }: {
   workspaceId: string;
+  planId?: string;
   slot: InputSlot;
   devices: Device[];
   deviceId: string;
@@ -747,24 +763,32 @@ function InputBinding({
     deviceId,
     nodeKey,
     enabled: Boolean(deviceId),
+    allowGatewaySource: true,
     loadStreams: true,
     streamType,
   });
+  const matches = selection.selectedDevice?.processing_options?.filter(m =>
+    m.plan_id === planId && m.streams[slot.code]?.length) ?? [];
+  const gatewaySelf = matches.some(m => m.device_id === deviceId);
+  const nodes = selection.nodes.filter(n => !planId || matches.some(m =>
+    n.target.kind === "device" && m.device_id === n.target.device_id));
+  const allowed = matches.find(m => m.device_id === selection.effectiveDeviceId)?.streams[slot.code];
+  const streams = selection.streams.filter(stream => !planId || allowed?.includes(stream.id));
   const showNodeSelect = showDevice && selection.isGateway;
-  const singleStream = selection.streams.length === 1 ? selection.streams[0] : undefined;
+  const singleStream = streams.length === 1 && !streams[0].legacy_ndvi ? streams[0] : undefined;
   useEffect(() => {
     if (!streamId && singleStream && !selection.streamsLoading && !selection.streamsError) {
       onStream(singleStream.id, singleStream.name);
     }
   }, [singleStream, streamId, selection.streamsLoading, selection.streamsError, onStream]);
-  const waitingForNode = selection.isGateway && !selection.selectedNode;
+  const waitingForNode = selection.isGateway && !selection.effectiveDeviceId;
   const streamPlaceholder = !deviceId
     ? "请先选择来源设备"
     : waitingForNode
       ? "请先选择节点"
       : selection.streamsLoading
         ? "正在加载数据流…"
-        : selection.streams.length
+        : streams.length
           ? "选择数据流"
           : `暂无可用的${streamType === "telemetry" ? "数值" : "图像"}数据流`;
 
@@ -791,7 +815,7 @@ function InputBinding({
             required
             aria-label={`选择${slot.name}来源节点`}
             value={nodeKey}
-            disabled={selection.nodesQuery.isLoading || !selection.nodes.length}
+            disabled={selection.nodesQuery.isLoading || !(nodes.length || gatewaySelf)}
             onChange={(event) => {
               onNode(event.target.value);
               onStream("");
@@ -800,11 +824,12 @@ function InputBinding({
             <option value="">
               {selection.nodesQuery.isLoading
                 ? "正在加载节点…"
-                : selection.nodes.length
+                : (nodes.length || gatewaySelf)
                   ? "选择网关节点"
                   : "暂无可选节点"}
             </option>
-            {selection.nodes.map((node) => (
+            {gatewaySelf && <option value="gateway-self">网关本机</option>}
+            {nodes.map((node) => (
               <option key={node.key} value={node.key}>{gatewayNodeDisplayLabel(node)}</option>
             ))}
           </SelectInput>
@@ -814,11 +839,11 @@ function InputBinding({
           aria-label={`选择${slot.name}数据流`}
           value={streamId}
           disabled={!deviceId || waitingForNode || selection.streamsLoading}
-          onChange={(e) => onStream(e.target.value, selection.streams.find(stream => stream.id === e.target.value)?.name)}
+          onChange={(e) => onStream(e.target.value, streams.find(stream => stream.id === e.target.value)?.name)}
         >
           <option value="">{streamPlaceholder}</option>
-          {selection.streams.map((item) => (
-            <option key={item.id} value={item.id}>{item.name}</option>
+          {streams.map((item) => (
+            <option key={item.id} value={item.id}>{item.name}{item.legacy_ndvi?" · 旧 NDVI（待确认波段）":item.image_type?" · "+deviceCapabilityLabel(item.image_type):""}</option>
           ))}
         </SelectInput>
       </div>

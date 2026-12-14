@@ -19,7 +19,7 @@ def _manifest(code: str, name: str, description: str, metrics: dict[str, str], a
         "code": code, "version": "1", "name": name, "description": description,
         "category": "image", "execution": {"mode": "media_each_input"},
         "target_types": ["device", "site"], "required_capability": "image_capture",
-        "inputs": [{"code": "image", "name": "可见光图片", "kind": "media", "required": True}],
+        "inputs": [{"code": "image", "image_type": "rgb", "name": "可见光图片", "kind": "media", "required": True}],
         "parameters": {"type": "object", "properties": properties or {}, "additionalProperties": False},
         "alignment": {"mode": "single"}, "triggers": ["each_input"],
         "ui": {

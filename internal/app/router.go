@@ -531,6 +531,7 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.GET("/devices/:device_id/attributes/latest", dataSourceHandler.AdminLatestTHCPNDeviceAttributes)
 	admin.GET("/devices/:device_id/carbon/overview", dataSourceHandler.AdminCarbonOverview)
 	admin.GET("/data-streams", dataStreamHandler.AdminList)
+	admin.PATCH("/devices/:device_id/image-types", dataStreamHandler.AdminSetImageTypes)
 	admin.GET("/data-streams/:data_stream_id/telemetry", telemetryHandler.AdminQueryDataStream)
 	admin.GET("/devices/:device_id/telemetry", telemetryHandler.AdminQueryDevice)
 	admin.GET("/devices/:device_id/telemetry/earliest", telemetryHandler.AdminEarliestDeviceData)

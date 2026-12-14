@@ -43,7 +43,7 @@ func TestValidateTargetAndInputAllowsGatewayChildNode(t *testing.T) {
 	if err := svc.validateTarget(ctx, ws, "device", child); err != nil {
 		t.Fatalf("expected gateway_node target to be allowed via parent gateway assignment: %v", err)
 	}
-	if err := svc.validateInputCapabilities(ctx, ws, []TaskInput{{SlotCode: "image", SourceType: "data_stream", SourceID: &stream}}, ""); err != nil {
+	if err := svc.validateInputCapabilities(ctx, CreateInput{WorkspaceID: ws, Inputs: []TaskInput{{SlotCode: "image", SourceType: "data_stream", SourceID: &stream}}}, []byte("{}"), false); err != nil {
 		t.Fatalf("expected gateway_node stream input to be allowed via parent gateway assignment: %v", err)
 	}
 }

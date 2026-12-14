@@ -40,6 +40,7 @@ type CarbonDeviceInformation struct {
 	Address         string `json:"address,omitempty"`
 }
 type CarbonDeviceSyncResult struct {
+	created        bool
 	Device         platform.SyncedDevice         `json:"device"`
 	SourceRef      platform.DeviceSourceRef      `json:"source_ref"`
 	ExternalDevice CarbonDevice                  `json:"external_device"`
@@ -60,6 +61,7 @@ type CarbonAllDevicesSyncResult struct {
 	Failures     []CarbonDeviceSyncFailure `json:"failures,omitempty"`
 }
 type SyncCarbonDeviceInput struct {
+	Registration     platform.Registration
 	DataSourceID     uuid.UUID
 	ExternalDeviceID int64
 	ActorUserID      uuid.UUID
@@ -118,6 +120,9 @@ func (s *Service) SyncCarbonDevice(ctx context.Context, input SyncCarbonDeviceIn
 		}
 	}()
 	result, err := s.ApplySyncedDevice(ctx, s.Queries.WithTx(tx), source, external, information, config, input.ActorUserID)
+	if err == nil && result.created {
+		err = input.Registration.Initialize(ctx, tx, result.Device.ID, "carbon")
+	}
 	if err == nil {
 		err = tx.Commit(ctx)
 	}
@@ -257,7 +262,7 @@ func (s *Service) ApplySyncedDevice(ctx context.Context, q *sqlc.Queries, source
 	if err != nil {
 		return CarbonDeviceSyncResult{}, platform.MapWriteError(err, "upsert carbon device config snapshot")
 	}
-	return CarbonDeviceSyncResult{Device: platform.SyncedDeviceFromSQL(device, nil), SourceRef: platform.DeviceSourceRefFromSQL(syncedRef), ExternalDevice: external, NodesCount: external.NodesCount, ConfigSnapshot: platform.DeviceConfigSnapshotFromSQL(snapshot)}, nil
+	return CarbonDeviceSyncResult{created: errors.Is(refErr, pgx.ErrNoRows), Device: platform.SyncedDeviceFromSQL(device, nil), SourceRef: platform.DeviceSourceRefFromSQL(syncedRef), ExternalDevice: external, NodesCount: external.NodesCount, ConfigSnapshot: platform.DeviceConfigSnapshotFromSQL(snapshot)}, nil
 }
 func syncCarbonDeviceInformation(ctx context.Context, q *sqlc.Queries, deviceID uuid.UUID, information *CarbonDeviceInformation, actorID uuid.UUID) error {
 	if information == nil {

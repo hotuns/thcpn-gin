@@ -129,6 +129,8 @@ func TestProductCatalogAndSiteProfilesMigrationAndInheritance(t *testing.T) {
 	testdb.Apply(t, db, "../../migrations/000063_product_series.up.sql")
 	testdb.Apply(t, db, "../../migrations/000064_admin_atlas.up.sql")
 	testdb.Apply(t, db, "../../migrations/000065_product_catalog_and_site_profiles.up.sql")
+	testdb.Apply(t, db, "../../migrations/000072_image_types.up.sql")
+	testdb.Apply(t, db, "../../migrations/000073_operation_defaults.up.sql")
 
 	svc := NewService(db)
 	catalog, err := svc.ProductCatalog(ctx, true)
@@ -265,6 +267,8 @@ func TestProductCatalogAndSiteProfilesMigrationAndInheritance(t *testing.T) {
 	}
 
 	// Verify 000065 down -> up migration round-trip.
+	testdb.Apply(t, db, "../../migrations/000073_operation_defaults.down.sql")
+	testdb.Apply(t, db, "../../migrations/000072_image_types.down.sql")
 	testdb.Apply(t, db, "../../migrations/000065_product_catalog_and_site_profiles.down.sql")
 	testdb.Apply(t, db, "../../migrations/000065_product_catalog_and_site_profiles.up.sql")
 	stored, err := svc.Get(ctx, devID)

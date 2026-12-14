@@ -1,6 +1,10 @@
+import { isDerivedCapability as automatic } from "@thcpn/api";
+import { DeviceAbilities } from "./admin-image-types";
 import { AdminSIMUsage } from "./admin-sim-usage";
 import { deviceProductFilters, matchesDeviceProduct } from "@thcpn/api";
-import { TreeSelect } from "antd";
+import { Checkbox, TreeSelect } from "antd";
+import { ProductModelPicker } from "./product-model-picker";
+import { OperationSettings, isOperation } from "./operation-settings";
 import { AdminDeviceDeletion } from "./admin-device-deletion";
 import { usePlatformBaseUrl } from "./deployment-address";
 import { DeviceClaimLabelPrint } from "./device-claim-label-print";
@@ -255,6 +259,7 @@ export function AdminDevicesPage() {
       form.setFieldsValue({
         iccid: record.iccid ?? "",
         hardware_sn: record.hardware_sn ?? "",
+        product_model_id: record.product_model_id,
         name: record.name,
         status: record.status,
         device_type: record.device_type,
@@ -281,7 +286,11 @@ export function AdminDevicesPage() {
       void loadDetail("lifecycle", record);
     }
     if (next === "capabilities")
-      form.setFieldsValue({ capabilities: record.capabilities ?? [] });
+      form.setFieldsValue({
+        operation_overrides: record.operation_overrides ?? {},
+        capabilities: Array.isArray(record.capabilities)
+          ? record.capabilities.filter(v => !automatic(v) && !isOperation(v)) : [],
+      });
     if (next === "attributes") void loadDetail("attributes", record);
     if (next === "config") {
       form.setFieldsValue({
@@ -356,7 +365,6 @@ export function AdminDevicesPage() {
     setCreatedSourceDevice(null);
     setMode("create-device");
     form.resetFields();
-    form.setFieldValue("idempotency_key", crypto.randomUUID());
   };
   const close = () => {
     setMode(null);
@@ -404,9 +412,15 @@ export function AdminDevicesPage() {
     setBusy(true);
     setFeedback("");
     try {
-      const fields = await form.validateFields();
+      const retry = mode === "create-device" && createdSourceDevice?.source_kind === "lorawan_v2"
+        ? createdSourceDevice.submittedFields as JsonRecord
+        : undefined;
+      const fields = retry ?? await form.validateFields();
       if (!selected && mode !== "camera" && mode !== "create-device") throw new Error("请先选择设备");
-      if (mode === "edit") await api.admin.updateDevice(id, fields);
+      if (mode === "edit") {
+        await api.admin.updateDevice(id, { ...fields, product_model_id: fields.product_model_id ?? null });
+        await queryClient.invalidateQueries({queryKey:["admin","device",id]});
+      }
       if (mode === "assign") await api.admin.assignDevice(id, fields);
       if (mode === "calibration")
         await api.admin.calibrateDevice(id, {
@@ -429,7 +443,8 @@ export function AdminDevicesPage() {
       }
       if (mode === "capabilities")
         await api.admin.updateCapabilities(id, {
-          capabilities: fields.capabilities ?? [],
+          operation_overrides: fields.operation_overrides ?? {},
+          capabilities: [...(Array.isArray(selected?.capabilities)?selected.capabilities.filter(automatic):[]),...(fields.capabilities ?? [])],
         });
       if (mode === "config") {
         const review = prepareDeviceConfigSave(String(selected?.source_family ?? ""), fields as DeviceConfigFields, (detail ?? {}) as JsonRecord);
@@ -441,8 +456,14 @@ export function AdminDevicesPage() {
       if (mode === "camera") await api.admin.createCamera(fields);
       if (mode === "create-device") {
         const sourceKind = String(fields.source_kind ?? "");
+        const registration = {
+          product_model_id: fields.product_model_id,
+          hardware_sn: fields.hardware_sn,
+          iccid: fields.iccid,
+        };
         if (sourceKind === "camera") {
           const cameraFields: JsonRecord = {
+            ...registration,
             name: fields.name,
             device_serial: fields.device_serial,
             channel_no: fields.channel_no,
@@ -465,16 +486,27 @@ export function AdminDevicesPage() {
         const dataSourceID = String(fields.data_source_id ?? "").trim();
         if (!dataSourceID) throw new Error("请选择数据源");
         if (sourceKind === "lorawan_v2") {
+          const requestKey = retry?.idempotency_key ?? form.getFieldValue("idempotency_key") ?? crypto.randomUUID();
+          form.setFieldValue("idempotency_key", requestKey);
           const created = await api.admin.createLoRaWANV2Gateway(dataSourceID, {
-            idempotency_key: form.getFieldValue("idempotency_key") ?? crypto.randomUUID(),
-            node_count: 254,
+            idempotency_key: requestKey,
+            name: fields.name,
+            ...registration,
           });
           const projection = (created.sync ?? {}) as JsonRecord;
           const createdDevice = (projection.device ?? {}) as JsonRecord;
           const createdDeviceID = String(createdDevice.id ?? "").trim();
           if (!createdDeviceID) throw new Error("网关已创建，但未返回平台设备 ID");
           if (created.default_config_error) {
-            setCreatedSourceDevice({ ...created, sn:(created.gateway as JsonRecord)?.sn, data_source_id:dataSourceID, source_kind:sourceKind, platform_device_id:createdDeviceID, sync_error:String(created.default_config_error) });
+            setCreatedSourceDevice({
+              ...created,
+              sn: (created.gateway as JsonRecord)?.sn,
+              data_source_id: dataSourceID,
+              source_kind: sourceKind,
+              platform_device_id: createdDeviceID,
+              sync_error: String(created.default_config_error),
+              submittedFields: { ...fields, idempotency_key: requestKey },
+            });
             setFeedback("网关已创建，默认配置写入失败。可重试同一网关。");
             await query.refetch();
             return;
@@ -488,7 +520,7 @@ export function AdminDevicesPage() {
         delete sourceFields.data_source_id;
         const created = await api.admin.createSourceDevice(dataSourceID, sourceFields);
         if (created.sync_error) {
-          setCreatedSourceDevice(created);
+          setCreatedSourceDevice({ ...created, registration });
           setFeedback("源库设备已创建，平台同步失败，可重试同步");
           await query.refetch();
           return;
@@ -535,6 +567,7 @@ export function AdminDevicesPage() {
       const response = await api.admin.retrySourceDeviceSync(dataSourceID, {
         source_kind: sourceKind,
         source_device_id: sourceDeviceID,
+        ...(createdSourceDevice.registration as JsonRecord),
       });
       const result: JsonRecord = {
         ...createdSourceDevice,
@@ -604,7 +637,7 @@ export function AdminDevicesPage() {
       {configResult ? <ConfigApplyResult result={configResult} onClose={() => setConfigResult(null)} /> : null}
       <Drawer title={drawerTitle(mode, selected)} open={Boolean(mode)} onClose={close} size={mode === "config" ? 1180 : 620} footer={<Space orientation="vertical" style={{ width: "100%" }}>{feedback && <Alert role="alert" type="error" showIcon title={feedback} />}{mode === "attributes" ? <Button onClick={close}>关闭</Button> : <Space><Button onClick={close}>取消</Button><Button type="primary" danger={mode === "config"} loading={busy} onClick={() => void (mode === "create-device" && createdSourceDevice?.sync_error ? retryCreatedSourceDevice() : submit())}>{mode === "create-device" && createdSourceDevice?.sync_error ? (createdSourceDevice.source_kind === "lorawan_v2" ? "重试默认配置" : "重试同步") : mode === "create-device" ? "创建设备" : "保存"}</Button></Space>}</Space>}>
         {mode === "config" && configConflict ? <Alert className="config-conflict-alert" type="warning" showIcon title="源配置已变化，当前草稿尚未保存" description="复制草稿后重新加载最新配置；系统不会强制覆盖其他操作写入的版本。" action={<Space orientation="vertical"><Button size="small" onClick={() => void navigator.clipboard.writeText(JSON.stringify(parseDeviceConfig(form.getFieldsValue() as DeviceConfigFields), null, 2))}>复制草稿</Button><Button size="small" type="primary" onClick={() => { setConfigConflict(false); void loadDetail("config", selected); }}>重新加载</Button></Space>} /> : null}
-        <Form form={form} layout="vertical">{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>
+        <Form form={form} layout="vertical" disabled={busy || Boolean(createdSourceDevice?.sync_error)}>{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>
         {mode === "create-device" && createdSourceDevice?.sync_error ? <Alert type="warning" showIcon title={createdSourceDevice.source_kind === "lorawan_v2" ? "网关已创建，默认配置写入失败" : "源库设备已创建，但平台同步失败"} description={<div>SN {value(createdSourceDevice.sn)}<br />{value(createdSourceDevice.sync_error)}</div>} /> : null}
         <StructuredDetail mode={mode} detail={detail} busy={busy} onRemove={(childId) => selected && void removeChild(value(selected.id, ""), childId)} />
         {mode === "config" && detail ? <ConfigContext detail={detail as JsonRecord} /> : null}
@@ -864,9 +897,7 @@ function DeviceDetailPanel({
   const openData=(node:string)=>setDetailParams(previous=>{const next=new URLSearchParams(previous);next.set("tab","data");next.set("node",node);next.delete("node_scope");return next;});
   const reportedInfo=useQuery({queryKey:["admin","device",String(device.id),"lorawan-info"],queryFn:()=>api.admin.lorawanInfo(String(device.id)),enabled:device.source_family==="lorawan_v2",staleTime:Infinity,refetchOnWindowFocus:false,retry:false});
   const events = (lifecycleData?.events as JsonRecord[] | undefined) ?? [];
-  const capabilities = Array.isArray(device.capabilities) ? device.capabilities.map(String) : [];
-  const capabilityDefinitions = useQuery({ queryKey: ["admin", "metadata", "capabilities"], queryFn: api.admin.metadata });
-  const capabilityNames = new Map((capabilityDefinitions.data?.items ?? []).map((item) => [value(item.code, ""), value(item.name, item.code)]));
+  const capabilities = Array.isArray(device.operation_features) ? device.operation_features.map(String) : [];
   const latestConfig = (configData?.latest_config ?? {}) as JsonRecord;
   const snapshot = (configData?.latest_snapshot ?? {}) as JsonRecord;
   const attributeItems = Object.entries((attributes?.attributes ?? {}) as JsonRecord);
@@ -885,6 +916,7 @@ function DeviceDetailPanel({
       <div className="admin-detail-section-head"><div><h2>设备资料</h2><span>设备身份与资产状态</span></div><Button onClick={() => onOpen("edit")}>编辑</Button></div>
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
         { key: "assetNo", label: "资产编号", span: "filled", children: <Typography.Text strong copyable className="mono">{value(device.asset_no)}</Typography.Text> },
+        { key: "product", label: "产品型号", span: "filled", children: [device.product_series_name, device.product_name].filter(Boolean).join(" / ") || "未设置" },
         ...(device.hardware_sn ? [{ key: "hardwareSN", label: "硬件 SN", children: <Typography.Text copyable className="mono">{value(device.hardware_sn)}</Typography.Text> }] : []),
         { key: "iccid", label: "物联卡 ICCID", children: displayedICCID ? <Space wrap><Typography.Text copyable className="mono">{value(displayedICCID)}</Typography.Text><AdminSIMUsage key={String(device.id)} deviceId={String(device.id)} iccid={String(displayedICCID)} /></Space> : <span className="mono">未记录</span> },
         { key: "type", label: "设备类型", children: deviceModelLabel(device) },
@@ -940,10 +972,7 @@ function DeviceDetailPanel({
         </Space>
       </div>
     </section>}
-    <section className="admin-detail-section">
-      <div className="admin-detail-section-head"><div><h2>设备能力</h2><span>能力决定平台可提供的数据与控制功能</span></div><Button onClick={() => onOpen("capabilities")}>编辑能力</Button></div>
-      <div className="admin-capability-list">{capabilities.length ? capabilities.map((capability) => <Tag key={capability} color="blue">{capabilityNames.get(capability) ?? capability}</Tag>) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置设备能力" />}</div>
-    </section>
+    <DeviceAbilities device={device} onEdit={()=>onOpen("capabilities")}/>
   </div>;
   const configuration = <div className="admin-device-detail-content">
     {!isCamera&&<AdminSamplingEditor deviceId={String(device.id)} carbon={isCarbon}/>}
@@ -1176,6 +1205,13 @@ function DeviceForm({
     queryFn: () => api.sites.adminList(workspaceId, projectId),
     enabled: Boolean(workspaceId) && mode === "assign",
   });
+  const device = devices.find(item => item.id === deviceId);
+  const family = device?.device_type === "camera" ? "camera" : value(device?.source_family, "");
+  const catalog = useQuery({
+    queryKey: ["admin", "product-catalog"],
+    queryFn: api.admin.productCatalog,
+    enabled: mode === "edit" || mode === "capabilities",
+  });
   const capabilityDefinitions = useQuery({
     queryKey: ["admin", "metadata", "capabilities"],
     queryFn: api.admin.metadata,
@@ -1199,6 +1235,11 @@ function DeviceForm({
         <Form.Item name="name" label="设备名称" rules={[{ required: true }]}>
           <Input />
         </Form.Item>
+        <Form.Item name="product_model_id" label="产品型号"
+          tooltip="变更型号后，沿用型号的影像类型和运维能力会随之更新。单台指定值保留。">
+          <ProductModelPicker catalog={catalog.data} targetKind="device" sourceFamily={family} disabled={!catalog.data}/>
+        </Form.Item>
+        {catalog.error && <Alert type="error" title={formatApiError(catalog.error).message}/>}
         <Form.Item name="hardware_sn" label="硬件 SN（选填）" normalize={text => text?.trim()}>
           <Input maxLength={128} placeholder="填写出厂铭牌上的 SN" />
         </Form.Item>
@@ -1206,7 +1247,7 @@ function DeviceForm({
           <Input maxLength={20} placeholder="请输入物联卡 ICCID" />
         </Form.Item>
         <div className="drawer-grid">
-          <Form.Item name="device_type" label="产品分类">
+          <Form.Item name="device_type" label="设备角色">
             <Select
               options={["standalone", "gateway", "gateway_node", "camera", "carbon_sink"].map(
                 (item) => ({
@@ -1350,26 +1391,29 @@ function DeviceForm({
   if (mode === "capabilities")
     return (
       <>
-        <Form.Item name="capabilities" label="设备能力">
+        {family !== "camera" && <Form.Item name="operation_overrides" label="运维能力">
+          <OperationSettings level="device" model={catalog.data?.models.find(model => model.id === device?.product_model_id)}/>
+        </Form.Item>}
+        <Form.Item name="capabilities" label="其他扩展能力">
           <Select
             mode="multiple"
             allowClear
             showSearch
             optionFilterProp="label"
             loading={capabilityDefinitions.isLoading}
-            options={(capabilityDefinitions.data?.items ?? []).map((item) => ({
+            options={(capabilityDefinitions.data?.items ?? []).filter(item=>!automatic(item.code) && !isOperation(item.code)).map((item) => ({
               value: value(item.code, ""),
               label: `${value(item.name, String(item.code ?? "—"))} · ${value(item.code)}`,
               disabled: item.status !== "active",
             }))}
-            placeholder="选择设备最终生效的能力"
+            placeholder="选择运维与扩展能力"
           />
         </Form.Item>
         <Alert
           type="warning"
           showIcon
-          title="保存后将覆盖设备的最终能力集合"
-          description="已停用的元数据能力不会出现在可选列表中；清空后设备不再声明任何能力。"
+          title="单台指定优先于型号默认值"
+          description="选择自动或沿用型号可恢复继承。此操作不会下发设备配置。"
         />
       </>
     );
@@ -1393,7 +1437,7 @@ function DeviceForm({
         <DeviceConfigEditor sourceFamily={String(devices.find(device => device.id === deviceId)?.source_family ?? "")} deviceId={deviceId} form={form} />
       </>
     );
-  if (mode === "camera") return <CameraCreateFields form={form} />;
+  if (mode === "camera") return <><Form.Item name="name" label="视频站名称" rules={[{ required: true }]}><Input /></Form.Item><CameraCreateFields form={form} /></>;
   if (mode === "attributes") return null;
   return (
     <>
@@ -1719,6 +1763,10 @@ function DeviceCreateForm({
   sources: JsonRecord[];
   sourcesLoading: boolean;
 }) {
+  const catalog = useQuery({ queryKey: ["admin", "product-catalog"], queryFn: api.admin.productCatalog });
+  const [manual, setManual] = useState(false);
+  const modelId = Form.useWatch("product_model_id", form);
+  const model = catalog.data?.models.find(m => m.id === modelId);
   const sourceKind = Form.useWatch("source_kind", form) as SourceCreationKind | undefined;
   const sourceFamily = sourceFamilyForCreationKind(sourceKind);
   const availableSources = useMemo(
@@ -1744,16 +1792,15 @@ function DeviceCreateForm({
     }
   }, [availableSources, form, sourceFamily, sourceKind]);
 
-  const changeSourceKind = (kind: SourceCreationKind) => {
+  const resetSource = (kind?: SourceCreationKind, name = "") => {
     form.setFieldsValue({
       source_kind: kind,
       data_source_id: undefined,
-      name: "",
+      name,
       iccid: undefined,
-      version: kind.startsWith("thcpn_") ? "2.0" : undefined,
+      hardware_sn: undefined,
+      version: kind?.startsWith("thcpn_") ? "2.0" : undefined,
       nodes_count: kind === "carbon" ? 16 : undefined,
-	  sn: "",
-	  node_count: kind === "lorawan_v2" ? 254 : undefined,
       device_serial: "",
       channel_no: kind === "camera" ? 1 : undefined,
       default_quality: kind === "camera" ? "standard" : undefined,
@@ -1770,21 +1817,57 @@ function DeviceCreateForm({
     showSourcePicker && !sourcesLoading && availableSources.length === 0;
   return (
     <>
+      {!manual && <Form.Item
+        label="产品型号"
+        name="product_model_id"
+        rules={[{required:true, message:"请选择启用的产品型号"}]}
+      >
+        <ProductModelPicker
+          catalog={catalog.data}
+          targetKind="device"
+          disabled={catalog.isLoading || undefined}
+          onChange={id => {
+            const next = catalog.data?.models.find(item => item.id === id);
+            const family = next?.source_family;
+            resetSource(family === "thcpn" ? undefined : family, next?.name_zh);
+          }}
+        />
+      </Form.Item>}
+      {catalog.error && !manual && <Alert type="error" title={formatApiError(catalog.error).message} />}
+      <Form.Item>
+        <Checkbox checked={manual} onChange={e => {
+          setManual(e.target.checked);
+          form.setFieldValue("product_model_id", undefined);
+          resetSource();
+        }}>暂不指定型号，手动选择接入方式</Checkbox>
+      </Form.Item>
+      {model && !manual && <Descriptions size="small" column={1} style={{marginBottom:16}} items={[
+        { key: "family", label: "接入服务", children: {
+          thcpn: "THCPN", lorawan_v2: "LoRaWAN V2 网关", carbon: "碳汇服务", camera: "视频接入",
+        }[model.source_family] },
+        ...(model.source_family !== "camera" ? [{
+          key: "operations", label: "默认运维能力",
+          children: <OperationSettings level="model" value={model.operation_defaults} disabled/>,
+        }] : []),
+      ]}/>}
       <Form.Item
         name="source_kind"
-        label="设备类型"
-        rules={[{ required: true, message: "请选择设备类型" }]}
+        hidden={!manual && model?.source_family !== "thcpn"}
+        label={manual ? "设备类型" : "THCPN 设备角色"}
+        rules={[{ required: true, message: "请选择设备角色" }]}
       >
         <Select
-          placeholder="请选择设备类型"
-          onChange={changeSourceKind}
+          placeholder="请选择设备角色"
+          onChange={(kind: SourceCreationKind) => resetSource(kind, model?.name_zh)}
           options={[
             { value: "thcpn_standard", label: "标准站" },
             { value: "thcpn_gateway", label: "网关" },
             { value: "thcpn_node", label: "节点" },
-            { value: "carbon", label: "碳汇站" },
-            { value: "lorawan_v2", label: "LoRa V2 网关" },
-            { value: "camera", label: "视频站" },
+            ...(manual ? [
+              { value: "carbon", label: "碳汇站" },
+              { value: "lorawan_v2", label: "LoRa V2 网关" },
+              { value: "camera", label: "视频站" },
+            ] : []),
           ]}
         />
       </Form.Item>
@@ -1799,10 +1882,10 @@ function DeviceCreateForm({
             optionFilterProp="label"
             placeholder="请选择已启用的数据源"
             loading={sourcesLoading}
-            disabled={noMatchingSource}
+            disabled={noMatchingSource || undefined}
             options={availableSources.map((source) => ({
               value: String(source.id),
-              label: `${value(source.name, "未命名数据源")} · ${value(source.id)}`,
+              label: value(source.name, "未命名数据源"),
             }))}
           />
         </Form.Item>
@@ -1817,35 +1900,29 @@ function DeviceCreateForm({
           }
         />
       ) : null}
-      {sourceKind === "thcpn_standard" || sourceKind === "thcpn_gateway" || sourceKind === "thcpn_node" ? (
-        <>
-          <Form.Item name="name" label="设备名称" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="iccid" label="物联卡 ICCID（选填）" rules={[{ pattern: /^[0-9A-Fa-f]{19,20}$/, message: "请输入 19–20 位数字或字母 A–F的 ICCID" }]} normalize={text => text?.trim()}>
-            <Input maxLength={20} />
-          </Form.Item>
-          <Form.Item name="version" label="版本" rules={[{ required: true }]}>
-            <Select options={[{ value: "1.0", label: "1.0" }, { value: "2.0", label: "2.0" }]} />
-          </Form.Item>
-        </>
-      ) : null}
-      {sourceKind === "carbon" ? (
-        <>
-          <Form.Item name="name" label="设备名称" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item name="nodes_count" label="节点数" rules={[{ required: true }]}>
-            <InputNumber min={1} precision={0} style={{ width: "100%" }} />
-          </Form.Item>
-        </>
-      ) : null}
-      {sourceKind === "lorawan_v2" ? (
-        <>
-          <Alert type="info" showIcon message="网关 SN 将自动生成" description="创建后自动写入默认网关配置，可在设备信息中查看 SN。" style={{marginBottom:16}} />
-
-        </>
-      ) : null}
+      {sourceKind && <>
+        <Form.Item name="name" label="设备名称" rules={[{ required: true, whitespace:true, max:sourceKind === "carbon" ? 32 : 255 }]}>
+          <Input maxLength={sourceKind === "carbon" ? 32 : 255}/>
+        </Form.Item>
+        <Form.Item name="hardware_sn" label="硬件 SN（选填）" normalize={text => text?.trim()}>
+          <Input maxLength={128} placeholder="填写出厂铭牌上的 SN" />
+        </Form.Item>
+        <Form.Item name="iccid" label="物联卡 ICCID（选填）" rules={[{
+          pattern: /^[0-9A-Fa-f]{19,20}$/, message: "请输入 19–20 位数字或字母 A–F 的 ICCID",
+        }]} normalize={text => text?.trim()}>
+          <Input maxLength={20} />
+        </Form.Item>
+      </>}
+      {sourceFamily === "thcpn" &&
+        <Form.Item name="version" label="版本" rules={[{ required: true }]}>
+          <Select options={[{ value: "1.0", label: "1.0" }, { value: "2.0", label: "2.0" }]} />
+        </Form.Item>}
+      {sourceKind === "carbon" &&
+        <Form.Item name="nodes_count" label="节点数" rules={[{ required: true }]}>
+          <InputNumber min={1} precision={0} style={{ width: "100%" }} />
+        </Form.Item>}
+      {sourceKind === "lorawan_v2" &&
+        <Alert type="info" showIcon title="网关 SN 将自动生成" description="创建后自动写入默认网关配置，可在设备信息中查看 SN。" />}
       {sourceKind === "camera" ? <CameraCreateFields form={form} /> : null}
     </>
   );
@@ -1887,9 +1964,6 @@ function CameraCreateFields({ form }: { form: FormInstance<any> }) {
   }));
   return (
     <>
-      <Form.Item name="name" label="视频站名称" rules={[{ required: true }]}>
-        <Input />
-      </Form.Item>
       <Form.Item
         name="device_serial"
         label="萤石设备序列号"

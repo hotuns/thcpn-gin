@@ -72,6 +72,11 @@ export type LoRaWANV2GatewayInfo = Schema<"LoRaWANV2ReportedInfo">;
 export type DeviceNodeTarget = Schema<"DeviceNodeTarget">;
 export type DeviceInteractionContext = Schema<"DeviceInteractionContext">;
 export type DeviceChild = Schema<"DeviceChild">;
+const autoCodes = new Set(["telemetry","image_capture","configurable","video_stream","ndvi_processing"]);
+export function isDerivedCapability(code: unknown) { return autoCodes.has(String(code)); }
+
+export type ImageType = Schema<"ImageType">;
+export type ImageTypeUpdate = Schema<"ImageTypeUpdate">;
 export type DataStream = Schema<"DataStream"> & { computed?: boolean };
 export type AtlasConfig = Schema<"AtlasConfig">;
 export type AtlasView = Schema<"AtlasView">;
@@ -196,7 +201,7 @@ export type FirmwareCandidate = Schema<"FirmwareCandidate">;
 export type JsonRecord = Record<string, unknown>;
 export type ProcessingProcessor = {
   code: string; version: string; name: string; description: string;
-  manifest: { category?: "image" | "timeseries"; required_capability?: string; execution?: JsonRecord; alignment?: { mode?: string; tolerance_seconds?: number }; inputs?: Array<{ code: string; name: string; kind: string; required?: boolean; ui?: { calibration_board?: { required?: boolean; shape?: "rectangle"; label?: string } } }>; outputs?: Array<{ code: string; name: string; kind: string; unit?: string }>; triggers?: string[]; parameters?: JsonRecord; ui?: { legend?: Array<{name: string; color: string}>; analysis_roi?: { required?: boolean; shape?: "rectangle"; label?: string } } };
+  manifest: { category?: "image" | "timeseries"; required_capability?: string; execution?: JsonRecord; alignment?: { mode?: string; tolerance_seconds?: number }; inputs?: Array<{ code: string; name: string; kind: string; image_type?: ImageType; required?: boolean; ui?: { calibration_board?: { required?: boolean; shape?: "rectangle"; label?: string } } }>; outputs?: Array<{ code: string; name: string; kind: string; unit?: string }>; triggers?: string[]; parameters?: JsonRecord; ui?: { legend?: Array<{name: string; color: string}>; analysis_roi?: { required?: boolean; shape?: "rectangle"; label?: string } } };
   enabled: boolean; synced_at: string;
 };
 export type ProcessingPlan = {
@@ -210,6 +215,7 @@ export type ProcessingPreview = {
   outputs: Array<{ code: string; kind: string; value?: number | Record<string, number | string>; url?: string; unit?: string }>;
 };
 export type ProcessingTask = {
+  input_issue?: string;
   id: string; workspace_id: string; name: string; description: string;
   target_type: "device" | "site"; target_id: string; target_name: string;
   status: "active" | "paused" | "archived"; current_version: number;
@@ -1605,6 +1611,8 @@ export const api = {
       request<THCPNLatestAttributesResponse>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/attributes/latest`,
       ),
+    setImageTypes: (id: string, items: ImageTypeUpdate[]) =>
+      jsonRequest<void>(`/api/v1/admin/devices/${encodeURIComponent(id)}/image-types`, "PATCH", { items }),
     deviceDataStreams: (id: string) =>
       request<ListResponse<DataStream>>(
         `/api/v1/admin/data-streams?device_id=${encodeURIComponent(id)}`,

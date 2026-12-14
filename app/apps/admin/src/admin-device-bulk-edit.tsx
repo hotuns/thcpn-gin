@@ -1,3 +1,5 @@
+import { isDerivedCapability as automatic } from "@thcpn/api";
+import { ImageTypeEditor } from "./admin-image-types";
 import { ProductModelPicker } from "./product-model-picker";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +14,7 @@ const fields = [
 ] as const;
 
 const editLabels = {
-  capabilities: "追加设备能力",
+  capabilities: "追加运维与扩展能力",
   delivery: "交付信息",
   profile: "安装地址 / 说明",
   ops_tags: "运维标签",
@@ -104,6 +106,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
   devices: JsonRecord[]; disabled: boolean; onSaved: (failedIds: string[]) => void;
 }) {
   const client = useQueryClient();
+  const [imageTargets,setImageTargets]=useState<JsonRecord[]>();
   const [mode, setMode] = useState<BulkMode>();
   const [form] = Form.useForm<BulkValues>();
   const [targets, setTargets] = useState<JsonRecord[]>([]);
@@ -119,7 +122,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
   const terms = useQuery({ queryKey: ["admin", "device-taxonomy"], queryFn: api.admin.deviceTaxonomy, enabled: mode === "ecosystem" });
   const productCatalog = useQuery({ queryKey: ["admin", "product-catalog"], queryFn: api.admin.productCatalog, enabled: mode === "product" });
   const sharedSourceFamily = (() => {
-    const families = new Set(targets.map(device => String(device.source_family ?? "")).filter(Boolean));
+    const families = new Set(targets.map(device => device.device_type === "camera" ? "camera" : String(device.source_family ?? "")).filter(Boolean));
     return families.size === 1 ? [...families][0] : undefined;
   })();
   const workspaces = useQuery({ queryKey: ["admin", "workspaces", "assignment"], queryFn: api.workspaces.adminList, enabled: mode === "assign" });
@@ -161,7 +164,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
         ...(adminEdition.showVendorDossier ? [editItem("ops_tags")] : []),
       ],
     },
-    { key: "state", type: "group", label: "设备状态", children: [editItem("status"), editItem("lifecycle"), editItem("capabilities")] },
+    { key: "state", type: "group", label: "设备状态", children: [editItem("status"), editItem("lifecycle"), {key:"images",label:"影像类型",onClick:()=>setImageTargets([...devices])}, editItem("capabilities")] },
     { key: "ownership", type: "group", label: "归属与分类", children: [
       editItem("assign"),
       ...(adminEdition.showWorkspaceAssignment ? [editItem("unassign")] : []),
@@ -228,7 +231,9 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
     const ids = new Set(failed.map(result => result.id));
     void apply(targets.filter(device => ids.has(String(device.id))));
   };
-  const confirmation = mode === "capabilities" ? "为每台设备追加所选能力，保留已有能力。重复应用不会重复添加。" : mode === "assign"
+  const confirmation = mode === "product"
+    ? "沿用型号的运维能力和影像类型会随之更新，单台指定值保留。"
+    : mode === "capabilities" ? "为每台设备追加所选能力。追加的运维能力将按单台启用，优先于型号默认值。" : mode === "assign"
     ? "设备将统一分配到所选组织。项目或站点留空时会解除原关联；转移组织后，原组织将失去访问权限。"
     : mode === "unassign"
       ? "设备解除分配后，原组织将失去访问权限。"
@@ -239,6 +244,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
         : undefined;
 
   return <>
+    {imageTargets && <ImageTypeEditor devices={imageTargets} onClose={()=>setImageTargets(undefined)}/>}
     <Dropdown disabled={disabled || !devices.length} trigger={["click"]} menu={{ items: menu }}>
       <Button type="primary" disabled={disabled || !devices.length}>批量编辑</Button>
     </Dropdown>
@@ -292,7 +298,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
           </> : mode === "capabilities" ? (
             <Form.Item name="capabilities" label="要追加的能力" rules={[{ required: true, message: "请至少选择一项能力" }]}>
               <Select mode="multiple" showSearch optionFilterProp="label" loading={capabilities.isLoading}
-                options={(capabilities.data?.items ?? []).filter(item => item.status === "active").map(item => ({
+                options={(capabilities.data?.items ?? []).filter(item => item.status === "active" && !automatic(item.code)).map(item => ({
                   value: String(item.code), label: String(item.name || item.code),
                 }))} />
             </Form.Item>

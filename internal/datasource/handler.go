@@ -111,13 +111,14 @@ type syncCarbonDeviceRequest struct {
 	ExternalDeviceID int64 `json:"external_device_id"`
 }
 type createSourceDeviceRequest struct {
+	platform.Registration
 	SourceKind string `json:"source_kind"`
 	Name       string `json:"name"`
-	ICCID      string `json:"iccid"`
 	Version    string `json:"version"`
 	NodesCount *int64 `json:"nodes_count"`
 }
 type retrySourceDeviceSyncRequest struct {
+	platform.Registration
 	SourceKind     string `json:"source_kind"`
 	SourceDeviceID int64  `json:"source_device_id"`
 }
@@ -636,8 +637,9 @@ func (h *Handler) AdminCreateSourceDevice(c *gin.Context) {
 		return
 	}
 	result, err := h.service.CreateSourceDevice(c.Request.Context(), platform.CreateSourceDeviceInput{
-		DataSourceID: dataSourceID, SourceKind: req.SourceKind, Name: req.Name, ICCID: req.ICCID,
-		Version: req.Version, NodesCount: req.NodesCount, ActorUserID: actor.UserID,
+		DataSourceID: dataSourceID, SourceKind: req.SourceKind, Name: req.Name,
+		Registration: req.Registration,
+		Version:      req.Version, NodesCount: req.NodesCount, ActorUserID: actor.UserID,
 	})
 	if err != nil {
 		_ = h.record(c, audit.RecordInput{ActorType: audit.ActorUser, ActorID: audit.UserActorID(actor.UserID), Action: "data_source.device.create", ResourceType: "data_source", ResourceID: audit.ResourceID(dataSourceID), Result: audit.ResultFailure, Reason: apperr.MessageOf(err)})
@@ -667,7 +669,7 @@ func (h *Handler) AdminRetrySourceDeviceSync(c *gin.Context) {
 		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "invalid request body"))
 		return
 	}
-	result, err := h.service.RetryCreatedSourceDeviceSync(c.Request.Context(), dataSourceID, req.SourceKind, req.SourceDeviceID, actor.UserID)
+	result, err := h.service.RetryCreatedSourceDeviceSync(c.Request.Context(), dataSourceID, req.SourceKind, req.SourceDeviceID, actor.UserID, req.Registration)
 	if err != nil {
 		httpx.WriteAppError(c, err)
 		return

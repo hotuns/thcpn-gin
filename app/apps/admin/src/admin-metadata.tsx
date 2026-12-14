@@ -18,6 +18,7 @@ import {
 import {
   ApiError,
   api,
+  isDerivedCapability,
   formatApiError,
   roleTemplateLabel,
   type DeviceTaxonomyTerm,
@@ -81,7 +82,7 @@ export function AdminMetadataPage() {
           },
           {
             key: "capabilities",
-            label: "设备能力",
+            label: "运维与扩展能力",
             children: <Capabilities />,
           },
           { key: "roles", label: "系统角色", children: <Roles /> },
@@ -317,7 +318,7 @@ function Capabilities() {
   const rows = useMemo(
     () =>
       (query.data?.items ?? []).filter((item) =>
-        `${value(item.code)} ${value(item.name)}`
+        !isDerivedCapability(item.code) && `${value(item.code)} ${value(item.name)}`
           .toLowerCase()
           .includes(keyword.toLowerCase()),
       ),
@@ -482,7 +483,7 @@ function Capabilities() {
             rules={[{ required: !editing, message: "请输入能力代码" }]}
             tooltip="创建后不可修改"
           >
-            <Input disabled={Boolean(editing)} placeholder="例如 telemetry" />
+            <Input disabled={Boolean(editing)} placeholder="填写唯一的能力代码" />
           </Form.Item>
           <Form.Item
             name="name"
@@ -509,7 +510,7 @@ function Capabilities() {
         </Form>
         <div className="drawer-note">
           <Settings2 size={15} />
-          能力代码用于设备绑定和权限判断，创建后保持稳定；停用不会自动删除设备已有配置。
+          停用能力会关闭对应功能，保留设备已有配置。采集能力与可用算法由平台自动识别。
         </div>
       </Drawer>
     </>

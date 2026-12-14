@@ -11,6 +11,7 @@ import (
 
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/db/sqlc"
+	"thcpn-gin/internal/imagery"
 )
 
 type ProductSeries struct {
@@ -26,15 +27,17 @@ type ProductSeries struct {
 }
 
 type ProductModel struct {
-	ID            uuid.UUID `json:"id"`
-	SeriesID      uuid.UUID `json:"series_id"`
-	Code          string    `json:"code"`
-	NameZH        string    `json:"name_zh"`
-	NameEN        string    `json:"name_en"`
-	SourceFamily  string    `json:"source_family"`
-	Status        string    `json:"status"`
-	SortOrder     int       `json:"sort_order"`
-	SystemDefined bool      `json:"system_defined"`
+	OperationDefaults map[string]bool   `json:"operation_defaults,omitempty"`
+	ImageDefaults     map[string]string `json:"image_defaults,omitempty"`
+	ID                uuid.UUID         `json:"id"`
+	SeriesID          uuid.UUID         `json:"series_id"`
+	Code              string            `json:"code"`
+	NameZH            string            `json:"name_zh"`
+	NameEN            string            `json:"name_en"`
+	SourceFamily      string            `json:"source_family"`
+	Status            string            `json:"status"`
+	SortOrder         int               `json:"sort_order"`
+	SystemDefined     bool              `json:"system_defined"`
 }
 
 type ProductCatalog struct {
@@ -95,7 +98,7 @@ func (s *Service) ProductCatalog(ctx context.Context, includeInactive bool) (Pro
 		return result, err
 	}
 
-	modelsQuery := `SELECT m.id, m.series_id, m.code, m.name_zh, m.name_en, m.source_family, m.status, m.sort_order, m.system_defined
+	modelsQuery := `SELECT m.id, m.series_id, m.code, m.name_zh, m.name_en, m.source_family, m.status, m.sort_order, m.system_defined, COALESCE((SELECT jsonb_object_agg(stream_code,image_type) FROM product_image_defaults WHERE model_id=m.id),'{}'::jsonb), COALESCE((SELECT jsonb_object_agg(capability_code,enabled) FROM product_operation_defaults WHERE model_id=m.id),'{}'::jsonb)
 		FROM product_models m
 		JOIN product_series s ON s.id = m.series_id`
 	if !includeInactive {
@@ -109,7 +112,7 @@ func (s *Service) ProductCatalog(ctx context.Context, includeInactive bool) (Pro
 	defer modelRows.Close()
 	for modelRows.Next() {
 		var item ProductModel
-		if err := modelRows.Scan(&item.ID, &item.SeriesID, &item.Code, &item.NameZH, &item.NameEN, &item.SourceFamily, &item.Status, &item.SortOrder, &item.SystemDefined); err != nil {
+		if err := modelRows.Scan(&item.ID, &item.SeriesID, &item.Code, &item.NameZH, &item.NameEN, &item.SourceFamily, &item.Status, &item.SortOrder, &item.SystemDefined, &item.ImageDefaults, &item.OperationDefaults); err != nil {
 			return result, err
 		}
 		result.Models = append(result.Models, item)
@@ -270,8 +273,17 @@ func (s *Service) UpsertProductModel(ctx context.Context, item ProductModel) (Pr
 			item.SeriesID, item.Code, item.NameZH, item.NameEN, item.SourceFamily, item.Status, item.SortOrder,
 		).Scan(&item.ID, &item.SystemDefined)
 	} else {
-		var currentTargetKind string
-		err = tx.QueryRow(ctx, `SELECT s.target_kind FROM product_models m JOIN product_series s ON s.id = m.series_id WHERE m.id=$1 FOR UPDATE OF m`, item.ID).Scan(&currentTargetKind)
+		var currentTargetKind, currentFamily string
+		err = tx.QueryRow(ctx, `SELECT s.target_kind,m.source_family FROM product_models m JOIN product_series s ON s.id = m.series_id WHERE m.id=$1 FOR UPDATE OF m`, item.ID).Scan(&currentTargetKind, &currentFamily)
+		if err == nil && currentFamily != item.SourceFamily {
+			var used bool
+			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM devices WHERE product_model_id=$1) OR EXISTS(SELECT 1 FROM lorawan_physical_nodes WHERE product_model_id=$1)`, item.ID).Scan(&used); err != nil {
+				return ProductModel{}, err
+			}
+			if used {
+				return ProductModel{}, apperr.New(apperr.KindConflict, "该型号已有设备，不能更改接入服务")
+			}
+		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ProductModel{}, apperr.New(apperr.KindNotFound, "产品型号不存在")
 		}
@@ -306,6 +318,38 @@ func (s *Service) UpsertProductModel(ctx context.Context, item ProductModel) (Pr
 	if err != nil {
 		return ProductModel{}, mapCatalogWriteError(err, "保存产品型号失败")
 	}
+	if item.OperationDefaults != nil {
+		if len(item.OperationDefaults) > 0 && (seriesTargetKind == "node" || item.SourceFamily == "camera") {
+			return ProductModel{}, apperr.New(apperr.KindInvalidArgument, "视频站和物理节点不支持运维默认值")
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM product_operation_defaults WHERE model_id=$1", item.ID); err != nil {
+			return ProductModel{}, err
+		}
+		for code, enabled := range item.OperationDefaults {
+			if !IsOperation(code) {
+				return ProductModel{}, apperr.New(apperr.KindInvalidArgument, "仅支持设置固件升级和设备校准")
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO product_operation_defaults(model_id,capability_code,enabled) VALUES($1,$2,$3)", item.ID, code, enabled); err != nil {
+				return ProductModel{}, err
+			}
+		}
+	}
+	if item.ImageDefaults != nil {
+		if len(item.ImageDefaults) > 256 || (len(item.ImageDefaults) > 0 && (seriesTargetKind == "node" || item.SourceFamily != "thcpn")) {
+			return ProductModel{}, apperr.New(apperr.KindInvalidArgument, "仅 THCPN 设备型号支持影像模板，最多 256 个通道")
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM product_image_defaults WHERE model_id=$1", item.ID); err != nil {
+			return ProductModel{}, err
+		}
+		for code, typ := range item.ImageDefaults {
+			if code == "" || strings.TrimSpace(code) != code || len(code) > 256 || !imagery.Valid(typ) {
+				return ProductModel{}, apperr.New(apperr.KindInvalidArgument, "影像模板的通道编码或类型无效")
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO product_image_defaults(model_id,stream_code,image_type) VALUES($1,$2,$3)", item.ID, code, typ); err != nil {
+				return ProductModel{}, err
+			}
+		}
+	}
 	return item, tx.Commit(ctx)
 }
 
@@ -331,7 +375,7 @@ func ValidateProductModel(ctx context.Context, db sqlc.DBTX, modelID uuid.UUID, 
 	err := db.QueryRow(ctx, `SELECT s.target_kind, m.source_family
 		FROM product_models m
 		JOIN product_series s ON s.id = m.series_id
-		WHERE m.id = $1 AND m.status = 'active' AND s.status = 'active'`, modelID).Scan(&targetKind, &sourceFamily)
+		WHERE m.id = $1 AND m.status = 'active' AND s.status = 'active' FOR SHARE OF m,s`, modelID).Scan(&targetKind, &sourceFamily)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.New(apperr.KindInvalidArgument, "请选择启用系列下的具体产品型号")
 	}
@@ -352,10 +396,10 @@ func ValidateProductModel(ctx context.Context, db sqlc.DBTX, modelID uuid.UUID, 
 
 func DeviceSourceFamily(ctx context.Context, db sqlc.DBTX, deviceID uuid.UUID) (string, error) {
 	var family string
-	err := db.QueryRow(ctx, `SELECT COALESCE(src.source_family, '')
-		FROM device_source_refs ref
-		JOIN data_sources src ON src.id = ref.data_source_id AND src.status = 'active'
-		WHERE ref.device_id = $1 AND ref.status = 'active'
+	err := db.QueryRow(ctx, `SELECT COALESCE(src.source_family, CASE WHEN d.device_type='camera' THEN 'camera' ELSE '' END)
+        FROM devices d LEFT JOIN device_source_refs ref ON d.id=ref.device_id AND ref.status='active'
+        LEFT JOIN data_sources src ON src.id=ref.data_source_id
+        WHERE d.id=$1
 		ORDER BY ref.created_at DESC
 		LIMIT 1`, deviceID).Scan(&family)
 	if errors.Is(err, pgx.ErrNoRows) {

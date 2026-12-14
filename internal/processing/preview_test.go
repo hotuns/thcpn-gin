@@ -87,6 +87,7 @@ func TestPreviewThenCreate(t *testing.T) {
 	run(`INSERT INTO devices(id,name,device_type) VALUES($1,'Station','standalone')`, device)
 	run(`INSERT INTO demo_showcase_devices(user_id,workspace_id,device_id,added_by) VALUES($1,$2,$3,$4)`, user, ws, device, admin)
 	run(`INSERT INTO data_streams(id,device_id,code,name,type,created_by,created_by_type) VALUES($1,$2,'image','Image','image',$3,'system_admin')`, stream, device, admin)
+	run("INSERT INTO image_stream_settings(stream_id,image_type) VALUES($1,'rgb')", stream)
 	run(`INSERT INTO data_sources(id,name,type,source_family,dsn_secret_ref,created_by) VALUES($1,'Source','mysql','thcpn','env:UNUSED',$2)`, source, admin)
 	run(`INSERT INTO data_stream_bindings(data_stream_id,data_source_id,payload_type,adapter_code,created_by,created_by_type) VALUES($1,$2,'json','thcpn_legacy_mysql',$3,'system_admin')`, stream, source, admin)
 	now := time.Now().UTC().Truncate(time.Second)
@@ -160,6 +161,10 @@ func TestPreviewThenCreate(t *testing.T) {
 		t.Fatal("preview wrote a task", err)
 	}
 	req.PreviewToken = result.Token
+	run("UPDATE image_stream_settings SET image_type='nir' WHERE stream_id=$1", stream)
+	post(true, 400)
+	post(false, 400)
+	run("UPDATE image_stream_settings SET image_type='rgb' WHERE stream_id=$1", stream)
 	var created Task
 	if err := json.Unmarshal([]byte(post(false, 201)), &created); err != nil {
 		t.Fatal(err)
@@ -172,6 +177,22 @@ func TestPreviewThenCreate(t *testing.T) {
 	second.ID = "second"
 	second.CapturedAt = now.Add(time.Second)
 	worker := NewEngine(db, svc.client, m, nil)
+	run("UPDATE image_stream_settings SET image_type='nir' WHERE stream_id=$1", stream)
+	if n, err := worker.ProcessAvailable(ctx, 5); err != nil || n != 0 {
+		t.Fatalf("changed band reached processor: %v %v", n, err)
+	}
+	if blocked, err := svc.GetTask(ctx, ws, created.ID); err != nil || blocked.InputIssue == "" {
+		t.Fatalf("missing mismatch feedback: %v", err)
+	}
+	run("UPDATE image_stream_settings SET image_type='rgb' WHERE stream_id=$1", stream)
+	run("UPDATE processing_task_versions SET start_at=now()+interval '1 day' WHERE task_id=$1", created.ID)
+	if _, err := worker.ProcessAvailable(ctx, 5); err != nil {
+		t.Fatal(err)
+	}
+	if unblocked, err := svc.GetTask(ctx, ws, created.ID); err != nil || unblocked.InputIssue != "" {
+		t.Fatalf("old mismatch not cleared: %v", err)
+	}
+
 	candidate := executionCandidate{TaskID: created.ID, TaskVersion: 1, ProcessorCode: "vegetation_cover", ProcessorVersion: "1", Config: created.Config}
 	count, err := worker.processImages(ctx, candidate, req.Inputs, map[string][]media.Item{"image": {frame, second}}, 0, 2)
 	if err != nil || count != 2 {

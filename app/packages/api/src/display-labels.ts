@@ -25,7 +25,20 @@ const topologyRoleLabels = {
 };
 
 const deviceCapabilityLabels = {
+  rgb: { zh: "可见光 RGB", en: "Visible RGB" },
+  red: { zh: "红光 RED", en: "Red" },
+  nir: { zh: "近红外 NIR", en: "Near infrared" },
+  thermal: { zh: "热红外", en: "Thermal" },
+  other: { zh: "其他影像", en: "Other image" },
+  unknown: { zh: "未识别影像", en: "Unclassified image" },
+  location: { zh: "设备定位", en: "Location" },
+  sampling: { zh: "采集策略", en: "Sampling" },
+  sensor_config: { zh: "传感器配置", en: "Sensor setup" },
+  camera_config: { zh: "相机配置", en: "Camera setup" },
+  logs: { zh: "设备日志", en: "Logs" },
+  nodes: { zh: "节点管理", en: "Nodes" },
   telemetry: { zh: "遥测数据", en: "Telemetry" },
+  node_telemetry: { zh: "节点数值采集", en: "Node measurements" },
   image_capture: { zh: "图片采集", en: "Image capture" },
   video_stream: { zh: "实时视频", en: "Live video" },
   ptz_control: { zh: "云台控制", en: "PTZ control" },

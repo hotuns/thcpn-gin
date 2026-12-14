@@ -1,6 +1,8 @@
+import { OperationSettings, operations } from "./operation-settings";
+import { imageTypes } from "./admin-image-types";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Drawer, Form, Input, InputNumber, Popconfirm, Segmented, Select, Space, Table, Tag, Typography } from "antd";
+import { Button, Card, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Table, Tag, Typography } from "antd";
 import { ApiError, api, formatApiError, type ProductBusinessType, type ProductModel, type ProductSeries, type ProductSourceFamily, type ProductTargetKind } from "@thcpn/api";
 import { PageHeader, StateView } from "@thcpn/ui";
 
@@ -46,6 +48,8 @@ export default function AdminProductsPage() {
   const [feedback, setFeedback] = useState("");
   const [seriesForm] = Form.useForm();
   const [modelForm] = Form.useForm();
+  const modelFamily = Form.useWatch("source_family", modelForm);
+  const [modal, modalHolder] = Modal.useModal();
 
   const seriesList = query.data?.series ?? [];
   const modelsList = query.data?.models ?? [];
@@ -115,7 +119,7 @@ export default function AdminProductsPage() {
             status: "active",
             sort_order: 100,
           }
-        : item,
+        : { ...item, operation_defaults: item.operation_defaults ?? {}, channels: Object.entries(item.image_defaults ?? {}).map(([code, type]) => ({ code, type })) },
     );
   };
 
@@ -157,9 +161,39 @@ export default function AdminProductsPage() {
     setBusy(true);
     setFeedback("");
     try {
-      const fields = await modelForm.validateFields();
+      const { channels = [], ...fields } = await modelForm.validateFields();
+      const codes = channels.map((entry: { code: string }) => entry.code.trim());
+      const duplicate = codes.findIndex((code: string, i: number) => codes.indexOf(code) !== i);
+      if (duplicate !== -1) {
+        modelForm.setFields([{ name: ["channels", duplicate, "code"], errors: ["通道编码不能重复"] }]);
+        return;
+      }
+      const defaults = fields.source_family === "thcpn"
+        ? Object.fromEntries(channels.map((entry: { code: string; type: string }) => [entry.code.trim(), entry.type]))
+        : {};
+      const operationDefaults = fields.source_family === "camera" || selectedModelSeries?.target_kind === "node"
+        ? {} : fields.operation_defaults ?? {};
+      if (editingModel && editingModel !== "new") {
+        const old = editingModel.image_defaults ?? {};
+        const changed = Object.keys({ ...old, ...defaults }).filter((code) => old[code] !== defaults[code]);
+        const changes = operations.filter(({code}) =>
+          editingModel.operation_defaults?.[code] !== operationDefaults[code]);
+        if ((changed.length || changes.length) && !await modal.confirm({
+          title: "确认修改型号默认设置？",
+          content: <>
+            <p>所有沿用此型号的设备会立即更新，单台指定的设置保留。</p>
+            {changes.map(({code, label}) => <p key={code}>{label}将{operationDefaults[code] === undefined
+              ? "沿用接入服务" : operationDefaults[code] ? "启用" : "关闭"}</p>)}
+            {!!changed.length && <p>影像通道 {changed.join("、")} 将更新，波段不匹配的任务将等待修正。</p>}
+          </>,
+          okText: "确认修改",
+          cancelText: "返回检查",
+        })) return;
+      }
       await api.admin.upsertProductModel({
         ...fields,
+        image_defaults: defaults,
+        operation_defaults: operationDefaults,
         id: editingModel !== "new" ? editingModel?.id : undefined,
       });
       setFeedback(editingModel === "new" ? "产品型号已新增" : "产品型号已更新");
@@ -189,6 +223,7 @@ export default function AdminProductsPage() {
 
   return (
     <>
+      {modalHolder}
       <PageHeader title="产品维护" />
       <Card styles={{ body: { padding: 0 } }}>
         <div className="admin-list-toolbar" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -565,6 +600,26 @@ export default function AdminProductsPage() {
               }))}
             />
           </Form.Item>
+          {modelFamily && modelFamily !== "camera" && selectedModelSeries?.target_kind !== "node" &&
+            <Form.Item name="operation_defaults" label="默认运维能力">
+              <OperationSettings level="model" disabled={busy}/>
+            </Form.Item>}
+          {modelFamily==="thcpn" && <Form.Item label="影像类型模板" tooltip="按设备图片通道编码精确匹配。更新将影响该型号所有沿用模板的设备，单台指定值优先。">
+            <Form.List name="channels">
+              {(fields,{add,remove})=><Space direction="vertical">
+                {fields.map(({key,name})=><Space key={key} align="start">
+                  <Form.Item name={[name,"code"]} rules={[{required:true,whitespace:true,message:"填写通道编码"}]}>
+                    <Input placeholder="图片通道编码" maxLength={256}/>
+                  </Form.Item>
+                  <Form.Item name={[name,"type"]} rules={[{required:true,message:"选择影像类型"}]}>
+                    <Select placeholder="影像类型" style={{minWidth:145}} options={imageTypes}/>
+                  </Form.Item>
+                  <Button danger type="text" onClick={()=>remove(name)}>移除</Button>
+                </Space>)}
+                <Button onClick={()=>add()}>添加图片通道</Button>
+              </Space>}
+            </Form.List>
+          </Form.Item>}
           <Form.Item name="status" label="状态">
             <Select
               options={[

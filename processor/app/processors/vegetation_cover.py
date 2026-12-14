@@ -25,7 +25,7 @@ MANIFEST = {
     "target_types": ["device", "site"],
     "required_capability": "image_capture",
     "inputs": [
-        {"code": "image", "name": "可见光图片", "kind": "media", "required": True},
+        {"code": "image", "image_type": "rgb", "name": "可见光图片", "kind": "media", "required": True},
     ],
     "parameters": {
         "type": "object",
