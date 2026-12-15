@@ -3973,11 +3973,37 @@ paths:
         "400": { $ref: "#/components/responses/InvalidArgument" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "500": { $ref: "#/components/responses/Internal" }
+  /api/v1/admin/image-channels:
+    get:
+      tags: [Admin]
+      operationId: adminImageChannels
+      summary: List active camera channels and their current platform classifications
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: device_id, in: query, schema: { type: string } }
+        - { name: organization, in: query, schema: { type: string } }
+        - { name: series_id, in: query, schema: { type: string } }
+        - { name: model_id, in: query, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: image_type, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          description: Channel page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminImageChannel" } }
+                  total: { type: integer }
   /api/v1/admin/devices/{device_id}/image-types:
     patch:
       tags: [Admin]
       operationId: adminSetImageTypes
-      summary: Set active camera types or restore model inheritance, atomically per device
+      summary: Confirm image types and optional red to NIR pairing per device without writing hardware configuration
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: device_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
@@ -11544,15 +11570,36 @@ components:
     ImageType:
       type: string
       enum: [rgb, red, nir, thermal, other, unknown]
+    AdminImageChannel:
+      type: object
+      required: [id, device_id, device_name, asset_no, organization, model, name, code, image_type, image_type_source, legacy_ndvi, review_required, task_count]
+      properties:
+        id: { type: string }
+        device_id: { type: string }
+        device_name: { type: string }
+        asset_no: { type: string }
+        organization: { type: string }
+        model: { type: string }
+        name: { type: string }
+        code: { type: string }
+        image_type: { $ref: "#/components/schemas/ImageType" }
+        image_type_source: { type: string, enum: [stream, unknown] }
+        paired_nir_id: { type: string, format: uuid }
+        legacy_ndvi: { type: boolean }
+        review_required: { type: boolean }
+        task_count: { type: integer }
     ImageTypeUpdate:
       type: object
       required: [stream_id, code, image_type, previous_type, previous_source]
       properties:
         stream_id: { $ref: "#/components/schemas/UUID" }
         code: { type: string }
-        image_type: { type: string, enum: [rgb, red, nir, thermal, other, unknown, inherit] }
+        image_type: { type: string, enum: [rgb, red, nir, thermal, other, unknown] }
+        previous_name: { type: string }
+        paired_nir_id: { type: string, description: Same device NIR stream UUID or empty to unpair }
+        previous_paired_nir_id: { type: string }
         previous_type: { $ref: "#/components/schemas/ImageType" }
-        previous_source: { type: string, enum: [stream, model, unknown] }
+        previous_source: { type: string, enum: [stream, unknown] }
     OperationSettings:
       type: object
       description: Explicit switches. Missing keys inherit. Send an empty object to restore all inherited settings.
@@ -11565,10 +11612,6 @@ components:
       required: [id, series_id, code, name_zh, name_en, source_family, status, sort_order, system_defined]
       properties:
         operation_defaults: { $ref: "#/components/schemas/OperationSettings" }
-        image_defaults:
-          type: object
-          description: Default image type keyed by exact camera stream code. Omit to preserve existing defaults.
-          additionalProperties: { $ref: "#/components/schemas/ImageType" }
         id: { $ref: "#/components/schemas/UUID" }
         series_id: { $ref: "#/components/schemas/UUID" }
         code: { type: string }
@@ -11583,10 +11626,6 @@ components:
       required: [series_id, name_zh, source_family]
       properties:
         operation_defaults: { $ref: "#/components/schemas/OperationSettings" }
-        image_defaults:
-          type: object
-          description: Default image type keyed by exact camera stream code. Omit to preserve existing defaults.
-          additionalProperties: { $ref: "#/components/schemas/ImageType" }
         id: { $ref: "#/components/schemas/UUID" }
         series_id: { $ref: "#/components/schemas/UUID" }
         code: { type: string, description: Generated when omitted on creation. Immutable after creation. }
@@ -12500,7 +12539,9 @@ components:
         - updated_at
       properties:
         image_type: { $ref: "#/components/schemas/ImageType" }
-        image_type_source: { type: string, enum: [stream, model, unknown] }
+        review_required: { type: boolean }
+        paired_nir_id: { type: string, format: uuid }
+        image_type_source: { type: string, enum: [stream, unknown] }
         legacy_ndvi: { type: boolean }
         purpose:
           type: string

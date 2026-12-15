@@ -13,6 +13,7 @@ export type AdminEdition = {
 const FULL_ADMIN_NAV_KEYS = [
   "overview",
   "devices",
+  "imageChannels",
   "deviceInspection",
   "deviceMap",
   "atlas",
@@ -39,6 +40,7 @@ const FULL_ADMIN_NAV_KEYS = [
 const LITE_ADMIN_NAV_KEYS = [
   "overview",
   "devices",
+  "imageChannels",
   "deviceInspection",
   "deviceMap",
   "atlas",

@@ -100,6 +100,7 @@ const AdminWorkspacesPage = lazy(() =>
     default: module.AdminWorkspacesPage,
   })),
 );
+const AdminChannelsPage = lazy(() => import("./admin-image-channels"));
 const AdminQueuesPage = lazy(() => import("./admin-queues"));
 const AdminTrafficPage = lazy(() => import("./admin-traffic"));
 const AdminBillingPage = lazy(() =>
@@ -143,6 +144,7 @@ const adminNavGroups = [
 const allAdminNav = [
   { to: "/admin", key: "overview", icon: Home, group: "overview" },
   { to: "/admin/devices", key: "devices", icon: Boxes, group: "operations" },
+  { to: "/admin/image-channels", key: "imageChannels", icon: Camera, group: "operations" },
   { to: "/admin/device-inspection", key: "deviceInspection", icon: Activity, group: "operations" },
   { to: "/admin/atlas", key: "atlas", icon: MonitorUp, group: "operations" },
   { to: "/admin/device-map", key: "deviceMap", icon: MapPinned, group: "operations" },
@@ -675,6 +677,7 @@ function AdminRoot() {
         <Route path="exports" element={<AdminExportsPage />} />
         <Route path="sensors" element={<AdminSensorsPage key="v1" version="v1" />} />
         <Route path="sensors-v2" element={<AdminSensorsPage key="v2" version="v2" />} />
+        <Route path="image-channels" element={<AdminChannelsPage />} />
         <Route path="device-inspection" element={<AdminInspectionPage />} />
         <Route path="atlas/:id?" element={<AdminAtlasPage />} />
         <Route path="products" element={<AdminProductsPage />} />

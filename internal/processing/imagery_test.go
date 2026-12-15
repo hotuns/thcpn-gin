@@ -107,13 +107,15 @@ func TestImageSourceMigrationAndSelection(t *testing.T) {
 			break
 		}
 	}
-	model.ImageDefaults = map[string]string{"one": "red", "two": "nir"}
-	if _, err = catalogSvc.UpsertProductModel(ctx, model); err != nil {
-		t.Fatal(err)
-	}
+	testdb.Apply(t, db, "../../migrations/000075_channel_classification.down.sql")
+	run("INSERT INTO product_image_defaults(model_id,stream_code,image_type) VALUES($1,'one','red'),($1,'two','nir')", model.ID)
 	run("UPDATE devices SET product_model_id=$1 WHERE id=$2", model.ID, a)
-	check(x, "red", "model", false)
-	check(y, "nir", "model", false)
+	testdb.ApplyAfter(t, db, 74)
+	run("UPDATE devices SET product_model_id=$1 WHERE id=$2", model.ID, b)
+	check(z, "unknown", "unknown", false)
+	run("UPDATE devices SET product_model_id=NULL WHERE id=$1", a)
+	check(x, "red", "stream", false)
+	check(y, "nir", "stream", false)
 	check(extra, "unknown", "unknown", false)
 	input.Inputs[0].SourceID = &extra
 	expect(false)
@@ -123,17 +125,18 @@ func TestImageSourceMigrationAndSelection(t *testing.T) {
 	input.Inputs[1].SourceID = &x
 	expect(false)
 	run("UPDATE data_streams SET status='disabled' WHERE id=$1", extra)
-	change := datastream.ImageTypeUpdate{StreamID: x, Code: "one", Type: "rgb", PreviousType: "red", PreviousSource: "model"}
+	change := datastream.ImageTypeUpdate{StreamID: x, Code: "one", Type: "rgb", PreviousType: "red", PreviousSource: "stream"}
 	if ds.SetImageTypes(ctx, b, []datastream.ImageTypeUpdate{change}) == nil {
 		t.Fatal("wrong device")
 	}
 	bad := change
 	bad.StreamID = y
 	bad.Code = "two"
+	bad.PreviousType = "rgb"
 	if ds.SetImageTypes(ctx, a, []datastream.ImageTypeUpdate{change, bad}) == nil {
 		t.Fatal("accepted stale batch")
 	}
-	check(x, "red", "model", false)
+	check(x, "red", "stream", false)
 	if err = ds.SetImageTypes(ctx, a, []datastream.ImageTypeUpdate{change}); err != nil {
 		t.Fatal(err)
 	}
@@ -142,16 +145,33 @@ func TestImageSourceMigrationAndSelection(t *testing.T) {
 	}
 	check(x, "rgb", "stream", false)
 	checkPlans(a, "gcc")
-	change.Type = "inherit"
+	change.Type = "red"
 	change.PreviousType = "rgb"
 	change.PreviousSource = "stream"
 	if err = ds.SetImageTypes(ctx, a, []datastream.ImageTypeUpdate{change}); err != nil {
 		t.Fatal(err)
 	}
-	check(x, "red", "model", false)
+	check(x, "red", "stream", false)
 	checkPlans(a, "ndvi")
+	pair := y.String()
+	if err := ds.SetImageTypes(ctx, a, []datastream.ImageTypeUpdate{
+		{StreamID: y, Code: "two", Type: "nir", PreviousType: "nir", PreviousSource: "stream"},
+		{StreamID: x, Code: "one", Type: "red", PreviousType: "red", PreviousSource: "stream", Pair: &pair},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	paired, err := ds.Get(ctx, x)
+	if err != nil || paired.PairedNIR == nil || *paired.PairedNIR != y {
+		t.Fatal("missing pair", err)
+	}
+	run("UPDATE data_streams SET name='changed' WHERE id=$1", y)
+	paired, err = ds.Get(ctx, x)
+	if err != nil || paired.PairedNIR != nil || !paired.ReviewRequired {
+		t.Fatal("stale pair", err)
+	}
 	run("UPDATE data_streams SET status='disabled' WHERE id=$1", x)
 	checkPlans(a, "")
+	testdb.Apply(t, db, "../../migrations/000075_channel_classification.down.sql")
 	testdb.Apply(t, db, "../../migrations/000074_processing_scan_progress.down.sql")
 	testdb.Apply(t, db, "../../migrations/000073_operation_defaults.down.sql")
 	testdb.Apply(t, db, "../../migrations/000072_image_types.down.sql")

@@ -232,7 +232,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
     void apply(targets.filter(device => ids.has(String(device.id))));
   };
   const confirmation = mode === "product"
-    ? "沿用型号的运维能力和影像类型会随之更新，单台指定值保留。"
+    ? "沿用型号的运维能力会随之更新，单台指定值保留。"
     : mode === "capabilities" ? "为每台设备追加所选能力。追加的运维能力将按单台启用，优先于型号默认值。" : mode === "assign"
     ? "设备将统一分配到所选组织。项目或站点留空时会解除原关联；转移组织后，原组织将失去访问权限。"
     : mode === "unassign"

@@ -90,6 +90,7 @@ func TestModelOperationsAndDeviceExceptions(t *testing.T) {
 	exec("UPDATE device_capability_definitions SET status='disabled' WHERE code='calibratable'")
 	check(id, false, false)
 	exec("UPDATE device_capability_definitions SET status='active' WHERE code='calibratable'")
+	testdb.Apply(t, db, "../../migrations/000075_channel_classification.down.sql")
 	testdb.Apply(t, db, "../../migrations/000074_processing_scan_progress.down.sql")
 	testdb.Apply(t, db, "../../migrations/000073_operation_defaults.down.sql")
 	testdb.ApplyAfter(t, db, 72)

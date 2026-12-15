@@ -75,16 +75,15 @@ type productSeriesRequest struct {
 }
 
 type productModelRequest struct {
-	OperationDefaults map[string]bool   `json:"operation_defaults,omitempty"`
-	ImageDefaults     map[string]string `json:"image_defaults"`
-	ID                string            `json:"id"`
-	SeriesID          string            `json:"series_id"`
-	Code              string            `json:"code"`
-	NameZH            string            `json:"name_zh"`
-	NameEN            string            `json:"name_en"`
-	SourceFamily      string            `json:"source_family"`
-	Status            string            `json:"status"`
-	SortOrder         int               `json:"sort_order"`
+	OperationDefaults map[string]bool `json:"operation_defaults,omitempty"`
+	ID                string          `json:"id"`
+	SeriesID          string          `json:"series_id"`
+	Code              string          `json:"code"`
+	NameZH            string          `json:"name_zh"`
+	NameEN            string          `json:"name_en"`
+	SourceFamily      string          `json:"source_family"`
+	Status            string          `json:"status"`
+	SortOrder         int             `json:"sort_order"`
 }
 
 type bulkRequest struct {
@@ -202,7 +201,6 @@ func (h *Handler) AdminUpsertProductModel(c *gin.Context) {
 		return
 	}
 	item := ProductModel{
-		ImageDefaults:     req.ImageDefaults,
 		OperationDefaults: req.OperationDefaults,
 		SeriesID:          seriesID,
 		Code:              req.Code,

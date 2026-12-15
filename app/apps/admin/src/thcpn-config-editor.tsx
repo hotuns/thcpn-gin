@@ -1,3 +1,5 @@
+import { channelIdentity, type ChannelDraft } from "./channel-config";
+import { imageTypes } from "./admin-image-types";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Copy, Pencil, Plus, Trash2 } from "lucide-react";
@@ -56,7 +58,7 @@ export function THCPNVisualConfigEditor({ deviceId, form }: { deviceId: string; 
     {warnings.length > 0 && <Alert type="warning" showIcon title="发现共享总线冲突" description={`${warnings.join("；")}。管理员确认后仍可保存。`} />}
     <Tabs activeKey={activeTab} onChange={switchTab} items={[
       { key: "sensors", label: `传感器 ${draft?.sensors.length ?? 0}`, children: draft ? <SensorList deviceId={deviceId} draft={draft} updateDraft={updateDraft} /> : null },
-      { key: "images", label: `图片通道 ${draft?.images.length ?? 0}`, children: draft ? <ImageList draft={draft} updateDraft={updateDraft} /> : null },
+      { key: "images", label: `图片通道 ${draft?.images.length ?? 0}`, children: draft ? <ImageList deviceId={deviceId} form={form} draft={draft} updateDraft={updateDraft} /> : null },
       { key: "control", label: "控制策略", children: draft ? <ControlEditor draft={draft} updateDraft={updateDraft} /> : null },
       { key: "advanced", label: "高级 JSON", children: <AdvancedEditor /> },
     ]} />
@@ -141,7 +143,9 @@ function SensorEditorModal({ value, open, onClose, onSave }: { value: JsonRecord
   </Modal>;
 }
 
-function ImageList({ draft, updateDraft }: { draft: THCPNConfigDraft; updateDraft: (draft: THCPNConfigDraft) => void }) {
+function ImageList({ deviceId, form, draft, updateDraft }: { deviceId:string;form:FormInstance;draft: THCPNConfigDraft; updateDraft: (draft: THCPNConfigDraft) => void }) {
+  const channels=useQuery({queryKey:["admin","device",deviceId,"config-images"],queryFn:()=>api.admin.deviceDataStreams(deviceId),refetchOnWindowFocus:false});
+  const drafts:ChannelDraft[]=Form.useWatch("platform_images",{form,preserve:true})??[];
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const current = creating ? {} : editingIndex === null ? null : draft.images[editingIndex];
@@ -149,6 +153,15 @@ function ImageList({ draft, updateDraft }: { draft: THCPNConfigDraft; updateDraf
   return <div className="visual-config-section"><div className="visual-config-toolbar"><div><strong>图片通道</strong><span>配置图片 key、名称和物理端口</span></div><Button type="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>添加通道</Button></div>
     {draft.images.length ? <Table rowKey={(item) => String(draft.images.indexOf(item))} size="small" pagination={false} dataSource={draft.images} columns={[
       { title: "Key", dataIndex: "key", width: 130 }, { title: "名称", render: (_, item) => <div><strong>{text(item.name, text(item.key))}</strong><div className="cell-sub">{text(item.desc, "无说明")}</div></div> }, { title: "端口", width: 160, render: (_, item) => `${text(item.port)} / ${text(item.port_num)}` }, { title: "类型", dataIndex: "sensorType", width: 130 },
+      {title:"平台影像类型",width:180,render:(_,image)=>{
+        const {code,name}=channelIdentity(image);
+        const previous=channels.data?.items.find(c=>c.type==="image" && c.status==="active" && c.code===code);
+        const changed=drafts.find(c=>c.code===code && c.name===name);
+        return <Select style={{width:"100%"}} allowClear placeholder={channels.isError?"通道读取失败":"未登记"} options={imageTypes}
+          loading={channels.isPending} disabled={!channels.isSuccess || !code}
+          value={changed?.type??previous?.image_type}
+          onChange={type=>form.setFieldValue("platform_images",[...drafts.filter(c=>c.code!==code),...(type?[{code,name,type,previous}]:[])])}/>;
+      }},
       { title: "操作", width: 120, render: (_, __, index) => <Space><Button type="text" icon={<Pencil size={13} />} onClick={() => setEditingIndex(index)}>编辑</Button><Button type="text" danger icon={<Trash2 size={13} />} onClick={() => { const next = cloneConfigValue(draft); next.images.splice(index, 1); updateDraft(next); }} /></Space> },
     ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置图片通道" />}
     <ImageEditorModal value={current} open={creating || editingIndex !== null} onClose={() => { setCreating(false); setEditingIndex(null); }} onSave={save} />

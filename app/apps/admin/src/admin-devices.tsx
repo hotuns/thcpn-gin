@@ -1,4 +1,6 @@
 import { isDerivedCapability as automatic } from "@thcpn/api";
+import { channelIdentity, saveChannelDrafts, type ChannelDraft } from "./channel-config";
+import { ImageChannels } from "./admin-image-channels";
 import { DeviceAbilities } from "./admin-image-types";
 import { AdminSIMUsage } from "./admin-sim-usage";
 import { deviceProductFilters, matchesDeviceProduct } from "@thcpn/api";
@@ -394,7 +396,7 @@ export function AdminDevicesPage() {
                 : await api.admin.deviceAttributes(deviceId);
       setDetail(response);
       if (kind === "config")
-        form.setFieldsValue(configFieldsFromDetail(response));
+        form.setFieldsValue({...configFieldsFromDetail(response),platform_images:[]});
     } catch (error) {
       showError(error);
     } finally {
@@ -448,10 +450,30 @@ export function AdminDevicesPage() {
         });
       if (mode === "config") {
         const review = prepareDeviceConfigSave(String(selected?.source_family ?? ""), fields as DeviceConfigFields, (detail ?? {}) as JsonRecord);
-        const confirmed = await confirmConfigSave(review);
+        const drafts:ChannelDraft[]=selected?.source_family==="thcpn" ? form.getFieldValue("platform_images")??[] : [];
+        const images=review.payload.image_json as JsonRecord[];
+        if(drafts.some(d=>!images.some(i=>{const x=channelIdentity(i);return x.code===d.code&&x.name===d.name}))){
+          form.setFieldValue("platform_images",drafts.filter(d=>images.some(i=>{const x=channelIdentity(i);return x.code===d.code&&x.name===d.name})));
+          throw new Error("通道已删除或改名，已移除不再匹配的分类草稿，请核对后保存");
+        }
+        const onlyTypes=drafts.length>0 && JSON.stringify(review.payload)===JSON.stringify(parseDeviceConfig(configFieldsFromDetail(detail as JsonRecord)));
+        if(drafts.length) review.changes.push(`登记 ${drafts.length} 个通道的影像类型，仅平台生效`);
+        const confirmed = await confirmConfigSave(review,onlyTypes);
         if (!confirmed) { setBusy(false); return; }
-        const response = await api.admin.updateDeviceConfig(id, review.payload);
-        setConfigResult({ deviceName: value(selected?.name, id), response });
+        const response:JsonRecord = onlyTypes ? {device_id:id,write_state:{source:"unchanged"}} : await api.admin.updateDeviceConfig(id, review.payload);
+        const synced=(response.write_state as JsonRecord|undefined)?.platform!=="failed";
+        let imageResult="";
+        if(drafts.length){
+          if(!synced) imageResult="同步失败，未登记影像类型，请恢复同步后在图片通道中设置";
+          else try{
+            await saveChannelDrafts(id,drafts);
+          }catch(error){
+            if(onlyTypes)throw error;
+            imageResult="设备配置已保存，影像类型未保存。"+(error instanceof Error?error.message:"请在图片通道中重新设置");
+          }
+        }
+        setConfigResult({deviceName:value(selected?.name,id), response:{...response,imageResult}});
+        await Promise.all([queryClient.invalidateQueries({queryKey:["admin","image-channels"]}),queryClient.invalidateQueries({queryKey:["admin","device",id]})]);
       }
       if (mode === "camera") await api.admin.createCamera(fields);
       if (mode === "create-device") {
@@ -832,17 +854,17 @@ type DetailQueryProps = {
   error: unknown;
 };
 
-function confirmConfigSave(review: ConfigSaveReview) {
+function confirmConfigSave(review: ConfigSaveReview,onlyTypes=false) {
   return new Promise<boolean>((resolve) => {
     let settled = false;
     const finish = (value: boolean) => { if (!settled) { settled = true; resolve(value); } };
     getAdminModal().confirm({
-      title: "保存设备配置？",
+      title: onlyTypes ? "仅保存平台影像类型？" : "保存设备配置？",
       width: 560,
       okText: "确认保存",
       cancelText: "继续编辑",
       okButtonProps: { danger: review.destructive },
-      content: <div className="config-save-summary"><p>{review.changes.length ? review.changes.join("；") : "将核对当前源端配置"}</p>{review.warnings.length ? <Alert type="warning" showIcon title="配置提示" description={review.warnings.join("；")} /> : null}<p>只有原生配置变化才会写入数据源。源端保存不代表设备已经应用。</p></div>,
+      content: <div className="config-save-summary"><p>{review.changes.length ? review.changes.join("；") : "将核对当前源端配置"}</p>{review.warnings.length ? <Alert type="warning" showIcon title="配置提示" description={review.warnings.join("；")} /> : null}{!onlyTypes && <p>只有原生配置变化才会写入数据源。源端保存不代表设备已经应用。</p>}</div>,
       onOk: () => finish(true),
       onCancel: () => finish(false),
       afterClose: () => finish(false),
@@ -1043,6 +1065,7 @@ function DeviceDetailPanel({
     ...(device.device_type==="gateway" ? [{ key:"nodes",label:"节点管理",children:<AdminDeviceNodes device={device} onData={openData} onHistory={()=>setDetailParams({tab:"data",node:"",node_scope:"history"})} onConfig={(index,kind)=>setDetailParams({tab:"configuration",node_index:String(index),config_tab:kind??"sensor",node:`gateway:${device.id}:node:${index}`})} onTopology={device.source_family!=="lorawan_v2"?()=>onOpen("child"):undefined}/> }] : []),
     ...(isCarbon ? [{key:"carbon",label:"节点与状态",children:carbonManagement}] : []),
     { key: "data", destroyOnHidden:isCamera, label: isCamera?"视频预览":"数据查看", children: isCamera?<AdminDeviceCamera deviceId={String(device.id)} onEdit={()=>onOpen("camera-edit")}/>:isCarbon?<AdminDeviceCarbon deviceId={String(device.id)} onExport={()=>setActiveTab("exports")}/>:<AdminDeviceData device={device} nodeKey={dataNodeKey} onNodeChange={setDataNodeKey} onExport={()=>setActiveTab("exports")}/> },
+    {key:"images",label:"图片通道",children:<ImageChannels key={String(device.id)} device={device as unknown as import("@thcpn/api").Device}/>},
     {key:"configuration",label:"设备配置",children:<>{deviceControls}{device.source_family==="lorawan_v2"?<LoRaWANV2ConfigPanel deviceId={String(device.id)}/>:!isCamera?configuration:null}</>},
     ...(!isCamera?[{ key:"exports", label:"下载任务", children:<AdminExportsPage device={device}/> }]:[]),
     {key:"assets",label:"资产管理",children:assets},
@@ -1236,7 +1259,7 @@ function DeviceForm({
           <Input />
         </Form.Item>
         <Form.Item name="product_model_id" label="产品型号"
-          tooltip="变更型号后，沿用型号的影像类型和运维能力会随之更新。单台指定值保留。">
+          tooltip="变更型号后，沿用型号的运维能力会随之更新。单台指定值保留。">
           <ProductModelPicker catalog={catalog.data} targetKind="device" sourceFamily={family} disabled={!catalog.data}/>
         </Form.Item>
         {catalog.error && <Alert type="error" title={formatApiError(catalog.error).message}/>}
@@ -1710,6 +1733,7 @@ function ConfigApplyResult({
           </Button>
         </Space>
       </div>
+      {Boolean(response.imageResult) && <Alert type="warning" title={String(response.imageResult)}/>}
       {recoveryError && <div role="alert">{recoveryError}</div>}
       {!unchanged && <div className="sync-result-metrics">
         <div>

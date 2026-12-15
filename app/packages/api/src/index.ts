@@ -76,6 +76,7 @@ const autoCodes = new Set(["telemetry","image_capture","configurable","video_str
 export function isDerivedCapability(code: unknown) { return autoCodes.has(String(code)); }
 
 export type ImageType = Schema<"ImageType">;
+export type AdminImageChannel = Schema<"AdminImageChannel">;
 export type ImageTypeUpdate = Schema<"ImageTypeUpdate">;
 export type DataStream = Schema<"DataStream"> & { computed?: boolean };
 export type AtlasConfig = Schema<"AtlasConfig">;
@@ -1613,6 +1614,7 @@ export const api = {
       request<THCPNLatestAttributesResponse>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/attributes/latest`,
       ),
+    imageChannels: (params: Record<string, string | number>) => request<{items: AdminImageChannel[]; total: number}>(`/api/v1/admin/image-channels${queryString(params)}`),
     setImageTypes: (id: string, items: ImageTypeUpdate[]) =>
       jsonRequest<void>(`/api/v1/admin/devices/${encodeURIComponent(id)}/image-types`, "PATCH", { items }),
     deviceDataStreams: (id: string) =>

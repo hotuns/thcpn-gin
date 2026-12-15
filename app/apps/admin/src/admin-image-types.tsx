@@ -16,6 +16,7 @@ import {
   deviceCapabilityLabel,
   formatApiError,
   type Device,
+  type AdminImageChannel,
   type DataStream,
   type ImageTypeUpdate,
   type JsonRecord,
@@ -24,15 +25,23 @@ import {
 export const imageTypes = (
   ["rgb", "red", "nir", "thermal", "other", "unknown"] as const
 ).map((value) => ({ value, label: deviceCapabilityLabel(value) }));
-const choices = [{ value: "inherit", label: "沿用型号" }, ...imageTypes];
+const choices = imageTypes;
+export function recommend(name: string): Change | undefined {
+  const text = name.trim().toLowerCase().replace(/[ _-]/g, "");
+  if (/^(可见光|彩色|rgb|远景|近景|全景)(相机|摄像头)?[0-9]*$/.test(text))
+    return "rgb";
+  if (/^(近红外|nir)(相机|摄像头)?[0-9]*$/.test(text)) return "nir";
+  if (/^(红光|red)(相机|摄像头)?[0-9]*$/.test(text)) return "red";
+  if (/^(热红外|thermal)(相机|摄像头)?[0-9]*$/.test(text)) return "thermal";
+}
 type Camera = DataStream & { device: string };
 type Change = ImageTypeUpdate["image_type"];
 function source(row: Camera) {
   if (row.legacy_ndvi) return "旧 NDVI · 待确认";
-  return row.image_type_source === "stream"
-    ? "单台指定"
-    : row.image_type_source === "model"
-      ? "型号默认"
+  return row.review_required
+    ? "待复核"
+    : row.image_type_source === "stream"
+      ? "单独登记"
       : "未登记";
 }
 async function cameraRows(devices: JsonRecord[]) {
@@ -53,16 +62,23 @@ async function cameraRows(devices: JsonRecord[]) {
 
 export function ImageTypeEditor({
   devices,
+  selectedChannels,
+  suggest,
   onClose,
 }: {
   devices: JsonRecord[];
+  selectedChannels?: AdminImageChannel[];
+  suggest?: boolean;
   onClose: () => void;
 }) {
   const query = useQuery({
     queryKey: ["admin", "image-editor", ...devices.map((d) => d.id)],
-    queryFn: () => cameraRows(devices.filter((d) =>
-      !Array.isArray(d.features) || d.features.includes("media"),
-    )),
+    queryFn: () =>
+      cameraRows(
+        devices.filter(
+          (d) => !Array.isArray(d.features) || d.features.includes("media"),
+        ),
+      ),
     gcTime: 0,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -70,17 +86,51 @@ export function ImageTypeEditor({
   });
   const client = useQueryClient();
   const [selected, setSelected] = useState<React.Key[]>([]);
-  const [draft, setDraft] = useState<Record<string, Change>>({});
+  const [draft, setDraft] = useState<Record<string, Change>>(() =>
+    suggest
+      ? Object.fromEntries(
+          (selectedChannels ?? []).map((c) => [c.id, recommend(c.name)!]),
+        )
+      : {},
+  );
+  const [pairs, setPairs] = useState<Record<string, string>>({});
   const [review, setReview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState("");
-  const rows = query.data ?? [];
+  const initial = new Map(selectedChannels?.map((c) => [c.id, c]));
+  const rows = (query.data ?? []).filter(
+    (s) => !selectedChannels || initial.has(s.id),
+  );
+  const stale =
+    selectedChannels &&
+    (rows.length !== selectedChannels.length ||
+      rows.some((r) => {
+        const old = initial.get(r.id)!;
+        return (
+          old.name !== r.name ||
+          old.code !== r.code ||
+          old.image_type !== r.image_type ||
+          old.review_required !== !!r.review_required ||
+          old.image_type_source !== r.image_type_source ||
+          old.paired_nir_id !== r.paired_nir_id
+        );
+      }));
   const pending = rows.filter(
     (s) =>
-      draft[s.id] &&
-      draft[s.id] !==
-        (s.image_type_source === "stream" ? s.image_type : "inherit"),
+      (draft[s.id] && (draft[s.id] !== s.image_type || s.review_required)) ||
+      ((draft[s.id] ?? s.image_type) === "red" &&
+        pairs[s.id] !== undefined &&
+        pairs[s.id] !== (s.paired_nir_id ?? "")),
   );
+  const pairOptions = (s: Camera) =>
+    (query.data ?? [])
+      .filter(
+        (o) =>
+          o.device_id === s.device_id &&
+          (draft[o.id] ?? o.image_type) === "nir" &&
+          (!o.review_required || draft[o.id]),
+      )
+      .map((o) => ({ value: o.id, label: o.name + " · " + o.code }));
   const affected = new Set(pending.map((s) => s.device_id));
   const save = async () => {
     setSaving(true);
@@ -95,7 +145,15 @@ export function ImageTypeEditor({
             streams.map((s) => ({
               stream_id: s.id,
               code: s.code,
-              image_type: draft[s.id],
+              image_type: draft[s.id] ?? s.image_type!,
+              previous_name: s.name,
+              ...((draft[s.id] ?? s.image_type) === "red" &&
+              pairs[s.id] !== undefined
+                ? {
+                    paired_nir_id: pairs[s.id],
+                    previous_paired_nir_id: s.paired_nir_id ?? "",
+                  }
+                : {}),
               previous_type: s.image_type!,
               previous_source: s.image_type_source!,
             })),
@@ -107,6 +165,7 @@ export function ImageTypeEditor({
       }
       if (saved.length)
         await Promise.all([
+          client.invalidateQueries({ queryKey: ["admin", "image-channels"] }),
           client.invalidateQueries({ queryKey: ["admin", "devices"] }),
           client.invalidateQueries({ queryKey: ["admin", "device"] }),
         ]);
@@ -116,6 +175,7 @@ export function ImageTypeEditor({
       }
       setResult(`已保存 ${saved.length} 个通道。失败：${errors.join("；")}`);
       setDraft({});
+      setPairs({});
       setReview(false);
       setSelected([]);
       await query.refetch();
@@ -126,7 +186,7 @@ export function ImageTypeEditor({
   return (
     <Modal
       open
-      width={920}
+      width={1100}
       title={review ? "确认影像类型" : "编辑影像类型"}
       onCancel={() => {
         if (!saving) onClose();
@@ -143,7 +203,9 @@ export function ImageTypeEditor({
           </Button>
           <Button
             type="primary"
-            disabled={!pending.length || query.isFetching || query.isError}
+            disabled={
+              !!stale || !pending.length || query.isFetching || query.isError
+            }
             loading={saving}
             onClick={() => (review ? void save() : setReview(true))}
           >
@@ -159,7 +221,16 @@ export function ImageTypeEditor({
           action={<Button onClick={() => void query.refetch()}>重试</Button>}
         />
       )}
+      {stale && query.isSuccess && (
+        <Alert type="warning" title="通道已变化，请关闭并刷新列表后重新核对" />
+      )}
       {result && <Alert type="warning" title={result} />}
+      {suggest && !review && (
+        <Alert
+          type="info"
+          title="推荐仅依据通道名称，请核对照片和实际波段。可见光彩照与专用红光不能互换。"
+        />
+      )}
       {review ? (
         <Alert
           type="warning"
@@ -184,6 +255,25 @@ export function ImageTypeEditor({
               setSelected([]);
             }}
           />
+          {rows.some((r) => r.review_required) && (
+            <Button
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  ...Object.fromEntries(
+                    rows
+                      .filter(
+                        (r) => r.review_required && selected.includes(r.id),
+                      )
+                      .map((r) => [r.id, r.image_type!]),
+                  ),
+                }))
+              }
+              disabled={!selected.length}
+            >
+              确认已选原分类
+            </Button>
+          )}
           <Button
             type="link"
             disabled={!selected.length}
@@ -204,7 +294,7 @@ export function ImageTypeEditor({
           showSizeChanger: false,
         }}
         dataSource={review ? pending : rows}
-        scroll={{ x: 720 }}
+        scroll={{ x: 960 }}
         locale={{ emptyText: "没有启用的图片通道" }}
         rowSelection={
           review
@@ -243,21 +333,44 @@ export function ImageTypeEditor({
           },
           { title: "来源", render: (_, s) => source(s) },
           {
+            title: "使用中任务",
+            hidden: !selectedChannels,
+            render: (_, s) => initial.get(s.id)?.task_count,
+          },
+          {
+            title: "近红外配对",
+            width: 190,
+            render: (_, s) => {
+              if ((draft[s.id] ?? s.image_type) !== "red") return "—";
+              const id = pairs[s.id] ?? s.paired_nir_id;
+              const options = pairOptions(s);
+              return review ? (
+                (options.find((o) => o.value === id)?.label ?? "未配对")
+              ) : (
+                <Select
+                  style={{ width: "100%" }}
+                  placeholder="可选"
+                  allowClear
+                  options={options}
+                  value={id || undefined}
+                  onChange={(v) =>
+                    setPairs((prev) => ({ ...prev, [s.id]: v ?? "" }))
+                  }
+                />
+              );
+            },
+          },
+          {
             title: "调整为",
             width: 165,
             render: (_, s) =>
               review ? (
-                choices.find((c) => c.value === draft[s.id])?.label
+                deviceCapabilityLabel(draft[s.id] ?? s.image_type)
               ) : (
                 <Select
                   style={{ width: "100%" }}
                   options={choices}
-                  value={
-                    draft[s.id] ??
-                    (s.image_type_source === "stream"
-                      ? s.image_type
-                      : "inherit")
-                  }
+                  value={draft[s.id] ?? s.image_type}
                   onChange={(v: Change) =>
                     setDraft((old) => ({ ...old, [s.id]: v }))
                   }

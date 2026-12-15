@@ -11,7 +11,6 @@ import (
 
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/db/sqlc"
-	"thcpn-gin/internal/imagery"
 )
 
 type ProductSeries struct {
@@ -27,17 +26,16 @@ type ProductSeries struct {
 }
 
 type ProductModel struct {
-	OperationDefaults map[string]bool   `json:"operation_defaults,omitempty"`
-	ImageDefaults     map[string]string `json:"image_defaults,omitempty"`
-	ID                uuid.UUID         `json:"id"`
-	SeriesID          uuid.UUID         `json:"series_id"`
-	Code              string            `json:"code"`
-	NameZH            string            `json:"name_zh"`
-	NameEN            string            `json:"name_en"`
-	SourceFamily      string            `json:"source_family"`
-	Status            string            `json:"status"`
-	SortOrder         int               `json:"sort_order"`
-	SystemDefined     bool              `json:"system_defined"`
+	OperationDefaults map[string]bool `json:"operation_defaults,omitempty"`
+	ID                uuid.UUID       `json:"id"`
+	SeriesID          uuid.UUID       `json:"series_id"`
+	Code              string          `json:"code"`
+	NameZH            string          `json:"name_zh"`
+	NameEN            string          `json:"name_en"`
+	SourceFamily      string          `json:"source_family"`
+	Status            string          `json:"status"`
+	SortOrder         int             `json:"sort_order"`
+	SystemDefined     bool            `json:"system_defined"`
 }
 
 type ProductCatalog struct {
@@ -98,7 +96,7 @@ func (s *Service) ProductCatalog(ctx context.Context, includeInactive bool) (Pro
 		return result, err
 	}
 
-	modelsQuery := `SELECT m.id, m.series_id, m.code, m.name_zh, m.name_en, m.source_family, m.status, m.sort_order, m.system_defined, COALESCE((SELECT jsonb_object_agg(stream_code,image_type) FROM product_image_defaults WHERE model_id=m.id),'{}'::jsonb), COALESCE((SELECT jsonb_object_agg(capability_code,enabled) FROM product_operation_defaults WHERE model_id=m.id),'{}'::jsonb)
+	modelsQuery := `SELECT m.id, m.series_id, m.code, m.name_zh, m.name_en, m.source_family, m.status, m.sort_order, m.system_defined, COALESCE((SELECT jsonb_object_agg(capability_code,enabled) FROM product_operation_defaults WHERE model_id=m.id),'{}'::jsonb)
 		FROM product_models m
 		JOIN product_series s ON s.id = m.series_id`
 	if !includeInactive {
@@ -112,7 +110,7 @@ func (s *Service) ProductCatalog(ctx context.Context, includeInactive bool) (Pro
 	defer modelRows.Close()
 	for modelRows.Next() {
 		var item ProductModel
-		if err := modelRows.Scan(&item.ID, &item.SeriesID, &item.Code, &item.NameZH, &item.NameEN, &item.SourceFamily, &item.Status, &item.SortOrder, &item.SystemDefined, &item.ImageDefaults, &item.OperationDefaults); err != nil {
+		if err := modelRows.Scan(&item.ID, &item.SeriesID, &item.Code, &item.NameZH, &item.NameEN, &item.SourceFamily, &item.Status, &item.SortOrder, &item.SystemDefined, &item.OperationDefaults); err != nil {
 			return result, err
 		}
 		result.Models = append(result.Models, item)
@@ -330,22 +328,6 @@ func (s *Service) UpsertProductModel(ctx context.Context, item ProductModel) (Pr
 				return ProductModel{}, apperr.New(apperr.KindInvalidArgument, "仅支持设置固件升级和设备校准")
 			}
 			if _, err := tx.Exec(ctx, "INSERT INTO product_operation_defaults(model_id,capability_code,enabled) VALUES($1,$2,$3)", item.ID, code, enabled); err != nil {
-				return ProductModel{}, err
-			}
-		}
-	}
-	if item.ImageDefaults != nil {
-		if len(item.ImageDefaults) > 256 || (len(item.ImageDefaults) > 0 && (seriesTargetKind == "node" || item.SourceFamily != "thcpn")) {
-			return ProductModel{}, apperr.New(apperr.KindInvalidArgument, "仅 THCPN 设备型号支持影像模板，最多 256 个通道")
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM product_image_defaults WHERE model_id=$1", item.ID); err != nil {
-			return ProductModel{}, err
-		}
-		for code, typ := range item.ImageDefaults {
-			if code == "" || strings.TrimSpace(code) != code || len(code) > 256 || !imagery.Valid(typ) {
-				return ProductModel{}, apperr.New(apperr.KindInvalidArgument, "影像模板的通道编码或类型无效")
-			}
-			if _, err := tx.Exec(ctx, "INSERT INTO product_image_defaults(model_id,stream_code,image_type) VALUES($1,$2,$3)", item.ID, code, typ); err != nil {
 				return ProductModel{}, err
 			}
 		}

@@ -30,21 +30,23 @@ const listComputedDataStreamIDsByDeviceQuery = `
 `
 
 type DataStream struct {
-	ImageType       string    `json:"image_type,omitempty"`
-	ImageTypeSource string    `json:"image_type_source,omitempty"`
-	LegacyNDVI      bool      `json:"legacy_ndvi,omitempty"`
-	Purpose         string    `json:"purpose"`
-	ID              uuid.UUID `json:"id"`
-	DeviceID        uuid.UUID `json:"device_id"`
-	Code            string    `json:"code"`
-	Name            string    `json:"name"`
-	Type            string    `json:"type"`
-	Unit            *string   `json:"unit,omitempty"`
-	Status          string    `json:"status"`
-	CreatedBy       uuid.UUID `json:"created_by"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
-	Computed        bool      `json:"computed"`
+	ImageType       string     `json:"image_type,omitempty"`
+	ImageTypeSource string     `json:"image_type_source,omitempty"`
+	PairedNIR       *uuid.UUID `json:"paired_nir_id,omitempty"`
+	ReviewRequired  bool       `json:"review_required,omitempty"`
+	LegacyNDVI      bool       `json:"legacy_ndvi,omitempty"`
+	Purpose         string     `json:"purpose"`
+	ID              uuid.UUID  `json:"id"`
+	DeviceID        uuid.UUID  `json:"device_id"`
+	Code            string     `json:"code"`
+	Name            string     `json:"name"`
+	Type            string     `json:"type"`
+	Unit            *string    `json:"unit,omitempty"`
+	Status          string     `json:"status"`
+	CreatedBy       uuid.UUID  `json:"created_by"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	Computed        bool       `json:"computed"`
 }
 
 type CreateInput struct {

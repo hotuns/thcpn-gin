@@ -608,6 +608,7 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
                 deviceId={targetType === "device" ? targetId : sourceDevices[slot.code] ?? ""}
                 nodeKey={targetType === "device" ? targetNodeKey : sourceNodes[slot.code] ?? ""}
                 streamId={sourceStreams[slot.code] ?? ""}
+                redId={ndvi ? sourceStreams.red : undefined}
                 showDevice={targetType === "site"}
                 onDevice={(value) => {
                   setSourceDevices((current) => ({ ...current, [slot.code]: value }));
@@ -616,6 +617,10 @@ function CreateProcessingTask({ workspaceId, plans }: { workspaceId: string; pla
                 onNode={(value) => setSourceNodes((current) => ({ ...current, [slot.code]: value }))}
                 onStream={(value, label) => {
                   if (slot.code === slots[0]?.code) setRoi(undefined);
+                  if(ndvi && slot.code==="red" && sourceStreams.red && sourceStreams.red!==value){
+                    setSourceStreams(current=>({...current,nir:""}));
+                    setSourceConfigs(current=>({...current,nir:{}}));
+                  }
                   setStreamNames(current => ({ ...current, [slot.code]: label ?? "" }));
                   setSourceStreams((current) => ({ ...current, [slot.code]: value }));
                   setSourceConfigs((current) => ({ ...current, [slot.code]: {} }));
@@ -738,7 +743,7 @@ function InputBinding({
   devices,
   deviceId,
   nodeKey,
-  streamId,
+  streamId, redId,
   showDevice = true,
   onDevice,
   onNode,
@@ -751,6 +756,7 @@ function InputBinding({
   deviceId: string;
   nodeKey: string;
   streamId: string;
+  redId?:string;
   showDevice?: boolean;
   onDevice: (value: string) => void;
   onNode: (value: string) => void;
@@ -775,7 +781,8 @@ function InputBinding({
   const allowed = matches.find(m => m.device_id === selection.effectiveDeviceId)?.streams[slot.code];
   const streams = selection.streams.filter(stream => !planId || allowed?.includes(stream.id));
   const showNodeSelect = showDevice && selection.isGateway;
-  const singleStream = streams.length === 1 && !streams[0].legacy_ndvi ? streams[0] : undefined;
+  const pair = slot.code==="nir" && redId ? selection.streams.find(s=>s.id===redId)?.paired_nir_id : undefined;
+  const singleStream = pair ? streams.find(s=>s.id===pair) : streams.length === 1 && !streams[0].legacy_ndvi ? streams[0] : undefined;
   useEffect(() => {
     if (!streamId && singleStream && !selection.streamsLoading && !selection.streamsError) {
       onStream(singleStream.id, singleStream.name);
