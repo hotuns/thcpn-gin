@@ -367,6 +367,21 @@
   padding: 32px var(--page-gutter) 48px;
 }
 .platform-shell .page::before { display: none; }
+.platform-icp-footer {
+  padding-top: 16px;
+  text-align: center;
+  font-size: var(--font-size-caption);
+}
+.platform-icp-footer a {
+  display: inline-block;
+  padding-block: 6px;
+  color: var(--muted);
+  text-underline-offset: 3px;
+}
+.platform-icp-footer a:is(:hover, :focus-visible) {
+  color: var(--ink);
+  text-decoration: underline;
+}
 .platform-shell .page-header {
   align-items: center;
   margin-bottom: 24px;

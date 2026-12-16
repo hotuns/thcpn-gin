@@ -46,6 +46,7 @@ import {
   TooltipTrigger
 } from "../shared/ui";
 import { OnboardingTour } from "./onboarding-tour";
+import { IcpFooter } from "./icp-footer";
 import { findPlatformRoute, platformBreadcrumbs } from "./platform-routes";
 import { restoreScroll, useNavigationSource, usePlatformReturn, type PlatformOutletContext } from "./platform-navigation";
 import { RequestErrorToasts } from "./request-error-toasts";
@@ -300,6 +301,7 @@ export function Shell() {
         <ConnectionStatus />
         <main id="main-content" className="page" tabIndex={-1}>
           <Outlet context={{ openGuide: () => setOnboardingSession(current => current + 1), exitEditorForWorkspace } satisfies PlatformOutletContext} />
+          {route?.key === "overview" && <IcpFooter />}
         </main>
       </div>
       {isMobile && !focusedPage && !keyboardOpen && <MobileNavigation />}

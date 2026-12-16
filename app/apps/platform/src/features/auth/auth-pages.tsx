@@ -10,6 +10,7 @@ import { Brand, Button, Input, Switch } from "../../shared/ui";
 import { LanguageSwitcher, useLocale } from "@thcpn/i18n";
 import { LoginVisualCarousel } from "./login-visual-carousel";
 import { platformEdition } from "../../app/edition";
+import { IcpFooter } from "../../app/icp-footer";
 
 export const validPassword = (value: string) => {
   const bytes = new TextEncoder().encode(value).length;
@@ -464,6 +465,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
           ) : null}
         </div>
       </section>
+      <IcpFooter />
     </div>
   );
 }
