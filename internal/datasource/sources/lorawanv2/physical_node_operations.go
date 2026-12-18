@@ -63,7 +63,9 @@ func (s *Service) OperatePhysicalNode(ctx context.Context, id, actor uuid.UUID, 
 	default:
 		return result, apperr.New(apperr.KindInvalidArgument, "unknown node operation")
 	}
-	if (input.Action == "bind" || input.Action == "replace") && (input.NodeIndex < 1 || input.NodeIndex > 254) {
+	// Older unbind callers supplied only the SN. New callers also pin the selected index.
+	checkIndex := input.Action == "bind" || input.Action == "replace" || (input.Action == "unbind" && input.NodeIndex != 0)
+	if checkIndex && (input.NodeIndex < 1 || input.NodeIndex > 254) {
 		return result, apperr.New(apperr.KindInvalidArgument, "node_index must be between 1 and 254")
 	}
 	if input.Action == "unbind" {
@@ -74,7 +76,11 @@ func (s *Service) OperatePhysicalNode(ctx context.Context, id, actor uuid.UUID, 
 		found := false
 		for _, n := range nodes.Data {
 			if n.SN == input.SN {
+				if checkIndex && (n.NodeIndex == nil || *n.NodeIndex != input.NodeIndex) {
+					return result, apperr.New(apperr.KindConflict, "节点序号已变更，未执行解绑，请刷新核对")
+				}
 				found = true
+				break
 			}
 		}
 		if !found {
@@ -104,6 +110,9 @@ func (s *Service) OperatePhysicalNode(ctx context.Context, id, actor uuid.UUID, 
 	}
 	result.Status = "completed"
 	result.Message = "节点登记与绑定已完成，不发送硬件指令；同一网关、序号的名称、坐标、配置与历史数据保留。"
+	if input.Action == "unbind" {
+		result.Message = "节点已解绑并暂停自动绑定，原序号的名称、坐标、配置及历史数据已保留。"
+	}
 	if syncErr != nil {
 		result.Status = "partial"
 		result.Message = "源端已接受，平台同步失败。请刷新核对，不要重复提交。"

@@ -1,11 +1,17 @@
 import { confirmManualSync } from "./manual-sync-confirm";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Alert, App, AutoComplete, Button, Descriptions, Drawer, Dropdown, Form, Input, InputNumber, Modal, Segmented, Space, Typography } from "antd";
 import { api, formatApiError, formatApiErrorText, type GatewayNode, type JsonRecord } from "@thcpn/api";
 
 type Action = "create" | "bind" | "replace";
+export function refreshGatewayNodes(client: QueryClient, deviceId: string) {
+  return client.invalidateQueries({ predicate: ({queryKey}) => queryKey[0] === "admin" && (
+    queryKey.includes(deviceId) || queryKey[1] === "devices" || queryKey.includes("node-inventory") || queryKey.includes("node-gateways")
+  ) });
+}
+
 export function GatewayNodeActions({ deviceId, node, onDetails, onConfig }: { deviceId: string; node?: GatewayNode; onDetails?: () => void; onConfig?: (index: number, kind: "sensor" | "time") => void }) {
   const client = useQueryClient(); const { modal, message } = App.useApp(); const [form] = Form.useForm();
   const [action, setAction] = useState<Action | null>(null);
@@ -13,7 +19,6 @@ export function GatewayNodeActions({ deviceId, node, onDetails, onConfig }: { de
   const index = node?.target.kind === "gateway_node" ? node.target.node_index : undefined;
   const context = useQuery({ queryKey: ["admin", deviceId, "node-action-context"], queryFn: () => api.admin.deviceLoRaWANV2Context(deviceId), enabled: action === "create" });
   const inventory = useQuery({ queryKey: ["admin", deviceId, "node-action-stock"], queryFn: () => api.admin.physicalNodes(deviceId, { inventory: true, bound: false, page_size: 50 }), enabled: action === "bind" || action === "replace" });
-  const refresh = () => client.invalidateQueries({ predicate: q => q.queryKey[0] === "admin" && (q.queryKey.includes(deviceId) || q.queryKey.includes("devices") || q.queryKey.includes("node-inventory")) });
   const open = (next: Action) => { setFeedback(null); form.resetFields(); form.setFieldsValue({ node_index: index }); setAction(next); };
   const execute = async (input: JsonRecord, create = false) => {
     if(input.action === "reconcile" && !await confirmManualSync({scope:"重新读取本网关节点安装关系、配置和指标，更新平台记录。"})) return;
@@ -24,7 +29,7 @@ export function GatewayNodeActions({ deviceId, node, onDetails, onConfig }: { de
       setFeedback({ type: partial ? "warning" : "success", text: String(result.message) });
       if(partial)void message.warning(String(result.message),8);else void message.success(String(result.message));
       setAction(null);
-      await refresh();
+      await refreshGatewayNodes(client, deviceId);
     } catch (error) { void message.error(formatApiErrorText(error));setFeedback({ type: "error", text: `${formatApiError(error).message}。请刷新核对当前关系后再操作。` }); }
     finally { setBusy(false); }
   };
@@ -32,7 +37,7 @@ export function GatewayNodeActions({ deviceId, node, onDetails, onConfig }: { de
     const values = await form.validateFields(); if (!action) return;
     modal.confirm({ title: action === "replace" ? "确认更换节点" : action === "create" ? "确认新建并安装节点" : "确认安装节点", content: `${action === "replace" ? `将 ${node?.node_sn} 更换为 ${values.sn}` : `将 ${values.sn} 安装`}，沿用序号 ${values.node_index}，保留原名称、坐标、配置及该序号的历史数据；此操作不向硬件发送新指令。`, onOk: () => execute({ action: action === "create" ? "register" : action, sn: values.sn, node_index: values.node_index }, action === "create") });
   };
-  const unbind = () => modal.confirm({ title: "确认解绑节点", content: `将 ${node?.node_sn} 从网关序号 ${index} 解绑。历史和配置保留，后续配置不再下发；这不是停止硬件采集命令。`, okText: "确认解绑", okButtonProps: { danger: true }, onOk: () => execute({ action: "unbind", sn: node?.node_sn }) });
+  const unbind = () => modal.confirm({ title: "确认解绑节点", content: `将 ${node?.node_sn} 从网关序号 ${index} 解绑。历史和配置保留，不会停止硬件采集。该节点在所有网关的自动绑定将暂停，可通过「恢复自动绑定」解除保护。`, okText: "确认解绑", okButtonProps: { danger: true }, onOk: () => execute({ action: "unbind", sn: node?.node_sn, node_index: index }) });
   const feedbackView = feedback && <Alert type={feedback.type} title={feedback.text} closable onClose={() => setFeedback(null)} />;
   return <Space orientation="vertical" size={4}>
     {!node ? <Button type="primary" disabled={busy} onClick={() => open("create")}>添加节点</Button> : <Dropdown trigger={["click"]} menu={{ items: [

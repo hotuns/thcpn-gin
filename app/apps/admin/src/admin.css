@@ -125,25 +125,97 @@
 .admin-search input { width: 100%; height: 36px; color: var(--ink); background: transparent; border: 0; outline: 0; }
 .admin-feedback { padding: 10px 16px; color: #155d3d; background: var(--green-soft); border-bottom: 1px solid #cce8d7; font-size: var(--font-size-small); }
 .admin-device-filters { min-height: 64px; display: grid; grid-template-columns: minmax(260px,1fr) repeat(4,minmax(130px,.3fr)) auto; align-items: center; gap: 9px; padding: 12px 16px; border-bottom: 1px solid var(--soft-line); }
-.admin-device-filters.admin-device-list-filters { display: flex; flex-wrap: wrap; }
-.admin-device-list-filters > .ant-input-search { flex: 1 1 240px; min-width: 0; width: auto; }
-.admin-device-list-filters > .ant-select { min-width: 128px; }
-@media (min-width: 768px) {
-  .admin-device-list-filters > .admin-device-product-filter { flex: none; width: clamp(240px, 20vw, 320px); max-width: 100%; }
+:root {
+  --acc-expand: 250ms;
+  --acc-collapse: 250ms;
+  --acc-chevron: 250ms;
+  --acc-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
-.admin-device-list-filters > .admin-device-sort { min-width: 172px; }
+
+/* grid-template-rows 0fr → 1fr gives a clean height animation
+   with no JS measurement; the inner element clips overflow. */
+.t-acc-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--acc-collapse) var(--acc-ease);
+}
+.t-acc[data-open="true"] .t-acc-panel {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--acc-expand) var(--acc-ease);
+}
+.t-acc-panel-inner {
+  overflow: hidden;
+  opacity: 0;
+  filter: blur(2px);
+  transition:
+    opacity var(--acc-collapse) var(--acc-ease),
+    filter var(--acc-collapse) var(--acc-ease);
+}
+.t-acc[data-open="true"] .t-acc-panel-inner {
+  opacity: 1;
+  filter: blur(0);
+  transition:
+    opacity var(--acc-expand) var(--acc-ease),
+    filter var(--acc-expand) var(--acc-ease);
+}
+/* Flip the chevron vertically to turn the "v" into a "^".
+   scaleY(-1) about the centre passes through a flat line at
+   the midpoint (same look as a `d:` path morph) but animates
+   in every browser, unlike CSS `d:` morphing (Chromium only).
+   The chevron path is symmetric about the 16x16 viewBox
+   centre, so the flip lands exactly on the "^"; non-scaling
+   -stroke keeps the stroke width constant through the flip. */
+.t-acc-chevron {
+  display: inline-flex;
+  transform: scaleY(1);
+  transform-origin: center;
+  transition: transform var(--acc-chevron) var(--acc-ease);
+}
+.t-acc-chevron path { vector-effect: non-scaling-stroke; }
+.t-acc[data-open="true"] .t-acc-chevron {
+  transform: scaleY(-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-acc-panel, .t-acc-panel-inner, .t-acc-chevron {
+    transition: none !important;
+  }
+}
+
+.device-inventory-search { container-type: inline-size; padding: 0 0 14px; border-bottom: 1px solid var(--soft-line); }
+.admin-device-categories + .device-inventory-search { padding-top: 16px; }
+.device-inventory-main-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(256px, 29%) auto; align-items: center; gap: 12px; }
+.device-inventory-extra-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr)); gap: 12px; padding: 12px 2px 2px; }
+.device-inventory-search .ant-select, .device-inventory-search .ant-input-search { width: 100%; min-width: 0; }
+.device-inventory-search .device-search-field > .ant-select { flex: 0 0 132px; }
+.device-inventory-search .device-search-field > .ant-input-search { flex: 1; }
+.device-inventory-toolbar { padding-block: 12px; }
+.device-inventory-toolbar .admin-device-sort { width: 196px; }
+.inventory-column-option { min-height: 36px; border-bottom: 1px solid var(--soft-line); }
+.inventory-column-option .ant-checkbox-wrapper { flex: 1; }
+.inventory-column-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 12px 8px; }
+@container (max-width: 800px) {
+  .device-inventory-main-filters { grid-template-columns: minmax(0, 1fr) auto; }
+  .device-inventory-main-filters > .device-search-field { grid-column: 1 / -1; }
+}
+@container (max-width: 450px) {
+  .device-inventory-main-filters { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}
 .admin-device-categories { min-width: 0; padding: 0 16px; }
 .admin-device-categories .ant-tabs-nav { margin-bottom: 0; }
 .admin-device-categories .ant-tag { margin-inline-end: 0; }
 .admin-device-batch-toolbar { min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: #f3f8fe; border-bottom: 1px solid #cfe0f2; }
 .admin-device-batch-toolbar > strong { color: var(--blue-dark); font-size: var(--font-size-small); white-space: nowrap; }
-.admin-device-detail { overflow: hidden; }
+.admin-device-detail { --device-tab-inset: 18px; overflow: hidden; }
+@media (max-width: 680px) { .admin-device-detail { --device-tab-inset: 12px; } }
 .admin-device-detail-summary { display: grid; grid-template-columns: 1.4fr repeat(3,minmax(130px,.7fr)); border-bottom: 1px solid var(--soft-line); }
 .admin-device-detail-summary > div { min-width: 0; display: grid; gap: 6px; padding: 16px 18px; border-right: 1px solid var(--soft-line); }
 .admin-device-detail-summary > div:last-child { border-right: 0; }
 .admin-device-detail-summary span { color: var(--muted); font-size: var(--font-size-caption); }
 .admin-device-detail-summary strong { overflow: hidden; color: var(--ink); font-size: var(--font-size-small); text-overflow: ellipsis; white-space: nowrap; }
-.admin-device-detail-tabs > .ant-tabs-nav { margin: 0; padding: 0 18px; }
+.admin-device-detail-tabs > .ant-tabs-nav { margin: 0; padding: 0 var(--device-tab-inset); }
+.admin-device-subtabs > .ant-tabs-nav,
+.admin-device-subtab-body { padding-inline: var(--device-tab-inset); }
 .admin-device-detail-tabs > .ant-tabs-content-holder { background: var(--panel); }
 .admin-device-detail-content { display: grid; gap: 0; }
 .admin-claim-credential {
@@ -332,7 +404,7 @@
 @media (max-width: 680px) { .admin-list-toolbar { align-items: stretch; flex-direction: column; } .admin-search { width: 100%; } }
 @media (max-width: 680px) { .admin-shortcuts { grid-template-columns: 1fr; } }
 @media (max-width: 980px) { .admin-device-filters { grid-template-columns: repeat(2,minmax(0,1fr)); } .admin-device-filters .admin-search { width: 100%; grid-column: 1 / -1; } .admin-device-detail-summary { grid-template-columns: repeat(2,minmax(0,1fr)); } .admin-device-detail-summary > div:nth-child(2) { border-right: 0; } .admin-attribute-grid { grid-template-columns: 1fr 1fr; } .admin-attribute-grid > div:nth-child(2) { border-right: 0; } .admin-attribute-grid > div:nth-child(n+3) { border-top: 1px solid var(--soft-line); } }
-@media (max-width: 680px) { .admin-device-filters { grid-template-columns: 1fr; } .admin-device-filters .admin-search { grid-column: auto; } .drawer-grid, .config-context > div { grid-template-columns: 1fr; } .config-context span { border-right: 0; } .config-context span:nth-last-child(2) { border-bottom: 1px solid var(--soft-line); } .admin-device-detail-summary { grid-template-columns: 1fr; } .admin-device-detail-summary > div { border-right: 0; } .admin-device-detail-tabs > .ant-tabs-nav { padding: 0 12px; } .admin-detail-section { padding: 16px 12px; } .admin-detail-section-head, .admin-log-entry { align-items: stretch; flex-direction: column; } .admin-detail-section-head .ant-space { width: 100%; flex-wrap: wrap; } .admin-attribute-grid { grid-template-columns: 1fr; } .admin-attribute-grid > div { border-right: 0; border-top: 1px solid var(--soft-line); } .admin-attribute-grid > div:first-child { border-top: 0; } .admin-latest-event { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 680px) { .admin-device-filters { grid-template-columns: 1fr; } .admin-device-filters .admin-search { grid-column: auto; } .drawer-grid, .config-context > div { grid-template-columns: 1fr; } .config-context span { border-right: 0; } .config-context span:nth-last-child(2) { border-bottom: 1px solid var(--soft-line); } .admin-device-detail-summary { grid-template-columns: 1fr; } .admin-device-detail-summary > div { border-right: 0; } .admin-detail-section { padding: 16px 12px; } .admin-detail-section-head, .admin-log-entry { align-items: stretch; flex-direction: column; } .admin-detail-section-head .ant-space { width: 100%; flex-wrap: wrap; } .admin-attribute-grid { grid-template-columns: 1fr; } .admin-attribute-grid > div { border-right: 0; border-top: 1px solid var(--soft-line); } .admin-attribute-grid > div:first-child { border-top: 0; } .admin-latest-event { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 680px) { .admin-device-batch-toolbar { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 680px) { .sync-result-metrics, .sync-node-list { grid-template-columns: 1fr; } .sync-result-metrics > div { border-right: 0; border-bottom: 1px solid var(--soft-line); } }
 @media (max-width: 900px) { .config-form-grid-4, .metric-editor-fields { grid-template-columns: repeat(2,minmax(0,1fr)); } .schedule-editor-row { grid-template-columns: 1fr 1fr; } .schedule-editor-row > div:first-child { grid-column: 1 / -1; } .schedule-range-mode { width: 100%; } }

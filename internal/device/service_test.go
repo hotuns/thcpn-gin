@@ -69,7 +69,7 @@ func TestCapabilityValidation(t *testing.T) {
 }
 
 func TestDeviceStatusValidation(t *testing.T) {
-	for _, status := range []string{"active", "disabled", "retired"} {
+	for _, status := range []string{"active", "disabled"} {
 		if !isValidDeviceStatus(status) {
 			t.Fatalf("expected %q to be valid", status)
 		}

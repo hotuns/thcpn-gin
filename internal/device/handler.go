@@ -43,6 +43,7 @@ type createDeviceRequest struct {
 }
 
 type updateDeviceRequest struct {
+	StatusReason      string    `json:"status_reason"`
 	HardwareSN        *string   `json:"hardware_sn"`
 	ICCID             *string   `json:"iccid"`
 	ProjectID         *string   `json:"project_id"`
@@ -107,6 +108,7 @@ type addDeviceChildRequest struct {
 }
 
 type updateDeviceLifecycleRequest struct {
+	ReturnToStock   bool       `json:"return_to_stock"`
 	LifecycleStatus string     `json:"lifecycle_status"`
 	OccurredAt      *time.Time `json:"occurred_at"`
 	Note            string     `json:"note"`
@@ -244,6 +246,7 @@ func (h *Handler) AdminUpdate(c *gin.Context) {
 		productModelID = &parsed
 	}
 	result, err := h.service.AdminUpdate(c.Request.Context(), AdminUpdateInput{
+		StatusReason: req.StatusReason, Actor: actor.UserID,
 		HardwareSN:        req.HardwareSN,
 		ICCID:             req.ICCID,
 		DeviceID:          deviceID,
@@ -315,6 +318,7 @@ func (h *Handler) AdminUpdateLifecycle(c *gin.Context) {
 		actorType = audit.ActorSystemAdmin
 	}
 	result, err := h.service.UpdateLifecycle(c.Request.Context(), UpdateLifecycleInput{
+		ReturnToStock:   req.ReturnToStock,
 		Administrator:   actor.IsSystemAdmin,
 		DeviceID:        deviceID,
 		LifecycleStatus: req.LifecycleStatus,

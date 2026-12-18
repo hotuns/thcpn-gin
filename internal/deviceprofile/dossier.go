@@ -16,6 +16,7 @@ import (
 )
 
 type Installation struct {
+	InstallationMode string     `json:"installation_mode,omitempty"`
 	DeviceID         uuid.UUID  `json:"device_id"`
 	InstalledOn      *string    `json:"installed_on"`
 	InstallerID      *uuid.UUID `json:"installer_id,omitempty"`
@@ -35,6 +36,7 @@ type Installation struct {
 	UpdatedAt        *time.Time `json:"updated_at,omitempty"`
 }
 type InstallationInput struct {
+	InstallationMode   string                    `json:"installation_mode"`
 	ObservationStartAt *time.Time                `json:"observation_start_at"`
 	InstalledOn        *string                   `json:"installed_on"`
 	ContactName        string                    `json:"contact_name"`
@@ -53,11 +55,11 @@ type InstallationProfileInput struct {
 
 func (s *Service) Installation(ctx context.Context, id uuid.UUID, admin bool) (Installation, error) {
 	result := Installation{DeviceID: id, OpsTags: []string{}}
-	err := s.db.QueryRow(ctx, `SELECT i.installed_on::text,i.installer_id,COALESCE(a.name,''),COALESCE(i.contact_name,''),COALESCE(i.contact_phone,''),COALESCE(i.organization,''),COALESCE(i.project_name,''),COALESCE(p.name,''),COALESCE(profile.location_text,''),COALESCE(profile.description,''),i.retired_on::text,COALESCE(i.retirement_reason,''),COALESCE(i.ops_tags,'{}'::text[]),i.updated_by,i.updated_at
+	err := s.db.QueryRow(ctx, `SELECT i.installed_on::text,i.installer_id,COALESCE(a.name,''),COALESCE(i.contact_name,''),COALESCE(i.contact_phone,''),COALESCE(i.organization,''),COALESCE(i.project_name,''),COALESCE(p.name,''),COALESCE(profile.location_text,''),COALESCE(profile.description,''),i.retired_on::text,COALESCE(i.retirement_reason,''),COALESCE(i.ops_tags,'{}'::text[]),i.updated_by,i.updated_at,COALESCE(i.installation_mode,'vendor')
  FROM devices d LEFT JOIN device_installation_records i ON i.device_id=d.id LEFT JOIN system_admins a ON a.id=i.installer_id
  LEFT JOIN device_assignments da ON da.device_id=d.id AND da.status='active' LEFT JOIN projects p ON p.id=da.project_id
  LEFT JOIN device_profiles profile ON profile.device_id=d.id
- WHERE d.id=$1`, id).Scan(&result.InstalledOn, &result.InstallerID, &result.InstallerName, &result.ContactName, &result.ContactPhone, &result.Organization, &result.RecordedProject, &result.LinkedProject, &result.LocationText, &result.Description, &result.RetiredOn, &result.RetirementReason, &result.OpsTags, &result.UpdatedBy, &result.UpdatedAt)
+ WHERE d.id=$1`, id).Scan(&result.InstalledOn, &result.InstallerID, &result.InstallerName, &result.ContactName, &result.ContactPhone, &result.Organization, &result.RecordedProject, &result.LinkedProject, &result.LocationText, &result.Description, &result.RetiredOn, &result.RetirementReason, &result.OpsTags, &result.UpdatedBy, &result.UpdatedAt, &result.InstallationMode)
 	if err != nil {
 		return result, mapNotFound(err, "device not found")
 	}
@@ -67,6 +69,7 @@ func (s *Service) Installation(ctx context.Context, id uuid.UUID, admin bool) (I
 	}
 	if !admin {
 		result.InstallerID = nil
+		result.InstallationMode = ""
 		result.InstallerName = ""
 		result.ContactName = ""
 		result.ContactPhone = ""
@@ -137,16 +140,19 @@ func (s *Service) SaveInstallation(ctx context.Context, id, actor uuid.UUID, inp
 		return Installation{}, err
 	}
 	defer tx.Rollback(ctx)
-	var status string
-	if err = tx.QueryRow(ctx, "SELECT lifecycle_status FROM devices WHERE id=$1 FOR UPDATE", id).Scan(&status); err != nil {
+	var status, platform string
+	if input.InstallationMode != "" && input.InstallationMode != "self" && input.InstallationMode != "vendor" {
+		return Installation{}, apperr.New(apperr.KindInvalidArgument, "安装方式无效")
+	}
+	if err = tx.QueryRow(ctx, "SELECT lifecycle_status,status FROM devices WHERE id=$1 FOR UPDATE", id).Scan(&status, &platform); err != nil {
 		return Installation{}, mapNotFound(err, "device not found")
 	}
-	if input.Complete && status == "retired" {
-		return Installation{}, apperr.New(apperr.KindInvalidArgument, "已退役设备请先调整生命周期再完成安装")
+	if input.Complete && (status == "retired" || platform != "active") {
+		return Installation{}, apperr.New(apperr.KindInvalidArgument, "已退役或停用设备不能完成安装")
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO device_installation_records(device_id,installed_on,installer_id,contact_name,contact_phone,organization,project_name,ops_tags,updated_by)
- VALUES($1,$2,CASE WHEN $2::date IS NULL THEN NULL ELSE $3::uuid END,$4,$5,$6,$7,$8,$3)
- ON CONFLICT(device_id) DO UPDATE SET installed_on=EXCLUDED.installed_on,installer_id=COALESCE(device_installation_records.installer_id,EXCLUDED.installer_id),contact_name=EXCLUDED.contact_name,contact_phone=EXCLUDED.contact_phone,organization=EXCLUDED.organization,project_name=EXCLUDED.project_name,ops_tags=EXCLUDED.ops_tags,updated_by=$3,updated_at=now()`, id, input.InstalledOn, actor, strings.TrimSpace(input.ContactName), strings.TrimSpace(input.ContactPhone), strings.TrimSpace(input.Organization), strings.TrimSpace(input.ProjectName), tags)
+	_, err = tx.Exec(ctx, `INSERT INTO device_installation_records(device_id,installed_on,installer_id,contact_name,contact_phone,organization,project_name,ops_tags,updated_by,installation_mode)
+ VALUES($1,$2,CASE WHEN $2::date IS NULL OR $9='self' THEN NULL ELSE $3::uuid END,$4,$5,$6,$7,$8,$3,COALESCE(NULLIF($9,''),'vendor'))
+ ON CONFLICT(device_id) DO UPDATE SET installation_mode=COALESCE(NULLIF($9,''),device_installation_records.installation_mode),installed_on=EXCLUDED.installed_on,installer_id=COALESCE(device_installation_records.installer_id,CASE WHEN COALESCE(NULLIF($9,''),device_installation_records.installation_mode)='vendor' THEN EXCLUDED.installer_id END),contact_name=EXCLUDED.contact_name,contact_phone=EXCLUDED.contact_phone,organization=EXCLUDED.organization,project_name=EXCLUDED.project_name,ops_tags=EXCLUDED.ops_tags,updated_by=$3,updated_at=now()`, id, input.InstalledOn, actor, strings.TrimSpace(input.ContactName), strings.TrimSpace(input.ContactPhone), strings.TrimSpace(input.Organization), strings.TrimSpace(input.ProjectName), tags, input.InstallationMode)
 	if err != nil {
 		return Installation{}, err
 	}
@@ -163,23 +169,21 @@ func (s *Service) SaveInstallation(ctx context.Context, id, actor uuid.UUID, inp
 			return Installation{}, err
 		}
 		// System administrator identity is retained on the installation and audit records.
-		if _, err = tx.Exec(ctx, `INSERT INTO device_lifecycle_events(device_id,from_status,to_status,occurred_at,note) VALUES($1,$2,'online',now(),'完成安装')`, id, status); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO device_lifecycle_events(device_id,from_status,to_status,occurred_at,note,admin_id) VALUES($1,$2,'online',now(),'完成安装',$3)`, id, status, actor); err != nil {
 			return Installation{}, err
 		}
 	}
-	if input.Complete {
+	if input.Complete && status != "online" {
 		at := input.ObservationStartAt
-		if at == nil {
-			var existing bool
-			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM device_observation_starts WHERE device_id=$1 AND node_index=0)", id).Scan(&existing); err != nil {
-				return Installation{}, err
-			}
-			if !existing {
+		var existing bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM device_observation_starts WHERE node_index=0 AND (device_id=$1 OR device_id IN (SELECT parent_device_id FROM device_relations WHERE child_device_id=$1 AND status='active')))", id).Scan(&existing); err != nil {
+			return Installation{}, err
+		}
+		if !existing {
+			if at == nil {
 				now := time.Now().UTC()
 				at = &now
 			}
-		}
-		if at != nil {
 			if err = observation.SetTx(ctx, tx, id, actor, 0, at, "完成安装，开始正式观测"); err != nil {
 				return Installation{}, err
 			}

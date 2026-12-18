@@ -304,6 +304,7 @@ RETURNING id, device_id, capability_code, created_at;
 -- name: UpdateDeviceLifecycle :one
 UPDATE devices
 SET lifecycle_status = $2,
+    status = CASE WHEN $2::text='retired' THEN 'disabled' ELSE status END,
     lifecycle_updated_at = $3,
     updated_at = now()
 WHERE id = $1
@@ -316,13 +317,13 @@ INSERT INTO device_lifecycle_events (
     to_status,
     occurred_at,
     note,
-    actor_user_id
+    actor_user_id, admin_id
 )
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at;
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at, admin_id;
 
 -- name: ListDeviceLifecycleEvents :many
-SELECT id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at
+SELECT id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at, admin_id
 FROM device_lifecycle_events
 WHERE device_id = $1
 ORDER BY occurred_at DESC, id DESC;

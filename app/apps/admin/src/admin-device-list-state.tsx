@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type Dispatch, type Key, type SetStateAction } from "react";
 import { Outlet, useLocation, useMatch, useOutletContext } from "react-router-dom";
+import type { InventorySearchField } from "./device-inventory-search";
 
 export const deviceSortOptions = [
   { value: "created_desc", label: "创建时间：最新优先" },
@@ -8,16 +9,23 @@ export const deviceSortOptions = [
   { value: "name_desc", label: "设备名称：倒序" },
   { value: "asset_asc", label: "资产编号：正序" },
   { value: "asset_desc", label: "资产编号：倒序" },
+  { value: "source_asc", label: "采集服务 ID：正序" },
+  { value: "source_desc", label: "采集服务 ID：倒序" },
+  { value: "updated_desc", label: "更新时间：最新优先" },
+  { value: "updated_asc", label: "更新时间：最早优先" },
 ] as const;
 export type DeviceSort = typeof deviceSortOptions[number]["value"];
 
 type DeviceListView = {
   category: string;
   keyword: string;
+  searchField: InventorySearchField;
   productTermId: string;
   status: string;
   lifecycle: string;
   assignment: string;
+  inspection: string;
+  showMore: boolean;
   sort: DeviceSort;
   page: number;
   pageSize: number;
@@ -46,7 +54,8 @@ type DeviceListContext = {
 export function AdminDeviceListLayout() {
   const [view, setView] = useState<DeviceListView>({
     category: "standalone",
-    keyword: "", productTermId: "", status: "", lifecycle: "", assignment: "", sort: "created_desc",
+    searchField: "all",
+    keyword: "", productTermId: "", status: "", lifecycle: "", assignment: "", inspection: "", showMore: false, sort: "created_desc",
     page: 1, pageSize: 20, selectedRowKeys: [], expandedRowKeys: [],
   });
   const [nodeInventoryView, setNodeInventoryView] = useState<NodeInventoryView>();

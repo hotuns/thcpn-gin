@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"thcpn-gin/internal/apperr"
-	"thcpn-gin/internal/auth"
+
 	"thcpn-gin/internal/httpx"
 )
 
@@ -175,6 +175,7 @@ func (s *Service) Overview(c *gin.Context) {
 	}
 	stats := make(map[string]int)
 	var covered, checked, unknown, failed, overdue, created, recovered, open int
+	var warning, critical, working int
 	err = s.DB.QueryRow(ctx, eligible+`
  SELECT count(*),count(st.checked_at),count(*) FILTER(WHERE st.checked_at IS NOT NULL AND NOT st.schedule_known),
  count(*) FILTER(WHERE st.error<>''),count(*) FILTER(WHERE st.next_check_at < now()-interval '5 minutes')
@@ -182,107 +183,73 @@ func (s *Service) Overview(c *gin.Context) {
 	if writeError(c, err) {
 		return
 	}
-	err = s.DB.QueryRow(ctx, eligible+`
- SELECT count(*) FILTER(WHERE detected_at >= $1 AND detected_at < $2),
- count(*) FILTER(WHERE resolved_at >= $1 AND resolved_at < $2),
- count(*) FILTER(WHERE resolved_at IS NULL AND acknowledged_at IS NULL AND x.device_id IN (SELECT id FROM eligible) AND (x.kind IN ('late','missing') OR EXISTS (SELECT 1 FROM device_inspection_templates t WHERE t.id::text=split_part(x.event_key,':',2) AND t.enabled)))
- FROM device_inspection_events x`, start, start.AddDate(0, 0, 1)).Scan(&created, &recovered, &open)
+	err = s.DB.QueryRow(ctx, work+`, grouped AS (SELECT device_id,bool_or(severity='critical') red,bool_or(phase='pending') pending,bool_or(phase='working') working FROM work WHERE phase NOT IN ('inactive','resolved') GROUP BY device_id)
+ SELECT (SELECT count(*) FROM device_inspection_events WHERE detected_at >= $1 AND detected_at < $2),
+ (SELECT count(*) FROM device_inspection_events WHERE resolved_at >= $1 AND resolved_at < $2),
+ count(*) FILTER(WHERE pending),count(*) FILTER(WHERE NOT red),count(*) FILTER(WHERE red),count(*) FILTER(WHERE working) FROM grouped`, start, start.AddDate(0, 0, 1)).Scan(&created, &recovered, &open, &warning, &critical, &working)
 	if writeError(c, err) {
 		return
 	}
 	stats["eligible"], stats["checked"], stats["unknown_schedule"], stats["failed"] = covered, checked, unknown, failed
 	stats["overdue"] = overdue
+	stats["warning"], stats["critical"], stats["working"] = warning, critical, working
 	stats["new_events"], stats["resolved_events"], stats["unacknowledged"] = created, recovered, open
 	c.JSON(http.StatusOK, gin.H{"date": day, "counts": stats})
 }
 
-type Event struct {
-	ID             uuid.UUID  `json:"id"`
-	DeviceID       uuid.UUID  `json:"device_id"`
-	DeviceName     string     `json:"device_name"`
-	AssetNo        string     `json:"asset_no"`
-	Family         string     `json:"family"`
-	Kind           string     `json:"kind"`
-	Severity       string     `json:"severity"`
-	Metric         string     `json:"metric"`
-	StreamID       *uuid.UUID `json:"data_stream_id"`
-	Node           *int       `json:"node_index"`
-	Detail         string     `json:"detail"`
-	Started        time.Time  `json:"started_at"`
-	LastSeen       time.Time  `json:"last_seen_at"`
-	Resolved       *time.Time `json:"resolved_at"`
-	Acknowledged   *time.Time `json:"acknowledged_at"`
-	AcknowledgedBy string     `json:"acknowledged_by"`
-	Note           string     `json:"note"`
-}
-
+// Page device groups, never individual rows within one gateway. In history, page individual events.
 func (s *Service) Events(c *gin.Context) {
 	status := c.DefaultQuery("status", "pending")
 	switch status {
-	case "pending", "active", "all", "resolved":
+	case "pending", "active", "all", "resolved", "working", "deferred", "verifying", "inactive":
 	default:
 		invalid(c, "事件状态无效")
 		return
 	}
-	rows, err := s.DB.Query(c.Request.Context(), eligible+`
- SELECT x.id,x.device_id,d.name,d.asset_no,COALESCE((SELECT src.source_family FROM device_source_refs ref JOIN data_sources src ON src.id=ref.data_source_id
- WHERE ref.device_id=d.id ORDER BY (ref.status='active') DESC,ref.updated_at DESC LIMIT 1),''),
- x.kind,x.severity,x.metric,(SELECT ds.id FROM data_streams ds WHERE ds.device_id=x.device_id
-   AND ds.id::text=CASE WHEN x.kind='missing' THEN split_part(x.event_key,':',2)
-   WHEN x.kind IN ('range','invalid','zero') THEN split_part(x.event_key,':',3) ELSE '' END LIMIT 1),x.node_index,x.detail,x.started_at,x.last_seen_at,x.resolved_at,x.acknowledged_at,COALESCE(a.name,''),x.note,count(*) OVER()
- FROM device_inspection_events x JOIN devices d ON d.id=x.device_id LEFT JOIN system_admins a ON a.id=x.acknowledged_by
- WHERE ($1='all' OR ($1='resolved' AND x.resolved_at IS NOT NULL) OR
- ($1 IN ('pending','active') AND x.resolved_at IS NULL AND x.device_id IN (SELECT id FROM eligible) AND ($1='active' OR x.acknowledged_at IS NULL)
- AND (x.kind IN ('late','missing') OR EXISTS (SELECT 1 FROM device_inspection_templates t WHERE t.id::text=split_part(x.event_key,':',2) AND t.enabled))))
- AND ($2='' OR d.name ILIKE '%'||$2||'%' OR d.asset_no ILIKE '%'||$2||'%' OR x.metric ILIKE '%'||$2||'%')
- ORDER BY x.started_at DESC,x.id LIMIT 50 OFFSET $3`, status, search(c), offset(c))
+	var device *uuid.UUID
+	if v := c.Query("device_id"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			invalid(c, "设备编号无效")
+			return
+		}
+		device = &id
+	}
+	var owner *uuid.UUID
+	if v := c.Query("owner_id"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			invalid(c, "负责人无效")
+			return
+		}
+		owner = &id
+	}
+	rows, err := s.DB.Query(c.Request.Context(), work+`, matches AS (
+ SELECT x.id::text,x.device_id::text,d.name AS device_name,d.asset_no,x.family,x.kind,x.severity,x.metric,x.node_index,x.detail,x.started_at,x.last_seen_at,x.resolved_at,
+ x.acknowledged_at,COALESCE(a.name,'') AS acknowledged_by,x.note,x.phase,x.owner,x.owner_id::text,x.due_at,x.revision,
+ CASE WHEN $1 IN ('resolved','all','inactive') THEN x.id WHEN $4::uuid IS NOT NULL THEN d.id ELSE x.root_id END::text AS group_id,
+ root.name AS gateway_name,root.asset_no AS gateway_asset_no,
+ CASE WHEN x.severity='critical' AND x.owner_id IS NULL THEN 0 WHEN x.due_at<=now() THEN 1 WHEN x.severity='critical' THEN 2 ELSE 3 END priority,
+ (SELECT ds.id::text FROM data_streams ds WHERE ds.device_id=x.device_id AND ds.id::text=CASE WHEN x.kind='missing' THEN split_part(x.event_key,':',2) WHEN x.kind IN ('range','invalid','zero') THEN split_part(x.event_key,':',3) ELSE '' END LIMIT 1) AS data_stream_id
+ FROM work x JOIN devices d ON d.id=x.device_id JOIN devices root ON root.id=x.root_id LEFT JOIN system_admins a ON a.id=x.acknowledged_by
+ WHERE ($1='all' OR $1=x.phase OR ($1='active' AND x.phase NOT IN ('inactive','resolved')))
+ AND ($2='' OR concat_ws(' ',d.name,d.asset_no,root.name,root.asset_no,x.metric) ILIKE '%'||$2||'%')
+ AND ($4::uuid IS NULL OR d.id=$4 OR x.root_id=$4) AND ($5::uuid IS NULL OR x.owner_id=$5) AND ($6='' OR x.kind=$6)
+ ), page AS (SELECT group_id,count(*) OVER() AS total, min(priority) AS rank,max(started_at) AS recent FROM matches GROUP BY group_id ORDER BY rank,recent DESC,group_id LIMIT 50 OFFSET $3)
+ SELECT m.*,page.total FROM page JOIN matches m USING(group_id) ORDER BY page.rank,page.recent DESC,page.group_id,m.priority,m.started_at DESC,m.id`, status, search(c), offset(c), device, owner, c.Query("kind"))
 	if writeError(c, err) {
 		return
 	}
 	defer rows.Close()
-	items := []Event{}
-	var total int
-	for rows.Next() {
-		var e Event
-		if writeError(c, rows.Scan(&e.ID, &e.DeviceID, &e.DeviceName, &e.AssetNo, &e.Family, &e.Kind, &e.Severity, &e.Metric, &e.StreamID, &e.Node, &e.Detail, &e.Started, &e.LastSeen, &e.Resolved, &e.Acknowledged, &e.AcknowledgedBy, &e.Note, &total)) {
-			return
-		}
-		items = append(items, e)
-	}
-	if writeError(c, rows.Err()) {
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"items": items, "total": total})
-}
-
-func (s *Service) Acknowledge(c *gin.Context) {
-	id, err := uuid.Parse(c.Param("id"))
-	if err != nil {
-		invalid(c, "事件 ID 无效")
-		return
-	}
-	actor, ok := auth.ActorFromContext(c)
-	if !ok || !actor.IsSystemAdministrator() {
-		c.AbortWithStatus(http.StatusForbidden)
-		return
-	}
-	var body struct {
-		Note string `json:"note"`
-	}
-	if c.ShouldBindJSON(&body) != nil || len([]rune(body.Note)) > 500 {
-		invalid(c, "备注不能超过 500 字")
-		return
-	}
-	tag, err := s.DB.Exec(c.Request.Context(), `UPDATE device_inspection_events SET acknowledged_at=now(),acknowledged_by=$2,note=$3
- WHERE id=$1 AND acknowledged_at IS NULL`, id, actor.SystemAdministratorID(), strings.TrimSpace(body.Note))
+	items, err := pgx.CollectRows(rows, pgx.RowToMap)
 	if writeError(c, err) {
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		invalid(c, "事件不存在或已确认，请刷新")
-		return
+	var total any = 0
+	if len(items) > 0 {
+		total = items[0]["total"]
 	}
-	c.Status(http.StatusNoContent)
+	c.JSON(200, gin.H{"items": items, "total": total})
 }
 
 func search(c *gin.Context) string { return strings.TrimSpace(c.Query("q")) }

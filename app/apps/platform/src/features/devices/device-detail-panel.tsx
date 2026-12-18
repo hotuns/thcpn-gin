@@ -85,7 +85,7 @@ export function DeviceDetail({
           <strong>{deviceLifecycleLabel(device?.lifecycle_status)}</strong>
         </div>
         <div>
-          <span>资产状态</span>
+          <span>平台状态</span>
           <strong>{deviceStatusLabel(device?.status)}</strong>
         </div>
         <div>

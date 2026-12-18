@@ -12,6 +12,7 @@ import { AdminNodeNameEditor } from "./node-name-editor";
 import { AutoBindRecoveryButton } from "./auto-bind-recovery";
 import { AdminNodeDiscoveries, nodeDiscoveriesKey } from "./node-discoveries";
 import { GatewayNodeActions } from "./gateway-node-actions";
+import { BatchUnbindNodes, bindingKey, canUnbind } from "./gateway-node-batch-unbind";
 import { invalidateNodeNames } from "@thcpn/workspace";
 import { opsTime } from "./admin-device-ops-model";
 
@@ -42,7 +43,7 @@ export function AdminDeviceInstallation({device}:{device:JsonRecord}) {
   const locationSource = ({device:"人工安装位置",source:"设备源数据",site:"关联站点",none:"未设置"} as Record<string,string>)[current?.location_source ?? "none"];
   const profileError = profile.error && <Alert type="error" title="安装资料读取失败" description={formatApiError(profile.error).message} action={<Button onClick={() => void profile.refetch()}>重试</Button>}/>;
   return <Space orientation="vertical" size="middle" style={{width:"100%"}}>
-    <Tabs defaultActiveKey="dossier" items={[
+    <Tabs className="admin-device-subtabs" defaultActiveKey="dossier" items={[
       { key:"dossier", label:"档案总览", children:<Space orientation="vertical" size="middle" style={{width:"100%"}}>
         <AdminDeviceDossier deviceId={id} lifecycle={String(device.lifecycle_status ?? "inbound")}/>
         <Card title="安装坐标（WGS84）" loading={profile.isLoading} extra={current && <Space wrap>
@@ -98,24 +99,43 @@ export function AdminDeviceNodes({device,onData,onTopology,onConfig,onHistory,co
   const [statusPage,setStatusPage]=useState(1);
   const [pageSize,setPageSize]=useState(20);
   const [search,setSearch]=useState("");
+  const [selectedBindings, setSelectedBindings] = useState<React.Key[]>([]);
+  const allowBatch = lora && !compact && device.status !== "disabled" && device.lifecycle_status !== "retired";
   const [detailKey,setDetailKey]=useState<string|null>(null);
   const nodes=useQuery({queryKey:["admin","device",id,"nodes","operations"],queryFn:()=>api.admin.deviceNodes(id)});
   const rows=nodes.data?.items??[];
   const detail=rows.find(node=>node.key===detailKey);
   const visible=rows.filter(n=>[n.name,n.asset_no,lora?undefined:n.hardware_sn,n.node_sn,n.target.kind==="gateway_node"?String(n.target.node_index):""].some(v=>v?.toLowerCase().includes(search.toLowerCase())));
+  const eligible = allowBatch && !nodes.isError ? visible.filter(node => canUnbind(node, id)) : [];
+  const selected = eligible.filter(node => selectedBindings.includes(bindingKey(node)));
   const page=Math.min(statusPage,Math.max(1,Math.ceil(visible.length/pageSize)));
   const currentNodes=visible.slice((page-1)*pageSize,page*pageSize);
   const indices=currentNodes.flatMap(node=>node.target.kind==="gateway_node"?[node.target.node_index]:[]);
   const runtime=useQuery({queryKey:["admin","device",id,"nodes","runtime",lora?indices.join(","):"all"],queryFn:()=>api.admin.nodeRuntime(id,lora?indices:undefined),enabled:lora?indices.length>0:readRuntime,staleTime:Infinity,refetchOnWindowFocus:false,refetchOnMount:"always",retry:false});
   const positions=<Space orientation="vertical" size="middle" style={{width:"100%"}}>
     <Space className="admin-query-toolbar" wrap style={{justifyContent:"space-between",width:"100%"}}>
-      <Space wrap><Input.Search aria-label="搜索节点" placeholder={lora?"名称、SN 或序号":"搜索节点名称"} allowClear value={search} onChange={e=>{setSearch(e.target.value);setStatusPage(1);}} style={{width:280}}/>
-</Space>
+      <Space wrap>
+        <Input.Search aria-label="搜索节点" placeholder={lora?"名称、SN 或序号":"搜索节点名称"} allowClear value={search} onChange={e=>{setSearch(e.target.value);setStatusPage(1);setSelectedBindings([]);}} style={{width:280}}/>
+        {allowBatch && <>
+          <BatchUnbindNodes key={id} deviceId={id} gateway={[device.name,device.asset_no].filter(Boolean).join(" · ")}
+            selected={selected} onFinish={() => setSelectedBindings([])} />
+          {eligible.length > pageSize && selected.length < eligible.length && <Button type="link" onClick={() => setSelectedBindings(eligible.map(bindingKey))}>
+            {search ? "全选搜索结果" : "全选所有页"}（{eligible.length}）
+          </Button>}
+          {selected.length > 0 && <Button type="text" onClick={() => setSelectedBindings([])}>清空选择</Button>}
+        </>}
+      </Space>
       <Button disabled={lora&&!indices.length} loading={runtime.isFetching} onClick={()=>{setReadRuntime(true);if(lora||readRuntime)void runtime.refetch();}}>{lora?"刷新状态":"读取电量与信号"}</Button>
     </Space>
 
     {(nodes.error||runtime.error)&&<Alert type="error" title="节点读取失败" description={formatApiError(nodes.error||runtime.error).message}/>}
-    <Table<GatewayNode> rowKey="key" size="middle" loading={nodes.isLoading} dataSource={visible} pagination={{current:page,pageSize,showSizeChanger:true,onChange:(page,size)=>{setStatusPage(page);setPageSize(size);}}} scroll={{x:compact?760:1000}} locale={{emptyText:compact?"暂无节点":lora?"暂无节点，请添加节点。":"暂无关联节点，请管理网关拓扑。"}} columns={[
+    <Table<GatewayNode> rowKey={allowBatch ? bindingKey : "key"} size="middle" loading={nodes.isLoading} dataSource={visible}
+      rowSelection={allowBatch ? {
+        selectedRowKeys: selected.map(bindingKey),
+        onChange: keys => setSelectedBindings(keys),
+        getCheckboxProps: node => ({ disabled: nodes.isError || !canUnbind(node, id) }),
+      } : undefined}
+      pagination={{current:page,pageSize,showSizeChanger:true,onChange:(page,size)=>{setStatusPage(page);setPageSize(size);}}} scroll={{x:compact?760:1000}} locale={{emptyText:compact?"暂无节点":lora?"暂无节点，请添加节点。":"暂无关联节点，请管理网关拓扑。"}} columns={[
       {title:"节点",render:(_,node)=><Space orientation="vertical" size={0}><Typography.Text strong>{node.name}</Typography.Text>{node.asset_no&&<Typography.Text>{node.asset_no}</Typography.Text>}{lora&&node.node_sn&&<Typography.Text type="secondary">SN {node.node_sn}</Typography.Text>}{node.target.kind==="gateway_node"&&<Typography.Text type="secondary">序号 {node.target.node_index}{node.indexed_only ? " · 按序号接入" : ""}</Typography.Text>}</Space>},
 
       {title:"指标",width:75,render:(_,node)=>node.streams.filter(isMeasurement).length},

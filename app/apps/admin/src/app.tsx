@@ -548,7 +548,7 @@ function AdminOverview() {
     camera: deviceItems.filter((item) => category(item) === "camera").length,
   };
   const unassignedDevices = deviceItems.filter((item) => !item.workspace_id).length;
-  const pendingDevices = deviceItems.filter((item) => item.lifecycle_status === "pending_enrollment").length;
+  const pendingDevices = deviceItems.filter((item) => item.lifecycle_status === "inbound").length;
   const inactiveSources = sourceItems.filter((item) => item.status !== "active").length;
   const restrictedUsers = userItems.filter((item) => item.locked || item.status === "disabled").length;
   const disabledWorkspaces = workspaceItems.filter((item) => item.status === "disabled").length;
@@ -559,7 +559,7 @@ function AdminOverview() {
     ...(adminEdition.showCommercialOverview
       ? [{ label: "未分配设备", count: unassignedDevices, detail: "尚未进入任何组织", to: "/admin/devices", tone: unassignedDevices ? "warning" : "success" } as const]
       : []),
-    { label: "待登记设备", count: pendingDevices, detail: "生命周期仍处于待登记", to: "/admin/devices", tone: pendingDevices ? "warning" : "success" },
+    { label: "待安装设备", count: pendingDevices, detail: "生命周期仍处于待安装", to: "/admin/devices", tone: pendingDevices ? "warning" : "success" },
     { label: "异常数据源", count: inactiveSources, detail: "已停用或状态异常", to: "/admin/sources", tone: inactiveSources ? "danger" : "success" },
     { label: "受限用户", count: restrictedUsers, detail: "账号停用或已锁定", to: "/admin/users", tone: restrictedUsers ? "danger" : "success" },
     ...(adminEdition.showCommercialOverview
@@ -572,7 +572,7 @@ function AdminOverview() {
       value: overviewCount(devices),
       suffix: "台",
       issue: adminEdition.showCommercialOverview ? unassignedDevices : pendingDevices,
-      issueLabel: adminEdition.showCommercialOverview ? "未分配" : "待登记",
+      issueLabel: adminEdition.showCommercialOverview ? "未分配" : "待安装",
       icon: Boxes,
       to: "/admin/devices",
     },

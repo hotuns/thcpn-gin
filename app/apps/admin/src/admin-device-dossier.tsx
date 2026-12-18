@@ -7,7 +7,7 @@ import { opsTime } from "./admin-device-ops-model";
 import { formatInstallationAddress, installationRegions, splitInstallationAddress } from "./installation-address";
 import { adminEdition } from "./edition";
 
-type DossierFields = Pick<DeviceInstallationInput, "organization" | "contact_name" | "contact_phone" | "project_name" | "ops_tags"> & {
+type DossierFields = Pick<DeviceInstallationInput, "installation_mode" | "organization" | "contact_name" | "contact_phone" | "project_name" | "ops_tags"> & {
   installed_on?: Dayjs | null;
   region?: string[];
   detail?: string;
@@ -27,6 +27,7 @@ const copyLabel = "从其他设备沿用交付信息和地址";
 
 function installationFields(record: DeviceInstallation) {
   return {
+    installation_mode: record.installation_mode ?? "vendor",
     contact_name: record.contact_name ?? "",
     contact_phone: record.contact_phone ?? "",
     organization: record.organization ?? "",
@@ -58,10 +59,12 @@ export function AdminDeviceDossier({ deviceId, lifecycle }: { deviceId: string; 
         }));
         void client.invalidateQueries({ queryKey: devicesKey });
         void client.invalidateQueries({ queryKey: ["admin", "device", deviceId, "lifecycle"] });
+        void client.invalidateQueries({ queryKey: ["admin", "device", deviceId, "history"] });
+        void client.invalidateQueries({ queryKey: ["admin", "device-inspection"] });
         void client.invalidateQueries({ queryKey: ["admin", "device", deviceId, "observation-start"] });
       }
       setMode(undefined);
-      void message.success(payload.complete_installation ? "安装已完成，设备进入运行中" : "安装档案已保存");
+      void message.success(payload.complete_installation ? "安装已完成，设备转为在役" : "安装档案已保存");
     },
   });
   const open = (value: "edit" | "complete" | "copy") => { save.reset(); setMode(value); };
@@ -69,7 +72,7 @@ export function AdminDeviceDossier({ deviceId, lifecycle }: { deviceId: string; 
   const editing = mode === "edit" || mode === "copy";
   const record = data.data;
   const hasDossier = !!(record?.updated_at || record?.installed_on || record?.location_text || record?.description);
-  const status = lifecycle === "online" ? <Tag color="green">运行中</Tag>
+  const status = lifecycle === "online" ? <Tag color="green">在役</Tag>
     : lifecycle === "retired" ? <Tag>已退役</Tag> : <Tag color="gold">待安装</Tag>;
   const failure = save.error ? formatApiError(save.error).message : undefined;
 
@@ -86,6 +89,7 @@ export function AdminDeviceDossier({ deviceId, lifecycle }: { deviceId: string; 
       {data.error ? <Alert type="error" title="安装档案读取失败" description={formatApiError(data.error).message} action={<Button onClick={() => void data.refetch()}>重试</Button>} /> : record && (
         <Space orientation="vertical" size="large" style={{ width: "100%" }}>
           <Descriptions title="安装信息" column={{ xs: 1, sm: 2, lg: 2 }} size="small" bordered items={[
+            { key: "mode", label: "安装方式", children: record.installation_mode === "self" ? "客户自行安装" : "厂商安装" },
             { key: "date", label: "安装日期", children: display(record.installed_on) },
             { key: "installer", label: "安装人", children: display(record.installer_name) },
             { key: "address", label: "安装地址", span: "filled", children: display(record.location_text) },
@@ -134,11 +138,11 @@ export function AdminDeviceDossier({ deviceId, lifecycle }: { deviceId: string; 
             ? { observation_start_at: new Date(values.observation_start_at.format("YYYY-MM-DDTHH:mm:ss") + "+08:00").toISOString() }
             : {}),
         })}>
-        <Typography.Paragraph>确认后设备进入运行中，并登记正式观测起始时间。</Typography.Paragraph>
+        <Typography.Paragraph>确认后设备转为在役。已有正式观测起始时间将保留。</Typography.Paragraph>
         <Form.Item name="installed_on" label="安装日期" rules={[{ required: true, message: "请选择安装日期" }]}><DatePicker style={{ width: "100%" }}/></Form.Item>
         <Form.Item name="observation_mode" label="正式观测起始时间"><Select options={[
           { value: "default", label: "保留已有时间，未设置则使用完成安装时间" },
-          { value: "custom", label: "手动指定时间" },
+          { value: "custom", label: "未设置时使用指定时间" },
         ]}/></Form.Item>
         <Form.Item noStyle shouldUpdate={(prev, next) => prev.observation_mode !== next.observation_mode}>
           {({ getFieldValue }) => getFieldValue("observation_mode") === "custom" && (
@@ -184,6 +188,7 @@ function DossierEditor({ record, pending, error, copyInitiallyOpen, onSave }: {
       return;
     }
     onSave({
+      installation_mode: values.installation_mode,
       installed_on: values.installed_on?.format("YYYY-MM-DD") ?? null,
       organization: adminEdition.showVendorDossier ? values.organization : initialValues.organization,
       contact_name: adminEdition.showVendorDossier ? values.contact_name : initialValues.contact_name,
@@ -208,6 +213,9 @@ function DossierEditor({ record, pending, error, copyInitiallyOpen, onSave }: {
         }} />}
       </Space>
     )}
+    <Form.Item name="installation_mode" label="安装方式" extra="选择客户自行安装后，首次绑定时自动转为在役，仅在没有正式观测时间时使用绑定时间。">
+      <Select options={[{value:"vendor",label:"厂商安装"},{value:"self",label:"客户自行安装"}]} />
+    </Form.Item>
     <Form.Item name="installed_on" label="安装日期"><DatePicker style={{ width: "100%" }}/></Form.Item>
     <Form.Item name="region" label="省 / 市 / 区县">
       <Cascader options={installationRegions} changeOnSelect showSearch placeholder="请选择省、市和区县" style={{ width: "100%" }}/>

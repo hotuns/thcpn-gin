@@ -40,8 +40,8 @@ const eligible = `WITH eligible AS (
  LEFT JOIN device_observation_starts own ON own.device_id=d.id AND own.node_index=0
  LEFT JOIN device_observation_starts parent ON parent.device_id=p.id AND parent.node_index=0
  WHERE d.status='active' AND d.device_type<>'camera'
-   AND (d.lifecycle_status='online' OR (d.lifecycle_status='inbound' AND p.lifecycle_status='online' AND p.status='active') OR
-        (d.lifecycle_status='inbound' AND own.starts_at IS NOT NULL))
+   AND ((p.id IS NULL AND d.lifecycle_status='online') OR
+        (p.status='active' AND p.lifecycle_status='online' AND d.lifecycle_status<>'retired'))
    AND GREATEST(d.created_at, own.starts_at, parent.starts_at)<=now()
  ORDER BY d.id, ref.updated_at DESC, ref.id
 )`
@@ -70,6 +70,7 @@ type finding struct {
 	Severity                  string
 	Node                      *int
 	Since, At                 time.Time
+	Evidence                  time.Time
 	Active                    bool
 }
 
@@ -260,13 +261,11 @@ func (s *Service) inspect(ctx context.Context, t target, templates []Template, n
 					}
 				}
 			}
-			if rawOK {
-				switch {
-				case t.DeviceType == "gateway" && len(streams) == 0 && p.Latest[0].IsZero():
-					issue = joinIssue(issue, "网关没有独立采样记录，所属节点分别巡检")
-				default:
-					checks = append(checks, lateFinding(0, p.Latest[0], t.Start, now))
-				}
+			// A forwarding-only gateway is monitored through its nodes. A successful
+			// empty read is not a failed check or evidence of recovery.
+			forwarder := t.DeviceType == "gateway" && len(streams) == 0 && p.Latest[0].IsZero()
+			if rawOK && !forwarder {
+				checks = append(checks, lateFinding(0, p.Latest[0], t.Start, now))
 			}
 			runtime, err := s.runtimeChecks(readCtx, t, templates, &p, now)
 			if err != nil {
@@ -321,6 +320,7 @@ func joinIssue(a, b string) string {
 
 func lateFinding(index int, last, start, now time.Time) finding {
 	item := finding{Key: fmt.Sprintf("late:%d", index), Kind: "late", Metric: "采集数据", At: now}
+	item.Evidence = last
 	if index > 0 {
 		item.Node = &index
 	}
@@ -515,10 +515,19 @@ func (s *Service) persist(ctx context.Context, id uuid.UUID, p progress, checks 
 			_, err = tx.Exec(ctx, `INSERT INTO device_inspection_events AS current_event(device_id,event_key,kind,severity,metric,node_index,detail,started_at,last_seen_at)
  VALUES($1,$2,$3,COALESCE(NULLIF($4,''),'warning'),$5,$6,$7,$8,$9) ON CONFLICT(device_id,event_key) WHERE resolved_at IS NULL
  DO UPDATE SET last_seen_at=GREATEST(current_event.last_seen_at,EXCLUDED.last_seen_at),detail=EXCLUDED.detail,severity=EXCLUDED.severity,
- acknowledged_at=CASE WHEN current_event.severity='warning' AND EXCLUDED.severity='critical' THEN NULL ELSE current_event.acknowledged_at END,
- acknowledged_by=CASE WHEN current_event.severity='warning' AND EXCLUDED.severity='critical' THEN NULL ELSE current_event.acknowledged_by END`, id, f.Key, f.Kind, f.Severity, f.Metric, f.Node, f.Detail, f.Since, f.At)
+ handling=CASE WHEN current_event.severity='warning' AND EXCLUDED.severity='critical' THEN 'pending' ELSE current_event.handling END,
+ due_at=CASE WHEN current_event.severity='warning' AND EXCLUDED.severity='critical' THEN NULL ELSE current_event.due_at END,
+ revision=current_event.revision+(current_event.severity<>EXCLUDED.severity)::int
+ WHERE current_event.last_seen_at<=EXCLUDED.last_seen_at`, id, f.Key, f.Kind, f.Severity, f.Metric, f.Node, f.Detail, f.Since, f.At)
 		} else {
-			_, err = tx.Exec(ctx, `UPDATE device_inspection_events SET resolved_at=GREATEST(started_at,$3) WHERE device_id=$1 AND event_key=$2 AND resolved_at IS NULL AND last_seen_at<$3`, id, f.Key, f.At)
+			evidence := f.At
+			if f.Kind == "late" {
+				evidence = f.Evidence
+				if evidence.IsZero() || evidence.Before(p.Start) {
+					continue
+				}
+			}
+			_, err = tx.Exec(ctx, `UPDATE device_inspection_events SET resolved_at=GREATEST(started_at,$3),revision=revision+1 WHERE device_id=$1 AND event_key=$2 AND resolved_at IS NULL AND last_seen_at<$3 AND (verify_after IS NULL OR verify_after<$4)`, id, f.Key, f.At, evidence)
 		}
 		if err != nil {
 			return err

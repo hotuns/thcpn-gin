@@ -17,7 +17,7 @@ const deviceFieldGroups: { title: string; fields: FieldOption<InventoryDeviceFie
     { value: "iccid", label: "登记 ICCID" }, { value: "ops_tags", label: "运维标签" },
   ] },
   { title: "状态和归属", fields: [
-    { value: "lifecycle_status", label: "生命周期" }, { value: "status", label: "资产状态" },
+    { value: "lifecycle_status", label: "生命周期" }, { value: "status", label: "平台状态" },
     { value: "workspace", label: "组织" }, { value: "project", label: "项目" }, { value: "site", label: "站点" },
   ] },
   { title: "安装与交付", fields: [

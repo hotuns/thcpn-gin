@@ -95,7 +95,7 @@ async function applyEdit(mode: BulkMode, device: JsonRecord, values: BulkValues)
     if (!device.workspace_id) return { outcome: "skipped", detail: "未分配组织" };
     await api.admin.unassignDevice(id);
   } else if (mode === "status") {
-    await api.admin.updateDevice(id, { status: values.status });
+    await api.admin.updateDevice(id, { status: values.status, status_reason: values.note });
   } else if (mode === "lifecycle") {
     await api.admin.updateLifecycle(id, { lifecycle_status: values.lifecycle_status, occurred_at: values.occurred_at!.toISOString(), note: values.note });
   }
@@ -218,6 +218,7 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
       });
       void client.invalidateQueries({ queryKey: ["admin", "device"] });
       void client.invalidateQueries({ queryKey: ["admin", "device-map"] });
+      void client.invalidateQueries({queryKey:["admin","device-inspection"]});
     } finally {
       setProcessing(undefined);
     }
@@ -325,16 +326,23 @@ export function AdminDeviceBulkEdit({ devices, disabled, onSaved }: {
           </> : mode === "profile" ? <>
             <Form.Item name="field" label="修改字段" rules={[{ required: true, message: "请选择要修改的字段" }]}><Select options={[{ value: "location_text", label: "安装地址" }, { value: "description", label: "安装说明" }]} /></Form.Item>
             <Form.Item name="content" label="统一内容"><Input.TextArea rows={3} maxLength={500} showCount /></Form.Item>
-          </> : mode === "status" ? <Form.Item name="status" label="设备状态" rules={[{ required: true, message: "请选择设备状态" }]}>
+          </> : mode === "status" ? <><Form.Item name="status" label="平台状态" rules={[{ required: true, message: "请选择设备状态" }]}>
             <Select options={[{ value: "active", label: "启用" }, { value: "disabled", label: "停用" }]} />
-          </Form.Item> : mode === "lifecycle" ? <>
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate>{() => form.getFieldValue("status") === "disabled" ?
+            <Form.Item name="note" label="停用原因" preserve={false} rules={[{required:true, whitespace:true}]} extra="暂停巡检、分配和控制，保留历史查询。"><Input.TextArea rows={3} maxLength={500}/></Form.Item> : null}</Form.Item>
+          </> : mode === "lifecycle" ? <>
             <Form.Item name="lifecycle_status" label="生命周期" rules={[{ required: true, message: "请选择生命周期" }]}>
-              <Select options={[...deviceLifecycleOptions]} />
+              <Select options={deviceLifecycleOptions.filter(item => item.value !== "inbound")} />
             </Form.Item>
             <Form.Item name="occurred_at" label="状态生效时间" rules={[{ required: true, message: "请选择生效时间" }]}>
               <DatePicker showTime style={{ width: "100%" }} />
             </Form.Item>
-            <Form.Item name="note" label="变更说明"><Input.TextArea rows={3} /></Form.Item>
+            <Form.Item noStyle shouldUpdate>{() => {
+              const retiring = form.getFieldValue("lifecycle_status") === "retired";
+              return <Form.Item name="note" label={retiring ? "退役原因" : "变更说明"} rules={[{required:retiring, whitespace:retiring}]}
+                extra={retiring ? "退役后自动停用，无法重新启用。" : undefined}><Input.TextArea rows={3} maxLength={500} /></Form.Item>;
+            }}</Form.Item>
           </> : null}
         </Form>
       </div>

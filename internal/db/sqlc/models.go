@@ -402,6 +402,18 @@ type DeviceImageSource struct {
 	LegacyNdvi      bool      `json:"legacy_ndvi"`
 }
 
+type DeviceInspectionAction struct {
+	ID            uuid.UUID          `json:"id"`
+	EventID       uuid.UUID          `json:"event_id"`
+	Action        string             `json:"action"`
+	ActorID       *uuid.UUID         `json:"actor_id"`
+	OwnerID       *uuid.UUID         `json:"owner_id"`
+	Note          string             `json:"note"`
+	DueAt         pgtype.Timestamptz `json:"due_at"`
+	MaintenanceID *uuid.UUID         `json:"maintenance_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type DeviceInspectionEvent struct {
 	ID             uuid.UUID          `json:"id"`
 	DeviceID       uuid.UUID          `json:"device_id"`
@@ -418,6 +430,11 @@ type DeviceInspectionEvent struct {
 	AcknowledgedBy *uuid.UUID         `json:"acknowledged_by"`
 	Note           string             `json:"note"`
 	Severity       string             `json:"severity"`
+	Handling       string             `json:"handling"`
+	OwnerID        *uuid.UUID         `json:"owner_id"`
+	DueAt          pgtype.Timestamptz `json:"due_at"`
+	VerifyAfter    pgtype.Timestamptz `json:"verify_after"`
+	Revision       int32              `json:"revision"`
 }
 
 type DeviceInspectionState struct {
@@ -458,6 +475,7 @@ type DeviceInstallationRecord struct {
 	OpsTags          []string           `json:"ops_tags"`
 	UpdatedBy        *uuid.UUID         `json:"updated_by"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	InstallationMode string             `json:"installation_mode"`
 }
 
 // 设备生命周期状态变更日志。
@@ -470,6 +488,23 @@ type DeviceLifecycleEvent struct {
 	Note        *string            `json:"note"`
 	ActorUserID *uuid.UUID         `json:"actor_user_id"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	AdminID     *uuid.UUID         `json:"admin_id"`
+}
+
+type DeviceMaintenanceRecord struct {
+	ID           uuid.UUID          `json:"id"`
+	DeviceID     uuid.UUID          `json:"device_id"`
+	MaintainedAt pgtype.Timestamptz `json:"maintained_at"`
+	Content      string             `json:"content"`
+	RecordedBy   uuid.UUID          `json:"recorded_by"`
+	RecorderName string             `json:"recorder_name"`
+	ImageKeys    []string           `json:"image_keys"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	Kind         string             `json:"kind"`
+	Outcome      *string            `json:"outcome"`
+	EngineerID   *uuid.UUID         `json:"engineer_id"`
+	EngineerName string             `json:"engineer_name"`
+	EventIds     []uuid.UUID        `json:"event_ids"`
 }
 
 // 物理设备的业务元数据，支持数字、文本和布尔值，可供查询时计算公式引用。
@@ -491,11 +526,12 @@ type DeviceMetadatum struct {
 }
 
 type DeviceObservationStart struct {
-	DeviceID  uuid.UUID          `json:"device_id"`
-	NodeIndex int32              `json:"node_index"`
-	StartsAt  pgtype.Timestamptz `json:"starts_at"`
-	UpdatedBy uuid.UUID          `json:"updated_by"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	DeviceID    uuid.UUID          `json:"device_id"`
+	NodeIndex   int32              `json:"node_index"`
+	StartsAt    pgtype.Timestamptz `json:"starts_at"`
+	UpdatedBy   *uuid.UUID         `json:"updated_by"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ClaimUserID *uuid.UUID         `json:"claim_user_id"`
 }
 
 type DeviceObservationStartEvent struct {
@@ -505,8 +541,9 @@ type DeviceObservationStartEvent struct {
 	PreviousStart pgtype.Timestamptz `json:"previous_start"`
 	StartsAt      pgtype.Timestamptz `json:"starts_at"`
 	Reason        string             `json:"reason"`
-	ActorID       uuid.UUID          `json:"actor_id"`
+	ActorID       *uuid.UUID         `json:"actor_id"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ClaimUserID   *uuid.UUID         `json:"claim_user_id"`
 }
 
 // 用户发起的设备配置或控制操作任务及其执行状态。
@@ -526,6 +563,15 @@ type DeviceOperationOverride struct {
 	DeviceID       uuid.UUID `json:"device_id"`
 	CapabilityCode string    `json:"capability_code"`
 	Enabled        bool      `json:"enabled"`
+}
+
+type DevicePlatformEvent struct {
+	ID        uuid.UUID          `json:"id"`
+	DeviceID  uuid.UUID          `json:"device_id"`
+	Status    string             `json:"status"`
+	Reason    string             `json:"reason"`
+	ActorID   uuid.UUID          `json:"actor_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 // 平台安装资料与人工登记的静态 WGS84 安装位置；不保存设备实时上报位置。
@@ -592,6 +638,17 @@ type DeviceRelation struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 }
 
+type DeviceReturn struct {
+	ID          uuid.UUID          `json:"id"`
+	DeviceID    uuid.UUID          `json:"device_id"`
+	WorkspaceID *uuid.UUID         `json:"workspace_id"`
+	Dossier     []byte             `json:"dossier"`
+	Profile     []byte             `json:"profile"`
+	Reason      string             `json:"reason"`
+	AdminID     uuid.UUID          `json:"admin_id"`
+	ReturnedAt  pgtype.Timestamptz `json:"returned_at"`
+}
+
 // 平台设备到外部设备的稳定映射，只保存数据源、适配器和外部设备 ID。
 type DeviceSourceRef struct {
 	ID           uuid.UUID `json:"id"`
@@ -605,6 +662,13 @@ type DeviceSourceRef struct {
 	SyncedAt  pgtype.Timestamptz `json:"synced_at"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type DeviceStatusConversion struct {
+	DeviceID    uuid.UUID          `json:"device_id"`
+	OldStatus   string             `json:"old_status"`
+	OldStage    string             `json:"old_stage"`
+	ConvertedAt pgtype.Timestamptz `json:"converted_at"`
 }
 
 // 设备生态分类（ecosystem）与产品名称（product）中英文元数据字典。
@@ -719,9 +783,12 @@ type FirmwareReleaseTarget struct {
 }
 
 type ImageStreamSetting struct {
-	StreamID   uuid.UUID `json:"stream_id"`
-	ImageType  *string   `json:"image_type"`
-	LegacyNdvi bool      `json:"legacy_ndvi"`
+	StreamID       uuid.UUID  `json:"stream_id"`
+	ImageType      *string    `json:"image_type"`
+	LegacyNdvi     bool       `json:"legacy_ndvi"`
+	FrozenDefault  bool       `json:"frozen_default"`
+	ReviewRequired bool       `json:"review_required"`
+	PairedNirID    *uuid.UUID `json:"paired_nir_id"`
 }
 
 // 待接受的工作区或资源邀请，包含邀请对象、作用域、权限模板和期限。

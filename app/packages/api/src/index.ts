@@ -64,6 +64,7 @@ export type LoRaWANV2TimeConfig = Schema<"LoRaWANV2TimeConfig">;
 export type LoRaWANGatewayDetails = Schema<"LoRaWANGatewayDetails">;
 export type ObservationStarts = Schema<"ObservationStarts">;
 export type DeviceInstallation = Schema<"AdminDeviceInstallation">;
+export type DeviceMaintenanceRecord = Schema<"AdminDeviceMaintenanceRecord">;
 export type DeviceInstallationInput = operations["adminSaveDeviceInstallation"]["requestBody"]["content"]["application/json"];
 export type DeviceDeliveryInput = operations["adminUpdateDeviceDelivery"]["requestBody"]["content"]["application/json"];
 export type LoRaWANGatewayConnection = Schema<"LoRaWANV2GatewayConnection">;
@@ -1321,12 +1322,15 @@ export const api = {
   },
     admin: {
     inspectionOverview: (date: string) => request<InspectionOverview>(`/api/v1/admin/device-inspection${queryString({date})}`),
-    inspectionEvents: (params: {status: string; q?: string; page: number}) => request<{items: InspectionEvent[]; total: number}>(`/api/v1/admin/device-inspection/events${queryString(params)}`),
+    inspectionEvents: (params: {status: string; q?: string; page: number; device_id?:string; owner_id?:string; kind?:string}) => request<{items: InspectionEvent[]; total: number}>(`/api/v1/admin/device-inspection/events${queryString(params)}`),
     inspectionDevices: (params: {state: string; q?: string; page: number}) => request<{items: InspectionDevice[]; total: number}>(`/api/v1/admin/device-inspection/devices${queryString(params)}`),
     inspectionMetrics: () => request<{items: InspectionMetric[]}>("/api/v1/admin/device-inspection/metrics"),
     inspectionTemplates: () => request<{items: InspectionTemplate[]}>("/api/v1/admin/device-inspection/templates"),
     saveInspectionTemplate: (item: InspectionTemplate) => jsonRequest<InspectionTemplate>("/api/v1/admin/device-inspection/templates","PUT",item),
-    acknowledgeInspection: (id: string, note: string) => jsonRequest<void>(`/api/v1/admin/device-inspection/events/${encodeURIComponent(id)}/acknowledge`,"POST",{note}),
+    inspectionEngineers: () => request<{items:{id:string;name:string}[]}>("/api/v1/admin/device-inspection/engineers"),
+    inspectionSummary: () => request<{items:{id:string;state:string;latest:string|null}[]}>("/api/v1/admin/device-inspection/summary"),
+    followInspection: (payload:operations["adminInspectionFollowUp"]["requestBody"]["content"]["application/json"]) => jsonRequest<{updated:number;skipped:number}>("/api/v1/admin/device-inspection/actions","POST",payload),
+    deviceHistory: (id:string,page:number) => request<{items:{at:string;title:string;detail?:string;actor?:string}[];total:number}>("/api/v1/admin/devices/"+encodeURIComponent(id)+"/history"+queryString({page})),
     settings: {
       sim: () => request<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot"),
       saveSIM: (input: {username:string; password:string}) => jsonRequest<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot","PUT",input),
@@ -1500,6 +1504,24 @@ export const api = {
     observationStarts: (id:string,nodeIndex=0) => request<ObservationStarts>(`/api/v1/admin/devices/${encodeURIComponent(id)}/observation-start?node_index=${nodeIndex}`),
     setObservationStart: (id:string,payload:{node_index:number;starts_at:string|null;reason:string}) => jsonRequest<ObservationStarts>(`/api/v1/admin/devices/${encodeURIComponent(id)}/observation-start`,"PUT",payload),
     deviceInstallation: (id:string) => request<DeviceInstallation>(`/api/v1/admin/devices/${encodeURIComponent(id)}/installation`),
+    deviceMaintenanceRecords: (id: string, page: number, pageSize: number) =>
+      request<Schema<"AdminDeviceMaintenancePage">>(
+        `/api/v1/admin/devices/${encodeURIComponent(id)}/maintenance-records${queryString({ page, page_size: pageSize })}`,
+      ),
+    createDeviceMaintenanceRecord: (id: string, input: { maintained_at: string; content: string; images: File[]; kind:string; outcome:string; engineer_id?:string; event_ids?:string[] }) => {
+      const body = new FormData();
+      body.append("maintained_at", input.maintained_at);
+      body.append("kind",input.kind);
+      body.append("outcome",input.outcome);
+      if(input.engineer_id) body.append("engineer_id",input.engineer_id);
+      input.event_ids?.forEach(event=>body.append("event_ids",event));
+      body.append("content", input.content);
+      input.images.forEach(file => body.append("images", file));
+      return request<DeviceMaintenanceRecord>(`/api/v1/admin/devices/${encodeURIComponent(id)}/maintenance-records`, { method: "POST", body });
+    },
+    deviceMaintenanceImage: (id: string, recordId: string, imageNumber: number, signal: AbortSignal) => download(
+      `/api/v1/admin/devices/${encodeURIComponent(id)}/maintenance-records/${encodeURIComponent(recordId)}/images/${imageNumber}`, { signal },
+    ),
     saveDeviceInstallation: (id:string,payload:DeviceInstallationInput) => jsonRequest<DeviceInstallation>(`/api/v1/admin/devices/${encodeURIComponent(id)}/installation`,"PUT",payload),
     updateDeviceDelivery: (id: string, payload: DeviceDeliveryInput) =>
       jsonRequest<operations["adminUpdateDeviceDelivery"]["responses"][200]["content"]["application/json"]>(

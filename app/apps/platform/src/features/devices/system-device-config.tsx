@@ -32,6 +32,9 @@ export function SystemDeviceConfig({
   });
   const [assetName, setAssetName] = useState(device.name);
   const [assetStatus, setAssetStatus] = useState(device.status);
+  const [disableReason, setDisableReason] = useState("");
+  const disabling = assetStatus === "disabled" && device.status === "active";
+  const retired = device.lifecycle_status === "retired";
   const [lifecycleStatus, setLifecycleStatus] = useState(
     device.lifecycle_status,
   );
@@ -94,8 +97,9 @@ export function SystemDeviceConfig({
             />
           </label>
           <label className="field">
-            <span className="field-label">状态</span>
+            <span className="field-label">平台状态</span>
             <SelectInput
+              disabled={retired}
               value={assetStatus}
               onChange={(e) =>
                 setAssetStatus(e.target.value as Device["status"])
@@ -108,13 +112,18 @@ export function SystemDeviceConfig({
               ))}
             </SelectInput>
           </label>
-          <Button
+          {disabling && <label className="field">
+            <span className="field-label">停用原因</span>
+            <Input maxLength={500} value={disableReason} onChange={e => setDisableReason(e.target.value)} />
+          </label>}
+          <Button disabled={disabling && !disableReason.trim()}
             onClick={() =>
               void run(
                 () =>
                   api.admin.updateDevice(device.id, {
                     name: assetName.trim(),
-                    status: assetStatus,
+                    status: assetStatus !== device.status ? assetStatus : undefined,
+                    status_reason: disabling ? disableReason.trim() : undefined,
                   }),
                 "资产资料已更新",
               )
@@ -128,27 +137,28 @@ export function SystemDeviceConfig({
           <label className="field">
             <span className="field-label">新状态</span>
             <SelectInput
+              disabled={retired}
               value={lifecycleStatus}
               onChange={(e) =>
                 setLifecycleStatus(e.target.value as Device["lifecycle_status"])
               }
             >
               {deviceLifecycleOptions.map((item) => (
-                <option key={item.value} value={item.value}>
+                <option key={item.value} value={item.value} disabled={item.value === "inbound" && device.lifecycle_status !== "inbound"}>
                   {deviceLifecycleLabel(item.value)}
                 </option>
               ))}
             </SelectInput>
           </label>
           <label className="field">
-            <span className="field-label">说明</span>
+            <span className="field-label">{lifecycleStatus === "retired" ? "退役原因（退役后不可重新启用）" : "说明"}</span>
             <Input
               value={lifecycleNote}
               onChange={(e) => setLifecycleNote(e.target.value)}
             />
           </label>
           <Button
-            disabled={lifecycle.isLoading}
+            disabled={retired || lifecycle.isLoading || lifecycleStatus === device.lifecycle_status || (lifecycleStatus === "retired" && !lifecycleNote.trim())}
             onClick={() =>
               void run(
                 () =>
@@ -219,7 +229,7 @@ export function SystemDeviceConfig({
           </label>
           <Button
             variant="secondary"
-            disabled={!targetWorkspaceId}
+            disabled={!targetWorkspaceId || retired || device.status !== "active"}
             onClick={() =>
               void run(
                 () =>

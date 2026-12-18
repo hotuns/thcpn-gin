@@ -40,9 +40,10 @@ func TestWindowBoundaryAndLegacy(t *testing.T) {
 	}
 }
 func TestNodeOverrideInheritanceAndHistory(t *testing.T) {
-	db := testdb.Open(t, 0)
+	db := testdb.Open(t, 51)
 	testdb.Apply(t, db, "../../migrations/000051_observation_start.down.sql")
 	testdb.Apply(t, db, "../../migrations/000051_observation_start.up.sql")
+	testdb.ApplyAfter(t, db, 51)
 	ctx := t.Context()
 	actor := testdb.Admin(t, db)
 	device := uuid.New()

@@ -131,7 +131,7 @@ func SetTx(ctx context.Context, tx pgx.Tx, id, actor uuid.UUID, node int, at *ti
 	if at == nil {
 		_, err = tx.Exec(ctx, "DELETE FROM device_observation_starts WHERE device_id=$1 AND node_index=$2", id, node)
 	} else {
-		_, err = tx.Exec(ctx, `INSERT INTO device_observation_starts(device_id,node_index,starts_at,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT(device_id,node_index) DO UPDATE SET starts_at=$3,updated_by=$4,updated_at=now()`, id, node, *at, actor)
+		_, err = tx.Exec(ctx, `INSERT INTO device_observation_starts(device_id,node_index,starts_at,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT(device_id,node_index) DO UPDATE SET starts_at=$3,updated_by=$4,claim_user_id=NULL,updated_at=now()`, id, node, *at, actor)
 	}
 	if err != nil {
 		return err
@@ -165,7 +165,7 @@ func (s Service) List(ctx context.Context, id uuid.UUID, history bool) ([]Start,
 	if !history {
 		return starts, events, nil
 	}
-	rows, err = s.DB.Query(ctx, `SELECT e.node_index,e.previous_start,e.starts_at,e.reason,a.name,e.created_at FROM device_observation_start_events e JOIN system_admins a ON a.id=e.actor_id WHERE device_id=$1 ORDER BY e.created_at DESC LIMIT 100`, id)
+	rows, err = s.DB.Query(ctx, `SELECT e.node_index,e.previous_start,e.starts_at,e.reason,COALESCE(a.name,u.name,'客户自行安装'),e.created_at FROM device_observation_start_events e LEFT JOIN system_admins a ON a.id=e.actor_id LEFT JOIN users u ON u.id=e.claim_user_id WHERE device_id=$1 ORDER BY e.created_at DESC LIMIT 100`, id)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1101,6 +1101,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/devices/{device_id}/lorawan-v2/auto-bind-recoveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listAdminAutoBindRecoveries"];
+        put?: never;
+        /** Clear physical node protection globally and resolve this gateway discovery for the next uplink */
+        post: operations["restoreAdminAutoBind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/devices/{device_id}/lorawan-v2/node-discoveries/{discovery_id}/ignore": {
         parameters: {
             query?: never;
@@ -1199,7 +1218,7 @@ export interface paths {
         put?: never;
         /**
          * Register, bind, unbind or replace a physical node
-         * @description Administrator only. Registration and binding do not send firmware instructions. Data and configuration stay with gateway plus index. Bind and replace synchronize metrics for the affected node only. Explicit reconcile synchronizes the whole gateway. Unknown writes must be checked before retry; partial means source accepted but platform needs synchronization.
+         * @description Administrator only. Registration and binding do not send firmware instructions. Data and configuration stay with gateway plus index. Bind and replace synchronize metrics for the affected node only. Unbind checks the current gateway and SN and, when supplied, node_index before writing. A changed binding returns 409. Explicit reconcile synchronizes the whole gateway. Unknown writes must be checked before retry; partial means source accepted but platform needs synchronization.
          */
         post: {
             parameters: {
@@ -3616,7 +3635,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/device-inspection/events/{id}/acknowledge": {
+    "/api/v1/admin/device-inspection/engineers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminInspectionEngineers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/device-inspection/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminInspectionSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/devices/{device_id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["adminDeviceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/device-inspection/actions": {
         parameters: {
             query?: never;
             header?: never;
@@ -3625,8 +3692,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Record operator acknowledgement without marking the incident resolved */
-        post: operations["adminAcknowledgeInspectionEvent"];
+        /** Batch follow-up on selected live incidents. Expired or stale revisions are skipped. */
+        post: operations["adminInspectionFollowUp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6147,6 +6214,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{user_id}/bound-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active device assignments for this user */
+        get: operations["adminListUserBoundDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/workspaces/{workspace_id}/bound-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active device assignments for this workspace */
+        get: operations["adminListWorkspaceBoundDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{user_id}/workspaces": {
         parameters: {
             query?: never;
@@ -6977,6 +7078,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/devices/{device_id}/maintenance-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List on-site maintenance records for one device
+         * @description System administrators only. Orders visits by maintenance time, newest first, independently of when they were recorded.
+         */
+        get: operations["adminListDeviceMaintenanceRecords"];
+        put?: never;
+        /**
+         * Append an on-site maintenance record
+         * @description The authenticated system administrator is the recorder. Maintenance records and photos are separate from the installation dossier. Returns 409 while deletion of the device is in progress.
+         */
+        post: operations["adminCreateDeviceMaintenanceRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/devices/{device_id}/maintenance-records/{record_id}/images/{image_number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+                record_id: string;
+                /** @description One-based position in the upload order. */
+                image_number: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a maintenance photo for the specified device and record
+         * @description Requires a system administrator session. Returns the image bytes without exposing an object storage URL. Invalid image numbers outside 1–9 return 400. A valid number with no matching photo for this device and record returns 404.
+         */
+        get: operations["adminGetDeviceMaintenanceImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/devices/{device_id}/installation": {
         parameters: {
             query?: never;
@@ -6987,7 +7141,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["adminGetDeviceInstallation"];
-        /** @description Save the installation dossier. An optional profile updates the installation address and notes in the same transaction. Installer is assigned from the authenticated administrator when an installation date is first saved. complete_installation atomically changes lifecycle to online. */
+        /** @description Save the installation dossier and optional address and notes atomically. For vendor installation the first dated entry records the administrator as installer. For explicit self installation the first user binding of a new device starts service without inventing an installation date. Completion preserves existing observation boundaries; edit boundaries separately. */
         put: operations["adminSaveDeviceInstallation"];
         post?: never;
         delete?: never;
@@ -7812,7 +7966,7 @@ export interface components {
         /** @enum {string} */
         SiteStatus: "active" | "archived";
         /** @enum {string} */
-        DeviceStatus: "active" | "disabled" | "retired";
+        DeviceStatus: "active" | "disabled";
         /** @enum {string} */
         DeviceLifecycleStatus: "inbound" | "online" | "retired";
         /** @enum {string} */
@@ -9243,6 +9397,36 @@ export interface components {
                 created_at: string;
             }[];
         };
+        AdminDeviceMaintenanceRecord: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            device_id: string;
+            /** Format: date-time */
+            maintained_at: string;
+            content: string;
+            /**
+             * Format: uuid
+             * @description System administrator who submitted the record.
+             */
+            recorded_by: string;
+            recorder_name: string;
+            /** Format: uuid */
+            engineer_id?: string | null;
+            engineer_name?: string;
+            event_ids?: string[];
+            kind?: string;
+            outcome?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            image_count: number;
+        };
+        AdminDeviceMaintenancePage: {
+            items: components["schemas"]["AdminDeviceMaintenanceRecord"][];
+            total: number;
+            page: number;
+            page_size: number;
+        };
         DeviceInstallationSummary: {
             /** Format: uuid */
             device_id: string;
@@ -9253,6 +9437,8 @@ export interface components {
             retired_on?: string;
         };
         AdminDeviceInstallation: components["schemas"]["DeviceInstallationSummary"] & {
+            /** @enum {string} */
+            installation_mode?: "vendor" | "self";
             /** Format: uuid */
             installer_id?: string;
             installer_name?: string;
@@ -9380,7 +9566,10 @@ export interface components {
             device: components["schemas"]["Device"];
             events: components["schemas"]["DeviceLifecycleEvent"][];
         };
+        /** @description Retirement requires a reason, disables platform operations and is final. An in-service device can return to inbound only via explicit return_to_stock with a reason. Neither action resets observation times. */
         UpdateDeviceLifecycleRequest: {
+            /** @description Explicit return of in-service assets only. Requires note. */
+            return_to_stock?: boolean;
             lifecycle_status: components["schemas"]["DeviceLifecycleStatus"];
             occurred_at?: components["schemas"]["Timestamp"];
             note?: string;
@@ -9640,6 +9829,8 @@ export interface components {
         };
         /** @description System admin update for mutable device asset fields. Platform asset numbers are immutable. Assignment, topology relations, and lifecycle are managed separately. */
         AdminUpdateDeviceRequest: {
+            /** @description Required to disable a device. */
+            status_reason?: string;
             /** @description Registered factory serial number; empty clears it and omission preserves it */
             hardware_sn?: string;
             /** @description Administrator-maintained SIM card ICCID. Empty string clears it; omitted value preserves it. */
@@ -11506,6 +11697,55 @@ export interface operations {
             400: components["responses"]["InvalidArgument"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listAdminAutoBindRecoveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gateway discovery candidates with blocked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restoreAdminAutoBind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: number;
+                    node_sn: string;
+                    node_index: number;
+                    version: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recovery accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     ignoreAdminLoRaWANNodeDiscovery: {
@@ -15016,7 +15256,10 @@ export interface operations {
     adminListInspectionEvents: {
         parameters: {
             query?: {
-                status?: "pending" | "active" | "resolved" | "all";
+                status?: "pending" | "working" | "deferred" | "verifying" | "inactive" | "active" | "resolved" | "all";
+                device_id?: string;
+                owner_id?: string;
+                kind?: string;
                 page?: number;
                 q?: string;
             };
@@ -15026,7 +15269,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Inspection event items and total count. */
+            /** @description Events include phase */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15035,25 +15278,92 @@ export interface operations {
             };
         };
     };
-    adminAcknowledgeInspectionEvent: {
+    adminInspectionEngineers: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                id: string;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active engineers (id and name). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
+        };
+    };
+    adminInspectionSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current state and latest sample by device including child results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminDeviceHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device operations history. 50 items per page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminInspectionFollowUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": {
+                    targets: {
+                        /** Format: uuid */
+                        id: string;
+                        revision: number;
+                    }[];
+                    /** @enum {string} */
+                    action: "claim" | "assign" | "defer" | "note";
+                    /** Format: uuid */
+                    owner_id?: string;
+                    /** Format: date-time */
+                    due_at?: string;
                     note?: string;
                 };
             };
         };
         responses: {
-            /** @description Acknowledged. */
-            204: {
+            /** @description Updated and skipped counts. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -19482,6 +19792,82 @@ export interface operations {
             };
         };
     };
+    adminListUserBoundDevices: {
+        parameters: {
+            query?: {
+                page?: number;
+                search?: string;
+            };
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching devices with workspace, asset number and assignment time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total?: number;
+                        items?: {
+                            /** Format: uuid */
+                            id?: string;
+                            name?: string;
+                            workspace?: string;
+                            /** Format: uuid */
+                            workspace_id?: string;
+                            asset_no?: string;
+                            /** Format: date-time */
+                            assigned_at?: string;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    adminListWorkspaceBoundDevices: {
+        parameters: {
+            query?: {
+                page?: number;
+                search?: string;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching devices with workspace, asset number and assignment time. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total?: number;
+                        items?: {
+                            /** Format: uuid */
+                            id?: string;
+                            name?: string;
+                            workspace?: string;
+                            /** Format: uuid */
+                            workspace_id?: string;
+                            asset_no?: string;
+                            /** Format: date-time */
+                            assigned_at?: string;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
     adminListUserWorkspaces: {
         parameters: {
             query?: never;
@@ -20855,6 +21241,120 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    adminListDeviceMaintenanceRecords: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Maintenance history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDeviceMaintenancePage"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    adminCreateDeviceMaintenanceRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @enum {string} */
+                    kind: "routine" | "repair" | "parts" | "calibration" | "relocation" | "software" | "other";
+                    /** @enum {string} */
+                    outcome: "handled" | "partial" | "unresolved";
+                    /** Format: uuid */
+                    engineer_id?: string;
+                    event_ids?: string[];
+                    /**
+                     * Format: date-time
+                     * @description Actual visit time in RFC 3339 with an offset or Z. Must not be in the future.
+                     */
+                    maintained_at: string;
+                    /** @description Maintenance notes. Length is measured after trimming whitespace. */
+                    content: string;
+                    /** @description Repeat the images part for each JPEG, PNG or WebP photo in display order. Maximum 10 MiB per image and 50 MiB combined. */
+                    images?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Created maintenance record */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDeviceMaintenanceRecord"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    adminGetDeviceMaintenanceImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+                record_id: string;
+                /** @description One-based position in the upload order. */
+                image_number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Maintenance photo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["Internal"];
+        };
+    };
     adminGetDeviceInstallation: {
         parameters: {
             query?: never;
@@ -20889,6 +21389,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @enum {string} */
+                    installation_mode?: "vendor" | "self";
                     /** Format: date */
                     installed_on?: string | null;
                     contact_name?: string;

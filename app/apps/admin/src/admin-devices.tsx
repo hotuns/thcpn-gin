@@ -4,7 +4,11 @@ import { ImageChannels } from "./admin-image-channels";
 import { DeviceAbilities } from "./admin-image-types";
 import { AdminSIMUsage } from "./admin-sim-usage";
 import { deviceProductFilters, matchesDeviceProduct } from "@thcpn/api";
-import { Checkbox, TreeSelect } from "antd";
+import { Checkbox, TreeSelect, Flex } from "antd";
+import { DownOutlined } from "@ant-design/icons";
+import { useInventoryColumns } from "./device-column-settings";
+import { deviceModelLabel, inspectionStates, inventoryFields, inventoryColumns } from "./device-inventory-columns";
+import { collectionId, effectiveICCID, inventorySearchOptions, matchesInventoryKeyword, useReportedCards, type InventorySearchField } from "./device-inventory-search";
 import { ProductModelPicker } from "./product-model-picker";
 import { OperationSettings, isOperation } from "./operation-settings";
 import { AdminDeviceDeletion } from "./admin-device-deletion";
@@ -24,7 +28,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormInstance } from "antd";
 import { Typography } from "antd";
 import dayjs from "dayjs";
-import { Battery, GitBranch, Radio, RotateCcw, Search, Settings2, Trash2 } from "lucide-react";
+import { Battery, GitBranch, Radio, Settings2, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Alert,
@@ -58,7 +62,7 @@ import {
   formatApiError,
   type JsonRecord,
 } from "@thcpn/api";
-import { Badge, StateView } from "@thcpn/ui";
+import { StateView } from "@thcpn/ui";
 import { AdminNodeNameEditor as NodeNameEditor } from "./node-name-editor";
 import {
   configFieldsFromDetail,
@@ -75,6 +79,7 @@ import { DeviceFirmwareDialog } from "./device-firmware-dialog";
 import { ConfigCopyPicker } from "./config-copy-picker";
 import { AdminDeviceData } from "./admin-device-data";
 import { AdminDeviceInstallation, AdminDeviceNodes } from "./admin-device-installation";
+import { DeviceOperations, ReturnToStock } from "./admin-device-operations";
 import { AdminDeviceCarbon } from "./admin-device-carbon";
 import { AdminDeviceCamera } from "./admin-device-camera";
 import { AdminSamplingEditor } from "./admin-sampling-editor";
@@ -105,24 +110,21 @@ const deviceChildrenQuery = (id: string) => ({
   queryKey: ["admin", "device", id, "children"] as const,
   queryFn: () => api.admin.deviceChildren(id),
 });
-const deviceModelLabel = (item: JsonRecord) =>
-  value(item.device_type) === "gateway"
-    ? value(item.source_family, "") === "lorawan_v2"
-      ? "LoRa V2 网关"
-      : "THCPN 组网站网关"
-    : deviceTopologyRoleLabel(value(item.device_type, ""));
 const deviceCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 
 function compareDevices(a: JsonRecord, b: JsonRecord, sort: DeviceSort) {
   const compare = (field: string) => deviceCollator.compare(value(a[field], ""), value(b[field], ""));
   const created = (item: JsonRecord) => Date.parse(value(item.created_at, "")) || 0;
   const newestFirst = created(b) - created(a);
-  const order = sort === "created_asc" ? -newestFirst : sort === "created_desc" ? newestFirst
-    : (sort.startsWith("name") ? compare("name") : compare("asset_no")) * (sort.endsWith("desc") ? -1 : 1);
+  const direction = sort.endsWith("desc") ? -1 : 1;
+  const order = sort.startsWith("created") ? -newestFirst * direction
+    : sort.startsWith("updated") ? compare("updated_at") * direction
+    : sort.startsWith("source") ? deviceCollator.compare(collectionId(a), collectionId(b)) * direction
+    : compare(sort.startsWith("name") ? "name" : "asset_no") * direction;
   return order || newestFirst || compare("id");
 }
 
-import { adminDeviceCategories, matchesAdminDeviceCategory } from "./admin-device-category-model";
+import { matchesAdminDeviceCategory } from "./admin-device-category-model";
 import { LoRaWANNodeInventory } from "./lorawan-node-inventory";
 
 function PageHeader({title,description,actions}:{eyebrow?:string;title:string;description?:string;actions?:React.ReactNode}) {
@@ -135,7 +137,7 @@ export function AdminDevicesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { view, setView, nodeInventoryView, setNodeInventoryView, listPath } = useAdminDeviceListState();
-  const { keyword, productTermId, status, lifecycle, assignment, sort, pageSize, selectedRowKeys, expandedRowKeys } = view;
+  const { keyword, searchField, productTermId, status, lifecycle, assignment, inspection, showMore, sort, pageSize, selectedRowKeys, expandedRowKeys } = view;
   const updateListView = (patch: Partial<typeof view>) => setView(current => ({ ...current, ...patch }));
   const [listParams, setListParams] = useSearchParams();
   const category = listParams.get("kind") || "standalone";
@@ -145,6 +147,12 @@ export function AdminDevicesPage() {
     queryFn: api.admin.devices,
     enabled:!!deviceId||category!=="node_v2",
   });
+  const summary = useQuery({
+    queryKey: ["admin", "device-inspection", "summary"],
+    queryFn: api.admin.inspectionSummary,
+    enabled: !deviceId && category !== "node_v2",
+  });
+  const states = useMemo(() => new Map(summary.data?.items.map(item => [item.id, item])), [summary.data]);
   const allRows = query.data?.items ?? [];
   const detailDevice = allRows.find((item) => value(item.id, "") === deviceId);
   const detailKind = categoryOf(detailDevice ?? {});
@@ -196,53 +204,46 @@ export function AdminDevicesPage() {
     () => allRows.filter((item) => categoryOf(item) !== "gateway_node"),
     [allRows],
   );
-  const counts = useMemo(
-    () => ({
-      all: topLevelRows.length,
-      gateway: topLevelRows.filter((item) => categoryOf(item) === "gateway" && item.source_family!=="lorawan_v2").length,
-      lorawan_v2: topLevelRows.filter(item=>item.source_family==="lorawan_v2"&&categoryOf(item)==="gateway").length,
-      camera: topLevelRows.filter((item) => categoryOf(item) === "camera").length,
-      carbon_sink: topLevelRows.filter((item) => categoryOf(item) === "carbon_sink").length,
-      standalone: topLevelRows.filter((item) => categoryOf(item) === "standalone")
-        .length,
-    }),
-    [topLevelRows],
-  );
   const productCatalog = useQuery({
     queryKey: ["admin", "product-catalog"],
     queryFn: api.admin.productCatalog,
     enabled: !deviceId && category !== "node_v2",
   });
   const productOptions = useMemo(() => deviceProductFilters(topLevelRows, productCatalog.data), [topLevelRows, productCatalog.data]);
-  const rows = useMemo(
-    () =>
-      topLevelRows.filter((item) => {
-        const searchable =
-          `${value(item.name)} ${value(item.asset_no)} ${value(item.hardware_sn)} ${value(item.external_key)} ${value(item.id)} ${(Array.isArray(item.ops_tags) ? item.ops_tags : []).join(" ")}`
-            .toLowerCase()
-            .includes(keyword.toLowerCase());
-        return (
-          searchable &&
-          matchesDeviceProduct(item, productTermId) &&
-          (!status || item.status === status) &&
-          (!lifecycle || item.lifecycle_status === lifecycle) &&
-          (!assignment ||
-            (assignment === "assigned"
-              ? Boolean(item.workspace_id)
-              : !item.workspace_id)) &&
-          matchesAdminDeviceCategory(item,category,categoryOf(item))
-        );
-      }).sort((a, b) => compareDevices(a, b, sort)),
-    [topLevelRows, keyword, productTermId, status, lifecycle, assignment, category, sort],
-  );
+  const columns = useInventoryColumns(category, inventoryFields(category, states, summary.isError ? "读取失败" : summary.isPending ? "加载中" : "未纳入"));
+  const candidates = useMemo(() => topLevelRows.filter(item =>
+    matchesAdminDeviceCategory(item, category, categoryOf(item)) &&
+    matchesDeviceProduct(item, productTermId) &&
+    (!status || item.status === status) && (!lifecycle || item.lifecycle_status === lifecycle) &&
+    (!assignment || (assignment === "assigned") === Boolean(item.workspace_id)) &&
+    (!inspection || (summary.isSuccess && (states.get(String(item.id))?.state ?? "excluded") === inspection))
+  ).sort((a, b) => compareDevices(a, b, sort)),
+  [topLevelRows, category, productTermId, status, lifecycle, assignment, inspection, states, summary.isSuccess, sort]);
+  const needle = keyword.trim().toLowerCase();
+  const searchCards = category === "lorawan_v2" && (searchField === "iccid" || searchField === "all") &&
+    /^[0-9a-f]{1,20}$/.test(needle.replace(/[\s-]/g, ""));
+  const matches = useMemo(() => searchCards ? candidates : candidates.filter(row => matchesInventoryKeyword(row, needle, searchField)),
+    [searchCards, candidates, needle, searchField]);
+  const currentPage = Math.min(view.category === category ? view.page : 1, Math.max(1, Math.ceil(matches.length / pageSize)));
+  const cardRows = deviceId || category !== "lorawan_v2" ? [] : searchCards ? candidates
+    : columns.keys.includes("iccid") ? matches.slice((currentPage - 1) * pageSize, currentPage * pageSize) : [];
+  const reported = useReportedCards(cardRows.map(row => String(row.id)));
+  const rows = useMemo(() => {
+    const items = reported.cards?.size ? matches.map(row => {
+      const card = reported.cards?.get(String(row.id));
+      return card ? { ...row, iccid: effectiveICCID(row, card) } : row;
+    }) : matches;
+    return searchCards ? items.filter(row => matchesInventoryKeyword(row, needle, searchField)) : items;
+  }, [matches, reported.cards, searchCards, needle, searchField]);
+  const locating = (searchCards && reported.loading) || (!!inspection && summary.isPending);
   const id = value(selected?.id, "");
 
   const page = Math.min(view.category === category ? view.page : 1, Math.max(1, Math.ceil(rows.length / pageSize)));
   useEffect(() => {
-    if (!deviceId && category !== "node_v2" && view.category === category && query.isSuccess && page !== view.page) {
+    if (!deviceId && !locating && category !== "node_v2" && view.category === category && query.isSuccess && page !== view.page) {
       setView(current => ({ ...current, page }));
     }
-  }, [category, deviceId, page, query.isSuccess, setView, view.category, view.page]);
+  }, [category, deviceId, locating, page, query.isSuccess, setView, view.category, view.page]);
 
   const selectedRows = useMemo(() => {
     const keys = new Set(selectedRowKeys.map(String));
@@ -280,7 +281,7 @@ export function AdminDevicesPage() {
     }
     if (next === "lifecycle") {
       form.setFieldsValue({
-        lifecycle_status: record.lifecycle_status,
+        lifecycle_status: undefined,
         occurred_at: dayjs(),
         note: "",
       });
@@ -420,7 +421,7 @@ export function AdminDevicesPage() {
       const fields = retry ?? await form.validateFields();
       if (!selected && mode !== "camera" && mode !== "create-device") throw new Error("请先选择设备");
       if (mode === "edit") {
-        await api.admin.updateDevice(id, { ...fields, product_model_id: fields.product_model_id ?? null });
+        await api.admin.updateDevice(id, { ...fields, status: fields.status === selected?.status ? undefined : fields.status, product_model_id: fields.product_model_id ?? null });
         await queryClient.invalidateQueries({queryKey:["admin","device",id]});
       }
       if (mode === "assign") await api.admin.assignDevice(id, fields);
@@ -555,6 +556,10 @@ export function AdminDevicesPage() {
         return;
       }
       if (mode === "camera-edit") await api.admin.updateCamera(id, fields);
+      if (mode === "lifecycle" || mode === "edit" || mode === "assign") {
+        void queryClient.invalidateQueries({ queryKey: ["admin", "device", id] });
+        void queryClient.invalidateQueries({ queryKey: ["admin", "device-inspection"] });
+      }
       const completedMode = mode;
       setFeedback("操作已完成");
       close();
@@ -671,7 +676,7 @@ export function AdminDevicesPage() {
   const network = ["gateway","lorawan_v2","node_v2"].includes(category);
   const categoryTabs=<><Tabs activeKey={network?"network":category} onChange={key=>setCategory(key==="network"?"gateway":key)} items={[
     {key:"standalone",label:"标准站"},{key:"network",label:"组网站"},{key:"carbon_sink",label:"碳汇站"},{key:"camera",label:"视频站"},
-  ]}/>{network&&<Tabs size="small" activeKey={category} onChange={setCategory} items={[
+  ]}/>{network&&<Tabs className="admin-device-categories" size="small" activeKey={category} onChange={setCategory} items={[
     {key:"gateway",label:"THCPN 组网"},{key:"lorawan_v2",label:"LoRaWAN V2 网关"},{key:"node_v2",label:"LoRaWAN V2 节点"},
   ]}/>}</>;
 
@@ -690,9 +695,17 @@ export function AdminDevicesPage() {
     return <><PageHeader eyebrow="System / devices / detail" title={value(device.name, "未命名设备")} description={`${value(device.asset_no)} · ${deviceModelLabel(device)}`} actions={<Space>{returnButton}<Button loading={query.isFetching} onClick={refreshDetail}>刷新</Button></Space>} />{feedback && <div className="admin-feedback section-gap">{feedback}</div>}<DeviceDetailPanel key={String(device.id)} device={device} isCamera={isCamera} isCarbon={isCarbonDetail} carbonData={detailCarbonQuery.data as unknown as JsonRecord | undefined} carbonLoading={detailCarbonQuery.isLoading} carbonError={detailCarbonQuery.error} attributes={detailAttributesQuery.data as unknown as JsonRecord | undefined} attributesLoading={detailAttributesQuery.isLoading} attributesError={detailAttributesQuery.error} lifecycleData={detailLifecycleQuery.data as JsonRecord | undefined} lifecycleLoading={detailLifecycleQuery.isLoading} lifecycleError={detailLifecycleQuery.error} configData={detailConfigQuery.data as JsonRecord | undefined} configLoading={detailConfigQuery.isLoading} configError={detailConfigQuery.error} returnListPath={returnListPath} onOpen={(next) => open(next, device)} onUnassign={() => void unassign(device)} />{managementOverlays}</>;
   }
 
-  const hasDeviceFilters = Boolean(keyword || productTermId || status || lifecycle || assignment);
-  const resetDeviceFilters = () => updateListView({ keyword: "", productTermId: "", status: "", lifecycle: "", assignment: "", page: 1 });
-
+  const filters = [
+    { key: "lifecycle", label: "生命周期", value: lifecycle, options: deviceLifecycleOptions.map(item => ({value: item.value, label: deviceLifecycleLabel(item.value)})) },
+    { key: "status", label: "平台状态", value: status, options: deviceStatusOptions.map(item => ({value: item.value, label: deviceStatusLabel(item.value)})) },
+    ...(adminEdition.showWorkspaceAssignment ? [{ key: "assignment", label: "分配状态", value: assignment, options: [{value:"assigned",label:"已分配"},{value:"unassigned",label:"未分配"}] }] : []),
+    { key: "inspection", label: "巡检状态", value: inspection, options: Object.entries(inspectionStates).map(([value, [label]]) => ({value,label})) },
+  ];
+  const activeFilters = filters.filter(filter => filter.value);
+  const hasDeviceFilters = Boolean(keyword || searchField !== "all" || productTermId || activeFilters.length);
+  const filterList = (patch: Partial<typeof view>) => updateListView({ ...patch, page: 1, selectedRowKeys: [], expandedRowKeys: [] });
+  const resetDeviceFilters = () => filterList({ keyword: "", searchField: "all", productTermId: "", status: "", lifecycle: "", assignment: "", inspection: "" });
+  const refreshList = () => void Promise.all([query.refetch(), summary.refetch(), reported.refresh()]);
   return (
     <>
       <PageHeader
@@ -703,67 +716,55 @@ export function AdminDevicesPage() {
           <Button type="primary" onClick={openDeviceCreate}>创建设备</Button>
           <AdminDeviceInventoryExport ids={inventoryRows.map(item => String(item.id))} selected={selectedInventoryRows.length > 0}
             includesGateways={category === "gateway" || category === "lorawan_v2"} includesV2Gateways={category === "lorawan_v2"}
-            disabled={query.isLoading || Boolean(query.error)} />
-          <Button loading={query.isFetching} onClick={() => void query.refetch()}>刷新</Button>
+            disabled={query.isLoading || locating || !inventoryRows.length || Boolean(query.error)} />
         </Space>}
       />
       <Card>
         {categoryTabs}
-        <div className="admin-device-filters admin-device-list-filters">
-          <Input.Search value={keyword} onChange={event => updateListView({ keyword: event.target.value, page: 1 })} placeholder="搜索名称、资产编号、硬件 SN、采集标识或标签" allowClear />
-          <TreeSelect
-            className="admin-device-product-filter"
-            allowClear showSearch treeNodeFilterProp="label"
-            fieldNames={{ label: "label", value: "value", children: "children" }}
-            aria-label="产品系列或型号"
-            placeholder="全部产品系列 / 型号"
-            loading={productCatalog.isLoading}
-            value={productTermId || undefined}
-            onChange={item => updateListView({ productTermId: item ?? "", page: 1, selectedRowKeys: [], expandedRowKeys: [] })}
-            treeData={[{ value: "unset", label: "未设置产品型号" }, ...productOptions]}
-          />
-          <Select
-            allowClear
-            placeholder="资产状态"
-            value={status || undefined}
-            onChange={(item) => updateListView({ status: item ?? "", page: 1 })}
-            options={deviceStatusOptions.map((item) => ({ value: item.value, label: deviceStatusLabel(item.value) }))}
-          />
-          <Select
-            allowClear
-            placeholder="生命周期"
-            value={lifecycle || undefined}
-            onChange={(item) => updateListView({ lifecycle: item ?? "", page: 1 })}
-            options={deviceLifecycleOptions.map((item) => ({ value: item.value, label: deviceLifecycleLabel(item.value) }))}
-          />
-          {adminEdition.showWorkspaceAssignment && (
-            <Select
-              allowClear
-              placeholder="分配状态"
-              value={assignment || undefined}
-              onChange={(item) => updateListView({ assignment: item ?? "", page: 1 })}
-              options={[
-                { value: "assigned", label: "已分配" },
-                { value: "unassigned", label: "未分配" },
-              ]}
-            />
-          )}
-          <Select<DeviceSort>
-            className="admin-device-sort"
-            aria-label="排序方式"
-            value={sort}
-            onChange={(item) => updateListView({ sort: item, page: 1 })}
-            options={[...deviceSortOptions]}
-          />
-          <Space size="small">
-            <Badge tone="info">{rows.length} 台设备</Badge>
-            {hasDeviceFilters && (
-              <Button size="small" icon={<RotateCcw size={12} />} onClick={resetDeviceFilters}>
-                重置筛选
+        <div className="device-inventory-search t-acc" data-open={showMore}>
+          <div className="device-inventory-main-filters">
+            <Space.Compact block className="device-search-field">
+              <Select<InventorySearchField> aria-label="搜索字段" options={[...inventorySearchOptions]} value={searchField}
+                onChange={field => filterList({searchField: field})} />
+              <Input.Search aria-label="搜索设备" value={keyword} allowClear onChange={event => filterList({ keyword: event.target.value })}
+                placeholder={searchField === "all" ? "名称、资产编号、ICCID、SN、采集服务 ID 等" : searchField === "iccid" ? "输入完整卡号或尾号" : "输入搜索内容"} />
+            </Space.Compact>
+            <TreeSelect allowClear showSearch treeNodeFilterProp="label" fieldNames={{ label: "label", value: "value", children: "children" }}
+              aria-label="产品系列或型号" placeholder="全部产品系列 / 型号" loading={productCatalog.isLoading}
+              value={productTermId || undefined} onChange={item => filterList({ productTermId: item ?? "" })}
+              treeData={[{ value: "unset", label: "未设置产品型号" }, ...productOptions]} />
+            <Space size={4}>
+              <Button className="t-acc-head" aria-controls="device-extra-filters" aria-expanded={showMore} onClick={() => updateListView({showMore: !showMore})}>
+                {showMore ? "收起筛选" : "更多筛选"}<span className="t-acc-chevron"><DownOutlined /></span>
               </Button>
-            )}
-          </Space>
+              <Button type="text" disabled={!hasDeviceFilters} onClick={resetDeviceFilters}>重置</Button>
+            </Space>
+          </div>
+          <div className="t-acc-panel" id="device-extra-filters" inert={!showMore}>
+            <div className="t-acc-panel-inner">
+              <div className="device-inventory-extra-filters">
+                {filters.map(filter => <Select<string> key={filter.key} allowClear aria-label={filter.label} placeholder={filter.label}
+                  value={filter.value || undefined} options={filter.options} onChange={item => filterList({[filter.key]: item ?? ""})} />)}
+              </div>
+            </div>
+          </div>
         </div>
+        <Flex wrap align="center" justify="space-between" gap={8} className="device-inventory-toolbar">
+          <Space wrap size={4}>
+            <Typography.Text strong>{locating ? "正在查询…" : rows.length + " 台设备"}</Typography.Text>
+            {!showMore && activeFilters.map(filter => <Tag key={filter.key} closable onClose={() => filterList({[filter.key]: ""})}>
+              {filter.label}：{filter.options.find(option => option.value === filter.value)?.label}
+            </Tag>)}
+          </Space>
+          <Space wrap>
+            <Select<DeviceSort> className="admin-device-sort" aria-label="排序方式" value={sort}
+              onChange={item => updateListView({ sort: item, page: 1 })} options={[...deviceSortOptions]} />
+            {columns.settings}
+            <Button loading={query.isFetching || summary.isFetching || reported.loading} onClick={refreshList}>刷新</Button>
+          </Space>
+        </Flex>
+        {reported.failed > 0 && <Alert type="warning" title={reported.failed + " 台网关的上报 ICCID 读取失败，已使用登记值。"}
+          action={<Button size="small" loading={reported.loading} onClick={() => void reported.refresh()}>重试</Button>} />}
         {selectedRowKeys.length ? (
           <div className="admin-device-batch-toolbar">
             <strong>已选择 {selectedRowKeys.length} 台</strong>
@@ -774,10 +775,10 @@ export function AdminDevicesPage() {
           </div>
         ) : null}
         {feedback && <div className="admin-feedback">{feedback}</div>}
-        {query.isLoading ? (
+        {query.isLoading || locating ? (
           <StateView
             type="loading"
-            title="正在加载设备"
+            title={locating ? "正在核对设备信息" : "正在加载设备"}
             description="正在读取设备资料。"
           />
         ) : query.error ? (
@@ -787,8 +788,12 @@ export function AdminDevicesPage() {
             description={formatApiError(query.error).message}
             requestId={formatApiError(query.error).requestId}
           />
+        ) : inspection && summary.isError ? (
+          <StateView type="error" title="巡检状态读取失败" description={formatApiError(summary.error).message}
+            action={<Button onClick={() => void summary.refetch()}>重新读取</Button>} />
         ) : rows.length ? (
-          <Table
+          <Table<JsonRecord>
+            size={columns.size}
             rowKey="id"
             dataSource={rows}
             rowSelection={{
@@ -799,7 +804,7 @@ export function AdminDevicesPage() {
             rowClassName={(record) =>
               record.id === selected?.id ? "admin-selected-row" : ""
             }
-            columns={columns()}
+            columns={inventoryColumns(columns.visible)}
             expandable={{
               expandedRowKeys,
               onExpandedRowsChange: (keys) => updateListView({ expandedRowKeys: [...keys] }),
@@ -828,7 +833,7 @@ export function AdminDevicesPage() {
                 pageSize: nextPageSize,
               }),
             }}
-            scroll={{ x: 1220 }}
+            scroll={{ x: columns.width + 412 }}
           />
         ) : (
           <StateView
@@ -839,7 +844,7 @@ export function AdminDevicesPage() {
                 ? "请调整搜索或筛选条件。"
                 : "请先从数据源同步设备资产。"
             }
-            action={hasDeviceFilters ? <Button icon={<RotateCcw size={14} />} onClick={resetDeviceFilters}>重置筛选</Button> : undefined}
+            action={hasDeviceFilters ? <Button onClick={resetDeviceFilters}>重置筛选</Button> : undefined}
           />
         )}
       </Card>
@@ -931,11 +936,10 @@ function DeviceDetailPanel({
   const date = (input: unknown) => input ? new Intl.DateTimeFormat(document.documentElement.lang || "zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(String(input))) : "—";
   const inlineError = (error: unknown, title: string) => error ? <Alert type="warning" showIcon title={title} description={formatApiError(error).message} /> : null;
   const queryLoading = ({ loading, data, error }: DetailQueryProps) => loading && !data && !error;
-  const reportedICCID = device.source_family === "lorawan_v2" ? String(reportedInfo.data?.iccid ?? "").trim().toUpperCase() : undefined;
-  const displayedICCID = reportedICCID && /^[0-9A-Fa-f]{19,20}$/.test(reportedICCID) ? reportedICCID : device.iccid;
+  const displayedICCID = effectiveICCID(device, reportedInfo.data?.iccid);
   const overview = <div className="admin-device-detail-content">
     <section className="admin-detail-section">
-      <div className="admin-detail-section-head"><div><h2>设备资料</h2><span>设备身份与资产状态</span></div><Button onClick={() => onOpen("edit")}>编辑</Button></div>
+      <div className="admin-detail-section-head"><div><h2>设备资料</h2><span>设备身份与平台状态</span></div><Button onClick={() => onOpen("edit")}>编辑</Button></div>
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
         { key: "assetNo", label: "资产编号", span: "filled", children: <Typography.Text strong copyable className="mono">{value(device.asset_no)}</Typography.Text> },
         { key: "product", label: "产品型号", span: "filled", children: [device.product_series_name, device.product_name].filter(Boolean).join(" / ") || "未设置" },
@@ -943,7 +947,7 @@ function DeviceDetailPanel({
         { key: "iccid", label: "物联卡 ICCID", children: displayedICCID ? <Space wrap><Typography.Text copyable className="mono">{value(displayedICCID)}</Typography.Text><AdminSIMUsage key={String(device.id)} deviceId={String(device.id)} iccid={String(displayedICCID)} /></Space> : <span className="mono">未记录</span> },
         { key: "type", label: "设备类型", children: deviceModelLabel(device) },
         { key: "externalId", label: device.source_family === "lorawan_v2" ? "采集网关标识" : "采集服务设备 ID", children: <Tooltip title="用于关联采集数据源中的设备；LoRaWAN V2 使用网关 SN，THCPN/Carbon 使用源数据库编号。">{(device.source_family === "lorawan_v2" ? device.external_key : device.external_device_id) ? <Typography.Text copyable className="mono">{value(device.source_family === "lorawan_v2" ? device.external_key : device.external_device_id)}</Typography.Text> : <span className="mono">未关联</span>}</Tooltip> },
-        { key: "status", label: "资产状态", children: <Tag color={device.status === "active" ? "green" : "default"}>{deviceStatusLabel(value(device.status, ""))}</Tag> },
+        { key: "status", label: "平台状态", children: <Tag color={device.status === "active" ? "green" : "default"}>{deviceStatusLabel(value(device.status, ""))}</Tag> },
         { key: "created", label: "创建时间", children: date(device.created_at) },
         { key: "updated", label: "更新时间", children: date(device.updated_at) },
         { key: "activated", label: "激活时间", children: date(device.activated_at) },
@@ -951,9 +955,9 @@ function DeviceDetailPanel({
     </section>
   </div>;
   const assets = <div className="admin-device-detail-content">
-    {adminEdition.showClaimCredential && (device.device_type === "gateway" || device.device_type === "standalone" || device.device_type === "carbon_sink") ? <ClaimCredentialSection device={device} date={date} /> : null}
+    {device.status === "active" && device.lifecycle_status !== "retired" && adminEdition.showClaimCredential && (device.device_type === "gateway" || device.device_type === "standalone" || device.device_type === "carbon_sink") ? <ClaimCredentialSection device={device} date={date} /> : null}
     <section className="admin-detail-section">
-      <div className="admin-detail-section-head"><div><h2>{adminEdition.showWorkspaceAssignment ? "分配关系" : "项目与样地归属"}</h2><span>{adminEdition.showWorkspaceAssignment ? "设备当前所属的组织与资源位置" : "设备当前所属的项目与样地位置"}</span></div><Space><Button onClick={() => onOpen("assign")}>{adminEdition.showWorkspaceAssignment ? "调整分配" : "调整项目 / 样地"}</Button>{adminEdition.showWorkspaceAssignment && Boolean(device.workspace_id) && <Popconfirm title="解除组织分配？" description="设备将不再对该组织可见。" onConfirm={onUnassign}><Button danger>解除分配</Button></Popconfirm>}</Space></div>
+      <div className="admin-detail-section-head"><div><h2>{adminEdition.showWorkspaceAssignment ? "分配关系" : "项目与样地归属"}</h2><span>{adminEdition.showWorkspaceAssignment ? "设备当前所属的组织与资源位置" : "设备当前所属的项目与样地位置"}</span></div><Space><Button disabled={device.status !== "active" || device.lifecycle_status === "retired"} onClick={() => onOpen("assign")}>{adminEdition.showWorkspaceAssignment ? "调整分配" : "调整项目 / 样地"}</Button>{adminEdition.showWorkspaceAssignment && Boolean(device.workspace_id) && <Popconfirm title="解除组织分配？" description="设备将不再对该组织可见。" onConfirm={onUnassign}><Button danger>解除分配</Button></Popconfirm>}</Space></div>
       <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }} items={[
         ...(adminEdition.showWorkspaceAssignment ? [{ key: "workspace", label: "组织", children: device.workspace_id ? value(device.workspace_name) : <Tag>未分配</Tag> }] : []),
         { key: "project", label: "项目", children: value(device.project_name, "未设置") },
@@ -963,7 +967,10 @@ function DeviceDetailPanel({
       ]} />
     </section>
     <section className="admin-detail-section">
-      <div className="admin-detail-section-head"><div><h2>生命周期</h2><span>当前阶段与最近一次状态变更</span></div><Button onClick={() => onOpen("lifecycle")}>更新状态</Button></div>
+      <div className="admin-detail-section-head"><div><h2>生命周期</h2><span>当前阶段与最近一次状态变更</span></div><Space>
+        {!adminEdition.lite && device.lifecycle_status === "online" && device.device_type !== "gateway_node" && <ReturnToStock deviceId={String(device.id)} name={String(device.name)} />}
+        {device.lifecycle_status !== "retired" && <Button onClick={() => onOpen("lifecycle")}>更新生命周期</Button>}
+      </Space></div>
       {inlineError(lifecycleError, "生命周期历史加载失败")}
       <Descriptions bordered size="small" column={{ xs: 1, sm: 3 }} items={[
         { key: "lifecycle", label: "当前阶段", children: <Tag color="blue">{deviceLifecycleLabel(value(device.lifecycle_status, ""))}</Tag> },
@@ -1062,6 +1069,7 @@ function DeviceDetailPanel({
   return <Card className="admin-device-detail"><Tabs className="admin-device-detail-tabs" activeKey={activeTab} onChange={setActiveTab} items={[
     { key: "overview", label: "设备信息", children: <>{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<LoRaGatewayStatus deviceId={String(device.id)} name={String(device.name)} sn={value(device.external_key, "")}/>} {overview}{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<><LoRaWANGatewayDetailsEditor deviceId={String(device.id)}/><AdminReportedLocation deviceId={String(device.id)}/></>}{!isCamera&&device.source_family!=="lorawan_v2"&&!isCarbon&&runtime}</> },
     { key: "installation", label: "安装档案", children: <AdminDeviceInstallation key={String(device.id)} device={device}/> },
+    { key: "maintenance", label: "运维记录", destroyOnHidden: true, children: <DeviceOperations key={String(device.id)} deviceId={String(device.id)} /> },
     ...(device.device_type==="gateway" ? [{ key:"nodes",label:"节点管理",children:<AdminDeviceNodes device={device} onData={openData} onHistory={()=>setDetailParams({tab:"data",node:"",node_scope:"history"})} onConfig={(index,kind)=>setDetailParams({tab:"configuration",node_index:String(index),config_tab:kind??"sensor",node:`gateway:${device.id}:node:${index}`})} onTopology={device.source_family!=="lorawan_v2"?()=>onOpen("child"):undefined}/> }] : []),
     ...(isCarbon ? [{key:"carbon",label:"节点与状态",children:carbonManagement}] : []),
     { key: "data", destroyOnHidden:isCamera, label: isCamera?"视频预览":"数据查看", children: isCamera?<AdminDeviceCamera deviceId={String(device.id)} onEdit={()=>onOpen("camera-edit")}/>:isCarbon?<AdminDeviceCarbon deviceId={String(device.id)} onExport={()=>setActiveTab("exports")}/>:<AdminDeviceData device={device} nodeKey={dataNodeKey} onNodeChange={setDataNodeKey} onExport={()=>setActiveTab("exports")}/> },
@@ -1105,87 +1113,6 @@ function ClaimCredentialSection({ device, date }: { device: JsonRecord; date: (i
   </section>;
 }
 
-function columns() {
-  return [
-    {
-      title: "设备",
-      dataIndex: "name",
-      render: (_: unknown, row: JsonRecord) => (
-        <div>
-          <div className="cell-title"><Link to={`/admin/devices/${encodeURIComponent(value(row.id, ""))}`}>{value(row.name, "未命名设备")}</Link></div>
-          <div className="cell-sub mono">
-            {value(row.asset_no)}
-          </div>
-          {adminEdition.showVendorDossier && Array.isArray(row.ops_tags)&&<Space size={[4,4]} wrap>{row.ops_tags.map((tag:string)=><Tag key={tag}>{tag}</Tag>)}</Space>}
-        </div>
-      ),
-    },
-    {
-      title: "产品型号",
-      dataIndex: "product_name",
-      width: 140,
-      render: (name: unknown) => value(name),
-    },
-    {
-      title: "设备类型 / 接入",
-      width: 130,
-      render: (_: unknown, row: JsonRecord) => (
-        <div>
-          {deviceModelLabel(row)}
-          <div className="cell-sub">
-            {row.child_count
-              ? `${row.child_count} 个子节点`
-              : deviceTopologyRoleLabel(value(row.topology_role, ""))}
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: "生命周期",
-      dataIndex: "lifecycle_status",
-      width: 120,
-      render: (item: string) => (
-        <Tag
-          color={
-            item === "online"
-              ? "green"
-              : item === "retired"
-                ? "default"
-                : "blue"
-          }
-        >
-          {deviceLifecycleLabel(item)}
-        </Tag>
-      ),
-    },
-    ...(adminEdition.showWorkspaceAssignment ? [{
-      title: "组织",
-      dataIndex: "workspace_id",
-      width: 145,
-      render: (item: string) =>
-        item ? <Tag color="blue">{item.slice(0, 8)}</Tag> : <Tag>未分配</Tag>,
-    }] : []),
-    {
-      title: "状态",
-      dataIndex: "status",
-      width: 95,
-      render: (item: string) => (
-        <Tag color={item === "active" ? "green" : "default"}>
-          {deviceStatusLabel(item)}
-        </Tag>
-      ),
-    },
-    {
-      title: "操作",
-      width: 100,
-      fixed: "right" as const,
-      render: (_: unknown, row: JsonRecord) => (
-        <Button type="link"><Link to={`/admin/devices/${encodeURIComponent(value(row.id, ""))}`}>详情</Link></Button>
-      ),
-    },
-  ];
-}
-
 function DeviceForm({
   mode,
   form,
@@ -1205,6 +1132,7 @@ function DeviceForm({
   earliestLoading: boolean;
   earliestFeedback: string;
 }) {
+  const current = devices.find(item => item.id === deviceId);
   const configVersion = Form.useWatch("expected_config_id", { form, preserve: true });
   const workspaceId = Form.useWatch("target_workspace_id", form);
   const projectId = Form.useWatch("project_id", form);
@@ -1280,12 +1208,14 @@ function DeviceForm({
               )}
             />
           </Form.Item>
-          <Form.Item name="status" label="资产状态">
-            <Select
+          <Form.Item name="status" label="平台状态">
+            <Select disabled={current?.lifecycle_status === "retired"}
               options={deviceStatusOptions.map((item) => ({ value: item.value, label: deviceStatusLabel(item.value) }))}
             />
           </Form.Item>
         </div>
+        <Form.Item noStyle shouldUpdate>{() => form.getFieldValue("status") === "disabled" && current?.status === "active" ?
+          <Form.Item name="status_reason" label="停用原因" preserve={false} rules={[{required:true, whitespace:true}]} extra="暂停巡检、分配和设备控制，保留历史查询。"><Input.TextArea maxLength={500} /></Form.Item> : null}</Form.Item>
       </>
     );
   if (mode === "assign")
@@ -1392,7 +1322,7 @@ function DeviceForm({
           rules={[{ required: true }]}
         >
           <Select
-            options={deviceLifecycleOptions.map((item) => ({ value: item.value, label: deviceLifecycleLabel(item.value) }))}
+            options={deviceLifecycleOptions.filter(item => item.value !== "inbound" && item.value !== current?.lifecycle_status).map((item) => ({ value: item.value, label: deviceLifecycleLabel(item.value) }))}
           />
         </Form.Item>
         <Form.Item
@@ -1406,9 +1336,13 @@ function DeviceForm({
           <Button loading={earliestLoading} onClick={onGetEarliestData}>获取设备最早一条数据</Button>
           {earliestFeedback ? <div className="drawer-note">{earliestFeedback}</div> : null}
         </Space>
-        <Form.Item name="note" label="变更说明">
-          <Input.TextArea rows={4} placeholder="记录本次状态变化的原因" />
-        </Form.Item>
+        <Form.Item noStyle shouldUpdate>{() => {
+          const retiring = form.getFieldValue("lifecycle_status") === "retired";
+          return <Form.Item name="note" label={retiring ? "退役原因" : "变更说明"} rules={[{required:retiring, whitespace:retiring}]}
+            extra={retiring ? "退役后自动停用，无法重新启用，保留历史数据与正式观测时间。" : "变更生命周期不会修改正式观测时间。"}>
+            <Input.TextArea rows={4} maxLength={500} />
+          </Form.Item>;
+        }}</Form.Item>
       </>
     );
   if (mode === "capabilities")

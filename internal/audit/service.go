@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"thcpn-gin/internal/apperr"
@@ -90,6 +91,17 @@ func (s *Service) Record(ctx context.Context, input RecordInput) (Log, error) {
 	if s == nil || s.db == nil {
 		return Log{}, apperr.New(apperr.KindInternal, "audit service is not configured")
 	}
+	return record(ctx, s.db, input)
+}
+
+// RecordTx commits the audit entry together with the change it describes.
+func RecordTx(ctx context.Context, tx pgx.Tx, input RecordInput) (Log, error) {
+	return record(ctx, tx, input)
+}
+
+func record(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, input RecordInput) (Log, error) {
 	input = normalizeRecordInput(input)
 	if input.Action == "" {
 		return Log{}, apperr.New(apperr.KindInvalidArgument, "audit action is required")
@@ -101,7 +113,7 @@ func (s *Service) Record(ctx context.Context, input RecordInput) (Log, error) {
 		return Log{}, apperr.New(apperr.KindInvalidArgument, "audit result must be success or failure")
 	}
 
-	row := s.db.QueryRow(ctx, `
+	row := db.QueryRow(ctx, `
 		INSERT INTO audit_logs (
 			workspace_id, actor_type, actor_id, actor_admin_id, action,
 			resource_type, resource_id, result, reason, ip, user_agent, request_id

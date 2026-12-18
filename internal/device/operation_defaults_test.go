@@ -93,7 +93,7 @@ func TestModelOperationsAndDeviceExceptions(t *testing.T) {
 	testdb.Apply(t, db, "../../migrations/000075_channel_classification.down.sql")
 	testdb.Apply(t, db, "../../migrations/000074_processing_scan_progress.down.sql")
 	testdb.Apply(t, db, "../../migrations/000073_operation_defaults.down.sql")
-	testdb.ApplyAfter(t, db, 72)
+	testdb.ApplyRange(t, db, 72, 75)
 	check(id, false, true)
 	check(old, false, true)
 }

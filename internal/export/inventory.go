@@ -137,7 +137,7 @@ var inventoryFields = map[string]inventoryColumn[inventoryAssetRow]{
 	"lifecycle_status": inventoryTextColumn("生命周期", 14, func(row inventoryAssetRow) string {
 		return inventoryLabel(inventoryLifecycleLabels, row.LifecycleStatus)
 	}),
-	"status":           inventoryTextColumn("启用状态", 14, func(row inventoryAssetRow) string { return inventoryLabel(inventoryStatusLabels, row.Status) }),
+	"status":           inventoryTextColumn("平台状态", 14, func(row inventoryAssetRow) string { return inventoryLabel(inventoryStatusLabels, row.Status) }),
 	"workspace":        inventoryTextColumn("工作区", 24, func(row inventoryAssetRow) string { return row.WorkspaceName }),
 	"project":          inventoryTextColumn("项目", 24, func(row inventoryAssetRow) string { return row.ProjectName }),
 	"site":             inventoryTextColumn("站点", 24, func(row inventoryAssetRow) string { return row.SiteName }),
@@ -209,7 +209,7 @@ var inventoryDeviceLabels = map[string]string{
 	"standalone": "标准站", "gateway": "THCPN 组网站", "gateway_node": "THCPN 组网节点", "carbon_sink": "碳汇站", "camera": "视频站",
 }
 var inventoryLifecycleLabels = map[string]string{
-	"inbound": "待安装", "installed": "已安装", "online": "运行中", "maintenance": "维护中", "repairing": "维修中", "retired": "已退役",
+	"inbound": "待安装", "installed": "已安装", "online": "在役", "maintenance": "维护中", "repairing": "维修中", "retired": "已退役",
 }
 var inventoryStatusLabels = map[string]string{"active": "启用", "disabled": "停用", "retired": "已退役"}
 

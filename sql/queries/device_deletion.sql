@@ -17,6 +17,7 @@ SELECT blocker FROM (
   UNION ALL SELECT '设备有关联预警' WHERE EXISTS(SELECT 1 FROM alert_rules WHERE device_id IN (SELECT id FROM asset) OR data_stream_id IN (SELECT id FROM streams)) OR EXISTS(SELECT 1 FROM alert_events WHERE device_id IN (SELECT id FROM asset) OR data_stream_id IN (SELECT id FROM streams))
   UNION ALL SELECT '设备有关联导出或一张图' WHERE EXISTS(SELECT 1 FROM export_jobs WHERE resource_id IN (SELECT id FROM ids) OR EXISTS(SELECT 1 FROM ids WHERE strpos(request_config_json::text,ids.id::text)>0)) OR EXISTS(SELECT 1 FROM wallboards WHERE EXISTS(SELECT 1 FROM ids WHERE strpos(config_json::text,ids.id::text)>0))
   UNION ALL SELECT '设备已有预览或安装照片' WHERE EXISTS(SELECT 1 FROM audit_logs,asset WHERE resource_id=asset.id AND action='camera.live_session.create' AND result='success') OR EXISTS(SELECT 1 FROM device_profile_images,asset WHERE device_id=asset.id)
+  UNION ALL SELECT '设备有现场维护记录' WHERE EXISTS(SELECT 1 FROM device_maintenance_records,asset WHERE device_id=asset.id)
   UNION ALL SELECT '设备有工作区资料' WHERE EXISTS(SELECT 1 FROM device_workspace_tags,asset WHERE device_id=asset.id)
 ) AS reasons;
 

@@ -174,6 +174,8 @@ type DemoPlacementInput struct {
 }
 
 type AdminUpdateInput struct {
+	StatusReason      string
+	Actor             uuid.UUID
 	HardwareSN        *string
 	ICCID             *string
 	DeviceID          uuid.UUID
@@ -257,6 +259,7 @@ type UnbindInput struct {
 }
 
 type UpdateLifecycleInput struct {
+	ReturnToStock   bool
 	Administrator   bool
 	DeviceID        uuid.UUID
 	LifecycleStatus string
@@ -654,11 +657,48 @@ func (s *Service) UpdateLifecycle(ctx context.Context, input UpdateLifecycleInpu
 	}()
 	q := s.queries.WithTx(tx)
 
+	if _, err := q.LockDeviceProfileUploads(ctx, input.DeviceID); err != nil {
+		return DeviceLifecycle{}, mapNotFoundOrInternal(err, "device not found")
+	}
 	current, err := q.GetDevice(ctx, input.DeviceID)
 	if err != nil {
 		return DeviceLifecycle{}, mapNotFoundOrInternal(err, "device not found")
 	}
 	fromStatus := current.LifecycleStatus
+	if fromStatus == "retired" {
+		return DeviceLifecycle{}, apperr.New(apperr.KindConflict, "已退役设备不可重新启用")
+	}
+	if lifecycleStatus == "online" && current.Status != "active" {
+		return DeviceLifecycle{}, apperr.New(apperr.KindConflict, "请先启用设备")
+	}
+	if lifecycleStatus == "inbound" && fromStatus == "online" {
+		if !input.ReturnToStock || !input.Administrator || strings.TrimSpace(input.Note) == "" {
+			return DeviceLifecycle{}, apperr.New(apperr.KindConflict, "请使用回收入库操作并填写原因")
+		}
+		if current.DeviceType == "gateway_node" {
+			return DeviceLifecycle{}, apperr.New(apperr.KindConflict, "组网节点随网关管理")
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO device_returns(device_id,workspace_id,dossier,profile,reason,admin_id)
+ SELECT d.id,(SELECT workspace_id FROM device_assignments WHERE device_id=d.id ORDER BY assigned_at DESC LIMIT 1),to_jsonb(i),to_jsonb(p),$2,$3 FROM devices d LEFT JOIN device_installation_records i ON i.device_id=d.id LEFT JOIN device_profiles p ON p.device_id=d.id WHERE d.id=$1`, input.DeviceID, input.Note, input.ActorUserID)
+		if err != nil {
+			return DeviceLifecycle{}, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE device_assignments SET status='removed',unassigned_at=now(),updated_at=now() WHERE device_id=$1 AND status='active'`, input.DeviceID); err != nil {
+			return DeviceLifecycle{}, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE device_installation_records SET installed_on=NULL,installer_id=NULL,installation_mode='vendor',contact_name='',contact_phone='',organization='',project_name='',updated_by=$2,updated_at=now() WHERE device_id=$1`, input.DeviceID, input.ActorUserID); err != nil {
+			return DeviceLifecycle{}, err
+		}
+		input.Note = "回收入库：" + input.Note
+	} else if input.ReturnToStock {
+		return DeviceLifecycle{}, apperr.New(apperr.KindConflict, "仅在役设备可回收入库")
+	}
+	if lifecycleStatus == "retired" && strings.TrimSpace(input.Note) == "" {
+		return DeviceLifecycle{}, apperr.New(apperr.KindInvalidArgument, "请填写退役原因")
+	}
+	if occurredAt.After(time.Now().Add(time.Minute)) {
+		return DeviceLifecycle{}, apperr.New(apperr.KindInvalidArgument, "状态生效时间不能晚于当前时间")
+	}
 	updated, err := q.UpdateDeviceLifecycle(ctx, sqlc.UpdateDeviceLifecycleParams{
 		ID:              input.DeviceID,
 		LifecycleStatus: lifecycleStatus,
@@ -671,7 +711,10 @@ func (s *Service) UpdateLifecycle(ctx context.Context, input UpdateLifecycleInpu
 		return DeviceLifecycle{}, mapWriteError(err, "update device lifecycle")
 	}
 	var actorUserID *uuid.UUID
-	if !input.Administrator {
+	var adminID *uuid.UUID
+	if input.Administrator {
+		adminID = &input.ActorUserID
+	} else {
 		actorUserID = &input.ActorUserID
 	}
 	if _, err := q.CreateDeviceLifecycleEvent(ctx, sqlc.CreateDeviceLifecycleEventParams{
@@ -681,6 +724,7 @@ func (s *Service) UpdateLifecycle(ctx context.Context, input UpdateLifecycleInpu
 		OccurredAt:  pgtype.Timestamptz{Time: occurredAt, Valid: true},
 		Note:        nullableTrimmedString(input.Note),
 		ActorUserID: actorUserID,
+		AdminID:     adminID,
 	}); err != nil {
 		return DeviceLifecycle{}, mapWriteError(err, "create device lifecycle event")
 	}
@@ -941,6 +985,9 @@ func (s *Service) AddChild(ctx context.Context, input AddChildInput) (DeviceRela
 	if err != nil {
 		return DeviceRelation{}, mapNotFoundOrInternal(err, "child device not found")
 	}
+	if parent.Status != "active" || child.Status != "active" || parent.LifecycleStatus == "retired" || child.LifecycleStatus == "retired" {
+		return DeviceRelation{}, apperr.New(apperr.KindConflict, "停用或退役的网关或节点不能建立关联")
+	}
 	if parent.DeviceType == "gateway_node" {
 		return DeviceRelation{}, apperr.New(apperr.KindConflict, "node device cannot be used as a gateway")
 	}
@@ -1094,6 +1141,18 @@ func (s *Service) Update(ctx context.Context, input UpdateInput) (Device, error)
 	return s.withInteraction(ctx, fromSQLWithAssignment(device, assignment, capabilities))
 }
 
+func checkAssignment(ctx context.Context, tx pgx.Tx, id, workspace uuid.UUID) error {
+	var allowed bool
+	err := tx.QueryRow(ctx, `SELECT status='active' AND lifecycle_status<>'retired' AND NOT EXISTS(SELECT FROM device_returns r WHERE r.device_id=d.id AND r.workspace_id IS DISTINCT FROM $2) FROM devices d WHERE id=$1 FOR UPDATE`, id, workspace).Scan(&allowed)
+	if err != nil {
+		return mapNotFoundOrInternal(err, "device not found")
+	}
+	if !allowed {
+		return apperr.New(apperr.KindConflict, "停用、退役或跨组织回收的设备不能分配，请先核对历史数据归属")
+	}
+	return nil
+}
+
 func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Device, error) {
 	if input.ProductID != nil {
 		return Device{}, apperr.New(apperr.KindInvalidArgument, "product identifier is set during device creation and cannot be edited")
@@ -1141,6 +1200,9 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 	}()
 	q := s.queries.WithTx(tx)
 
+	if _, err := q.LockDeviceProfileUploads(ctx, input.DeviceID); err != nil {
+		return Device{}, mapNotFoundOrInternal(err, "device not found")
+	}
 	current, err := q.GetDevice(ctx, input.DeviceID)
 	if err != nil {
 		return Device{}, mapNotFoundOrInternal(err, "device not found")
@@ -1169,6 +1231,18 @@ func (s *Service) AdminUpdate(ctx context.Context, input AdminUpdateInput) (Devi
 	status := current.Status
 	if input.Status != nil {
 		status = strings.TrimSpace(*input.Status)
+	}
+	if status != current.Status {
+		if current.LifecycleStatus == "retired" {
+			return Device{}, apperr.New(apperr.KindConflict, "已退役设备不可重新启用")
+		}
+		reason := strings.TrimSpace(input.StatusReason)
+		if (status == "disabled" && reason == "") || len([]rune(reason)) > 500 {
+			return Device{}, apperr.New(apperr.KindInvalidArgument, "请填写停用原因，最多500字")
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO device_platform_events(device_id,status,reason,actor_id) VALUES($1,$2,$3,$4)", input.DeviceID, status, reason, input.Actor); err != nil {
+			return Device{}, err
+		}
 	}
 
 	updated, err := q.UpdateDevice(ctx, sqlc.UpdateDeviceParams{
@@ -1289,6 +1363,9 @@ func (s *Service) Assign(ctx context.Context, input AssignInput) (Device, error)
 	device, err := q.GetDevice(ctx, input.DeviceID)
 	if err != nil {
 		return Device{}, mapNotFoundOrInternal(err, "device not found")
+	}
+	if err = checkAssignment(ctx, tx, input.DeviceID, input.TargetWorkspaceID); err != nil {
+		return Device{}, err
 	}
 	if device.DeviceType == "gateway_node" {
 		return Device{}, apperr.New(apperr.KindInvalidArgument, "gateway node inherits assignment from its gateway")
@@ -1442,6 +1519,9 @@ func (s *Service) Transfer(ctx context.Context, input TransferInput) (Device, er
 		}
 	}()
 
+	if err = checkAssignment(ctx, tx, input.DeviceID, input.TargetWorkspaceID); err != nil {
+		return Device{}, err
+	}
 	q := s.queries.WithTx(tx)
 	if _, err := q.CloseActiveDeviceAssignment(ctx, sqlc.CloseActiveDeviceAssignmentParams{
 		DeviceID: input.DeviceID,
@@ -1637,7 +1717,7 @@ func marshalJSONObject(value map[string]any, name string) ([]byte, error) {
 
 func isValidDeviceStatus(status string) bool {
 	switch status {
-	case "active", "disabled", "retired":
+	case "active", "disabled":
 		return true
 	default:
 		return false

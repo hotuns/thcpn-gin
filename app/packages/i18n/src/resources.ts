@@ -62,9 +62,9 @@ export const resources = {
       },
       deviceStatus: { active: "启用", disabled: "停用", retired: "已退役" },
       lifecycle: {
-        inbound: "待入库",
+        inbound: "待安装",
         installed: "已安装",
-        online: "在线运行",
+        online: "在役",
         maintenance: "维护中",
         repairing: "维修中",
         retired: "已退役",
@@ -505,9 +505,9 @@ export const resources = {
         retired: "Retired",
       },
       lifecycle: {
-        inbound: "Pending intake",
+        inbound: "Pending installation",
         installed: "Installed",
-        online: "Online",
+        online: "In service",
         maintenance: "Maintenance",
         repairing: "Repairing",
         retired: "Retired",

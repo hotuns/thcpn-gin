@@ -112,6 +112,8 @@ func TestInspectionMigrationAndAdminViews(t *testing.T) {
 	must(`INSERT INTO device_inspection_events(device_id,event_key,kind,metric,detail,started_at,last_seen_at)
  VALUES ($1,'late:0','late','采集数据','旧规则',$2,$2)`, id, now)
 	testdb.Apply(t, db, severityUp)
+	testdb.ApplyRange(t, db, 58, 60)
+	testdb.ApplyAfter(t, db, 61)
 	for i := 0; i < 2; i++ {
 		if err := s.persist(ctx, id, progress{}, []finding{lateFinding(0, sample, start, now)}, now, time.Minute, false, ""); err != nil {
 			t.Fatal(err)
@@ -128,7 +130,10 @@ func TestInspectionMigrationAndAdminViews(t *testing.T) {
 	router.GET("/metrics", s.Metrics)
 	router.PUT("/templates", s.SaveTemplate)
 	router.GET("/templates", s.ListTemplates)
-	router.POST("/events/:id/acknowledge", s.Acknowledge)
+	router.POST("/actions", s.FollowUp)
+	router.GET("/summary", s.Summary)
+	router.GET("/history/:device_id", s.History)
+	router.GET("/engineers", s.Engineers)
 	request := func(method, path, body string, status int, expected string) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -150,16 +155,20 @@ func TestInspectionMigrationAndAdminViews(t *testing.T) {
 	if err := db.QueryRow(ctx, "SELECT id FROM device_inspection_events").Scan(&eventID); err != nil {
 		t.Fatal(err)
 	}
-	request("POST", "/events/"+eventID.String()+"/acknowledge", `{"note":"检查供电"}`, http.StatusNoContent, "")
+	request("POST", "/actions", `{"action":"claim","targets":[{"id":"`+eventID.String()+`","revision":0}],"note":"检查供电"}`, 200, `"updated":1`)
 	request("GET", "/events", "", http.StatusOK, `"total":0`)
-	request("GET", "/events?status=active", "", http.StatusOK, `"note":"检查供电"`)
+	request("GET", "/events?status=active", "", http.StatusOK, `"phase":"working"`)
+	request("GET", "/summary", "", 200, `"state":"warning"`)
+	request("GET", "/history/"+id.String(), "", 200, "检查供电")
+	request("GET", "/engineers", "", 200, actor.String())
+	request("POST", "/actions", `{"action":"claim","targets":[{"id":"`+eventID.String()+`","revision":0}]}`, 200, `"skipped":1`)
 	criticalAt := sample.Add(72 * time.Hour)
 	if err := s.persist(ctx, id, progress{}, []finding{lateFinding(0, sample, start, criticalAt)}, criticalAt, time.Minute, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	request("GET", "/events", "", http.StatusOK, `"severity":"critical"`)
 	request("GET", "/events", "", http.StatusOK, `"id":"`+eventID.String()+`"`)
-	request("POST", "/events/"+eventID.String()+"/acknowledge", `{"note":"处理停报报警"}`, http.StatusNoContent, "")
+	request("POST", "/actions", `{"action":"claim","targets":[{"id":"`+eventID.String()+`","revision":2}],"note":"处理停报报警"}`, 200, `"updated":1`)
 	repeatAt := criticalAt.Add(time.Minute)
 	if err := s.persist(ctx, id, progress{}, []finding{lateFinding(0, sample, start, repeatAt)}, repeatAt, time.Minute, false, ""); err != nil {
 		t.Fatal(err)
@@ -174,7 +183,35 @@ func TestInspectionMigrationAndAdminViews(t *testing.T) {
 	request("GET", "/devices?state=error", "", http.StatusOK, `"total":1`)
 	request("GET", "/events?status=active", "", http.StatusOK, `"severity":"critical"`)
 	request("GET", "/events?status=all", "", http.StatusOK, `"total":1`)
+	deferBody := `{"action":"defer","targets":[{"id":"` + eventID.String() + `","revision":3}],"note":"待现场处理","due_at":"`
+	request("POST", "/actions", deferBody+"2000-01-01T00:00:00Z"+`"}`, 400, "下次跟进时间")
+	request("POST", "/actions", deferBody+time.Now().Add(time.Hour).Format(time.RFC3339)+`"}`, 200, `"updated":1`)
+	request("GET", "/events?status=deferred", "", 200, `"phase":"deferred"`)
+	must("UPDATE device_inspection_events SET due_at=now()-interval '1 hour' WHERE id=$1", eventID)
+	request("GET", "/events", "", 200, `"phase":"pending"`)
+	must("UPDATE devices SET status='disabled' WHERE id=$1", id)
+	request("GET", "/events?status=inactive", "", 200, `"phase":"inactive"`)
+	must("UPDATE devices SET status='active' WHERE id=$1", id)
+	visit := uuid.New()
+	must(`INSERT INTO device_maintenance_records(id,device_id,maintained_at,content,recorded_by,recorder_name) VALUES($1,$2,now(),'现场检修',$3,'tech')`, visit, id, actor)
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if err = LinkMaintenance(ctx, tx, id, visit, actor, actor, []uuid.UUID{eventID}, "handled", repeatAt); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	request("GET", "/history/"+id.String(), "", 200, "已处理，待验证")
+	request("GET", "/events?status=verifying", "", 200, `"phase":"verifying"`)
 	recoveredAt := repeatAt.Add(time.Minute)
+	if err = s.persist(ctx, id, progress{}, []finding{lateFinding(0, repeatAt.Add(-time.Minute), start, recoveredAt)}, recoveredAt, time.Minute, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	request("GET", "/events?status=verifying", "", 200, `"phase":"verifying"`)
 	if err := s.persist(ctx, id, progress{}, []finding{lateFinding(0, recoveredAt, start, recoveredAt)}, recoveredAt, time.Minute, false, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +220,10 @@ func TestInspectionMigrationAndAdminViews(t *testing.T) {
 	testdb.Apply(t, db, severityDown)
 	testdb.Apply(t, db, severityUp)
 	request("GET", "/events?status=resolved", "", http.StatusOK, `"severity":"warning"`)
-	testdb.Apply(t, db, severityDown)
+}
+
+func TestInspectionInitialMigrationRollback(t *testing.T) {
+	db := testdb.Open(t, 58)
 	testdb.Apply(t, db, "../../migrations/000058_device_inspection.down.sql")
 	testdb.Apply(t, db, "../../migrations/000058_device_inspection.up.sql")
 }

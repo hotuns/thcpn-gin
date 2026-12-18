@@ -168,10 +168,10 @@ INSERT INTO device_lifecycle_events (
     to_status,
     occurred_at,
     note,
-    actor_user_id
+    actor_user_id, admin_id
 )
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at, admin_id
 `
 
 type CreateDeviceLifecycleEventParams struct {
@@ -181,6 +181,7 @@ type CreateDeviceLifecycleEventParams struct {
 	OccurredAt  pgtype.Timestamptz `json:"occurred_at"`
 	Note        *string            `json:"note"`
 	ActorUserID *uuid.UUID         `json:"actor_user_id"`
+	AdminID     *uuid.UUID         `json:"admin_id"`
 }
 
 func (q *Queries) CreateDeviceLifecycleEvent(ctx context.Context, arg CreateDeviceLifecycleEventParams) (DeviceLifecycleEvent, error) {
@@ -191,6 +192,7 @@ func (q *Queries) CreateDeviceLifecycleEvent(ctx context.Context, arg CreateDevi
 		arg.OccurredAt,
 		arg.Note,
 		arg.ActorUserID,
+		arg.AdminID,
 	)
 	var i DeviceLifecycleEvent
 	err := row.Scan(
@@ -202,6 +204,7 @@ func (q *Queries) CreateDeviceLifecycleEvent(ctx context.Context, arg CreateDevi
 		&i.Note,
 		&i.ActorUserID,
 		&i.CreatedAt,
+		&i.AdminID,
 	)
 	return i, err
 }
@@ -485,7 +488,7 @@ func (q *Queries) ListDeviceCapabilities(ctx context.Context, deviceID uuid.UUID
 }
 
 const listDeviceLifecycleEvents = `-- name: ListDeviceLifecycleEvents :many
-SELECT id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at
+SELECT id, device_id, from_status, to_status, occurred_at, note, actor_user_id, created_at, admin_id
 FROM device_lifecycle_events
 WHERE device_id = $1
 ORDER BY occurred_at DESC, id DESC
@@ -509,6 +512,7 @@ func (q *Queries) ListDeviceLifecycleEvents(ctx context.Context, deviceID uuid.U
 			&i.Note,
 			&i.ActorUserID,
 			&i.CreatedAt,
+			&i.AdminID,
 		); err != nil {
 			return nil, err
 		}
@@ -1062,6 +1066,7 @@ func (q *Queries) UpdateDeviceAssignment(ctx context.Context, arg UpdateDeviceAs
 const updateDeviceLifecycle = `-- name: UpdateDeviceLifecycle :one
 UPDATE devices
 SET lifecycle_status = $2,
+    status = CASE WHEN $2::text='retired' THEN 'disabled' ELSE status END,
     lifecycle_updated_at = $3,
     updated_at = now()
 WHERE id = $1

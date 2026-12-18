@@ -74,7 +74,7 @@ func NewService(db *pgxpool.Pool, secret string) *Service {
 func (s *Service) EnsureEligible(ctx context.Context) (int64, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT id FROM devices
-		WHERE status = 'active' AND device_type IN ('gateway', 'standalone', 'carbon_sink')
+		WHERE status = 'active' AND lifecycle_status <> 'retired' AND device_type IN ('gateway', 'standalone', 'carbon_sink')
 		ORDER BY created_at`)
 	if err != nil {
 		return 0, apperr.Wrap(apperr.KindInternal, "list claimable devices", err)
@@ -100,7 +100,7 @@ func (s *Service) EnsureEligible(ctx context.Context) (int64, error) {
 func (s *Service) EnsureForDevice(ctx context.Context, deviceID uuid.UUID) (bool, error) {
 	var eligible bool
 	if err := s.db.QueryRow(ctx, `
-		SELECT status = 'active' AND device_type IN ('gateway', 'standalone', 'carbon_sink')
+		SELECT status = 'active' AND lifecycle_status <> 'retired' AND device_type IN ('gateway', 'standalone', 'carbon_sink')
 		FROM devices WHERE id = $1`, deviceID).Scan(&eligible); err != nil {
 		return false, mapNotFound(err, "device not found")
 	}
@@ -151,13 +151,14 @@ func (s *Service) GetAdminCredential(ctx context.Context, deviceID uuid.UUID) (C
 		       c.manual_code_ciphertext, c.manual_code_nonce,
 		       c.printed_at, c.created_at,
 		       EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id=d.id AND da.status='active'),
-		       (SELECT count(*) FROM device_relations dr WHERE dr.parent_device_id=d.id AND dr.status='active')
+		       (SELECT count(*) FROM device_relations dr WHERE dr.parent_device_id=d.id AND dr.status='active'),
+               d.status='active' AND d.lifecycle_status<>'retired'
 		FROM devices d
 		JOIN device_claim_credentials c ON c.device_id=d.id
 		WHERE d.id=$1`, deviceID).Scan(
 		&result.DeviceID, &result.DeviceName, &result.DeviceType, &result.SerialNo, &result.AssetNo,
 		&slugCipher, &slugNonce, &codeCipher, &codeNonce, &printedAt, &result.CreatedAt,
-		&result.IsAssigned, &result.ChildCount)
+		&result.IsAssigned, &result.ChildCount, &result.IsClaimable)
 	if err != nil {
 		return Credential{}, mapNotFound(err, "device claim credential not found")
 	}
@@ -172,7 +173,7 @@ func (s *Service) GetAdminCredential(ctx context.Context, deviceID uuid.UUID) (C
 	result.ManualCode = formatManualCode(result.ManualCode)
 	result.ClaimPath = "/claim/" + result.ClaimSlug
 	result.PrintedAt = printedAt
-	result.IsClaimable = !result.IsAssigned
+	result.IsClaimable = result.IsClaimable && !result.IsAssigned
 	return result, nil
 }
 
@@ -289,7 +290,7 @@ func (s *Service) Claim(ctx context.Context, input ClaimInput) (ClaimResult, err
 	}
 
 	var status, deviceType, name string
-	if err := tx.QueryRow(ctx, `SELECT status, device_type, name FROM devices WHERE id=$1 FOR UPDATE`, resolved.DeviceID).Scan(&status, &deviceType, &name); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT status, device_type, name FROM devices WHERE id=$1 AND lifecycle_status <> 'retired' FOR UPDATE`, resolved.DeviceID).Scan(&status, &deviceType, &name); err != nil {
 		return ClaimResult{}, genericUnavailable(err)
 	}
 	if status != "active" || (deviceType != "gateway" && deviceType != "standalone" && deviceType != "carbon_sink") {
@@ -299,7 +300,11 @@ func (s *Service) Claim(ctx context.Context, input ClaimInput) (ClaimResult, err
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM device_assignments WHERE device_id=$1 AND status='active')`, resolved.DeviceID).Scan(&assigned); err != nil {
 		return ClaimResult{}, apperr.Wrap(apperr.KindInternal, "check device assignment", err)
 	}
-	if assigned {
+	var foreignHistory bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM device_returns WHERE device_id=$1 AND workspace_id IS DISTINCT FROM $2)`, resolved.DeviceID, input.WorkspaceID).Scan(&foreignHistory); err != nil {
+		return ClaimResult{}, err
+	}
+	if assigned || foreignHistory {
 		return ClaimResult{}, apperr.New(apperr.KindConflict, "device is not available for claiming")
 	}
 	if err := validateTarget(ctx, tx, input.WorkspaceID, input.ProjectID, input.SiteID); err != nil {
@@ -319,6 +324,9 @@ func (s *Service) Claim(ctx context.Context, input ClaimInput) (ClaimResult, err
 		input.UserID, key, resolved.DeviceID, input.WorkspaceID, assignmentID); err != nil {
 		return ClaimResult{}, apperr.Wrap(apperr.KindInternal, "record device claim request", err)
 	}
+	if err := completeSelfInstallation(ctx, tx, resolved.DeviceID, input.UserID); err != nil {
+		return ClaimResult{}, apperr.Wrap(apperr.KindInternal, "登记客户自行安装", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return ClaimResult{}, apperr.Wrap(apperr.KindInternal, "commit device claim", err)
 	}
@@ -326,6 +334,24 @@ func (s *Service) Claim(ctx context.Context, input ClaimInput) (ClaimResult, err
 		DeviceID: resolved.DeviceID, AssignmentID: assignmentID, WorkspaceID: input.WorkspaceID,
 		DeviceName: name, DeviceType: deviceType, ChildCount: resolved.ChildCount,
 	}, nil
+}
+
+// Claim locks the device first. Never move a cutoff on transfer or re-binding.
+func completeSelfInstallation(ctx context.Context, tx pgx.Tx, id, user uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `UPDATE devices SET lifecycle_status='online',lifecycle_updated_at=now(),updated_at=now()
+ WHERE id=$1 AND lifecycle_status='inbound' AND status='active'
+ AND EXISTS(SELECT 1 FROM device_installation_records WHERE device_id=$1 AND installation_mode='self')
+ AND (SELECT count(*) FROM device_assignments WHERE device_id=$1)=1
+ AND NOT EXISTS (SELECT 1 FROM device_lifecycle_events WHERE device_id=$1 AND to_status='online')`, id)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO device_lifecycle_events(device_id,from_status,to_status,actor_user_id,note) VALUES($1,'inbound','online',$2,'客户自行安装，首次绑定')`, id, user); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `WITH created AS (INSERT INTO device_observation_starts(device_id,starts_at,claim_user_id) VALUES($1,now(),$2) ON CONFLICT DO NOTHING RETURNING device_id,starts_at,claim_user_id)
+ INSERT INTO device_observation_start_events(device_id,starts_at,claim_user_id,reason) SELECT device_id,starts_at,claim_user_id,'客户自行安装，首次绑定' FROM created`, id, user)
+	return err
 }
 
 func validateTarget(ctx context.Context, tx pgx.Tx, workspaceID uuid.UUID, projectID, siteID *uuid.UUID) error {

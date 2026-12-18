@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Descriptions, Drawer, Form, Input, InputNumber, Modal, Progress, Select, Space, Table, Tag, Typography, Upload } from "antd";
 import { api, formatApiError, formatApiErrorText, type JsonRecord } from "@thcpn/api";
 import type { NodeInventoryView } from "./admin-device-list-state";
+import { useInventoryColumns } from "./device-column-settings";
 interface Node extends JsonRecord {
   id: number;
   physical_node_id?: string;
@@ -141,7 +142,7 @@ export function LoRaWANNodeInventory({ initialView, onViewChange }: {
       setSavingProduct(false);
     }
   };
-  const unbind = (node: Node) => { const g = gateways.data?.items.find(g => g.sn === node.gateway_sn); if (!g) return; modal.confirm({ title: "确认解绑节点", content: `将 ${node.sn} 从 ${node.gateway_sn} 的序号 ${node.node_index} 解绑。该序号的名称、坐标、配置与历史保留，后续配置不再下发。`, okText: "确认解绑", okButtonProps: { danger: true }, onOk: () => execute({ action: "unbind", sn: node.sn }, false, g.id) }); };
+  const unbind = (node: Node) => { const g = gateways.data?.items.find(g => g.sn === node.gateway_sn); if (!g) return; modal.confirm({ title: "确认解绑节点", content: `将 ${node.sn} 从 ${node.gateway_sn} 的序号 ${node.node_index} 解绑。该序号的名称、坐标、配置与历史保留，后续配置不再下发，该节点在所有网关的自动绑定将暂停。`, okText: "确认解绑", okButtonProps: { danger: true }, onOk: () => execute({ action: "unbind", sn: node.sn, node_index: node.node_index }, false, g.id) }); };
   const previewCSV = async (text: string, skip: boolean) => { setPreviewing(true); setRows([]); setFeedback(null); try { const result = await api.admin.previewPhysicalNodeCSV(text, skip); setRows(result.items.map(row => ({ ...row, status: "pending" }))); } catch (error) { setFeedback({ type: "error", text: formatApiError(error).message }); } finally { setPreviewing(false); } };
   const readCSV = async (file: File) => { if (file.size > 256 * 1024) { setFeedback({ type: "error", text: "CSV 请限制在 256 KB 内" }); return false; } setPreviewing(true); setRows([]); setFeedback(null); setSyncMessage(""); try { const text = await file.text(); setCSVText(text); const result = await api.admin.previewPhysicalNodeCSV(text, skipFirstRow); setRows(result.items.map(row => ({ ...row, status: "pending" }))); setFileName(file.name); } catch (error) { setFeedback({ type: "error", text: formatApiError(error).message }); } finally { setPreviewing(false); } return false; };
   const importRows = async () => {
@@ -172,6 +173,16 @@ export function LoRaWANNodeInventory({ initialView, onViewChange }: {
   const data = (query.data?.data ?? []) as Node[];
   const pagination = (query.data?.pagination ?? {}) as JsonRecord;
   const operationGateway = Form.useWatch("gateway_device_id", form);
+  const columns = useInventoryColumns<Node>("node_v2", [
+    { key:"asset_no", title:"资产编号", width:156, dataIndex:"asset_no", render: asset => asset || "—" },
+    { key:"product_name", title:"产品型号", width:162, dataIndex:"product_name", render: name => name || "未设置" },
+    { key:"bound", title:"安装状态", width:106, render: (_, n) => <Tag color={n.gateway_sn ? "blue" : "default"}>{n.gateway_sn ? "已安装" : "未安装"}</Tag> },
+    { key:"gateway_sn", title:"当前网关 SN", width:220, dataIndex:"gateway_sn", render: sn => sn || "—" },
+    { key:"node_index", title:"序号", width:72, dataIndex:"node_index", render: index => index ?? "—" },
+    { key:"product_series_name", title:"产品系列", width:184, optional:true, dataIndex:"product_series_name", render: name => name || "—" },
+    { key:"gateway_name", title:"网关名称", width:196, optional:true, render: (_, n) => gateways.data?.items.find(g => g.sn === n.gateway_sn)?.name || "—" },
+    { key:"collection_id", title:"采集服务 ID", width:140, optional:true, dataIndex:"id", render: id => id ?? "—" },
+  ]);
   const processed = rows.filter(r => r.status !== "pending" && r.status !== "running").length;
 
   return <Space orientation="vertical" size="middle" style={{ width: "100%" }}>
@@ -181,43 +192,39 @@ export function LoRaWANNodeInventory({ initialView, onViewChange }: {
         <Select aria-label="节点网关筛选" placeholder="全部网关／未安装节点" allowClear style={{ width: 280 }} showSearch optionFilterProp="label" value={gateway?.id} loading={gateways.isFetching} disabled={locked} options={gateways.data?.items.map(g => ({ value: g.id, label: `${g.name} · ${g.sn}` }))} onChange={id => { setGatewayId(id ?? ""); setPage(1); }} />
       </Space>
       <Space wrap>
-        <Button disabled={locked || !sourceId} onClick={() => void refresh()}>刷新</Button>
         <Button disabled={locked || !sourceId} onClick={() => { setRows([]); setFileName(""); setCSVText(""); setSkipFirstRow(false); setFeedback(null); setImportOpen(true); }}>CSV 新建并安装</Button>
         <Button type="primary" disabled={locked || !sourceId} onClick={() => open({ action: "register" })}>新建节点</Button>
       </Space>
     </Space>
-    <Alert type="info" title="按真实 SN 维护节点设备，与网关独立" description="可先新建、后安装；CSV 导入会逐行新建 SN 并安装到指定网关和序号。已有 SN 不复用，已占用的位置不替换。" />
     {(sources.error || gateways.error || context.error) && <Alert type="error" title={formatApiError(sources.error || gateways.error || context.error).message} />}
     {!sources.isLoading && !availableSources.length && <Alert type="warning" title="暂无启用的 LoRaWAN V2 数据源，请先配置数据源。" />}
     {gateways.isSuccess && !gateways.data.items.length && <Alert type="info" title="此数据源暂无已纳管网关" description="仍可独立新建节点。CSV 安装请先在网关v2中创建或同步网关。" />}
     {feedback && <Alert type={feedback.type} title={feedback.text} closable onClose={() => setFeedback(null)} />}
-    <Space className="admin-query-toolbar" wrap>
-      <Input.Search aria-label="节点SN精确搜索" placeholder="输入完整节点 SN" value={search} onChange={e => setSearch(e.target.value)} onSearch={value => { setSN(value.trim()); setPage(1); }} allowClear onClear={() => { setSN(""); setSearch(""); setPage(1); }} style={{ width: 320 }} />
-      <Select aria-label="节点安装状态" value={bound} onChange={value => { setBound(value); setPage(1); }} options={[{ value: "all", label: "全部安装状态" }, { value: "bound", label: "已安装" }, { value: "unbound", label: "未安装" }]} style={{ width: 160 }} />
-      {gateway && <Button disabled={locked} onClick={() => void execute({ action: "reconcile" }, false, gateway.id)}>同步本网关指标</Button>}
+    <Space wrap style={{ justifyContent: "space-between", width: "100%" }}>
+      <Space className="admin-query-toolbar" wrap>
+        <Input.Search aria-label="节点SN精确搜索" placeholder="输入完整节点 SN" value={search} onChange={e => setSearch(e.target.value)} onSearch={value => { setSN(value.trim()); setPage(1); }} allowClear onClear={() => { setSN(""); setSearch(""); setPage(1); }} style={{ width: 320 }} />
+        <Select aria-label="节点安装状态" value={bound} onChange={value => { setBound(value); setPage(1); }} options={[{ value: "all", label: "全部安装状态" }, { value: "bound", label: "已安装" }, { value: "unbound", label: "未安装" }]} style={{ width: 160 }} />
+      </Space>
+      <Space wrap>
+        {gateway && <Button disabled={locked} onClick={() => void execute({ action: "reconcile" }, false, gateway.id)}>同步本网关指标</Button>}
+        {columns.settings}
+        <Button loading={query.isFetching} disabled={locked || !sourceId} onClick={() => void refresh()}>刷新</Button>
+      </Space>
     </Space>
     {query.error && <Alert type="error" title="节点列表读取失败" description={formatApiError(query.error).message} />}
     <Table<Node>
       rowKey="sn"
       loading={query.isFetching || sources.isLoading}
       dataSource={data}
-      scroll={{ x: 1120 }}
+      size={columns.size}
+      scroll={{ x: columns.width + 465 }}
       locale={{ emptyText: "暂无匹配的节点设备，可新建节点或导入 CSV。" }}
       pagination={{ current: page, pageSize: 20, total: Number(pagination.total_count ?? data.length), showSizeChanger: false, onChange: setPage }}
       columns={[
-        { title: "资产编号", dataIndex: "asset_no", render: assetNo => assetNo || "—" },
-        { title: "节点 SN", dataIndex: "sn", render: sn => <Typography.Text copyable>{sn}</Typography.Text> },
+        { key: "sn", title: "节点 SN", dataIndex: "sn", width: 220, fixed: "left", render: sn => <Typography.Text copyable>{sn}</Typography.Text> },
+        ...columns.visible,
         {
-          title: "产品型号",
-          render: (_, n) => n.product_name
-            ? <div><div>{n.product_name}</div>{n.product_series_name && <div className="cell-sub">{n.product_series_name}</div>}</div>
-            : <Typography.Text type="secondary">未设置</Typography.Text>,
-        },
-        { title: "安装状态", render: (_, n) => <Tag color={n.gateway_sn ? "blue" : "default"}>{n.gateway_sn ? "已安装" : "未安装"}</Tag> },
-        { title: "当前网关", dataIndex: "gateway_sn", render: sn => sn || "—" },
-        { title: "序号", dataIndex: "node_index", render: i => i ?? "—" },
-        {
-          title: "操作",
+          title: "操作", key: "actions", width: 245, fixed: "right",
           render: (_, n) => {
             const managed = gateways.data?.items.some(g => g.sn === n.gateway_sn);
             return <Space wrap>

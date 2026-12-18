@@ -672,7 +672,7 @@ paths:
     post:
       tags: [Admin]
       summary: Register, bind, unbind or replace a physical node
-      description: Administrator only. Registration and binding do not send firmware instructions. Data and configuration stay with gateway plus index. Bind and replace synchronize metrics for the affected node only. Explicit reconcile synchronizes the whole gateway. Unknown writes must be checked before retry; partial means source accepted but platform needs synchronization.
+      description: Administrator only. Registration and binding do not send firmware instructions. Data and configuration stay with gateway plus index. Bind and replace synchronize metrics for the affected node only. Unbind checks the current gateway and SN and, when supplied, node_index before writing. A changed binding returns 409. Explicit reconcile synchronizes the whole gateway. Unknown writes must be checked before retry; partial means source accepted but platform needs synchronization.
       security: [{bearerAuth: []}]
       requestBody:
         required: true
@@ -3176,7 +3176,7 @@ paths:
       parameters:
         - { name: date, in: query, schema: { type: string, format: date } }
       responses:
-        "200": { description: Date and counts (eligible, checked, unknown_schedule, failed, overdue, new_events, resolved_events, unacknowledged). }
+        "200": { description: Date and counts (eligible, checked, unknown_schedule, failed, overdue, new_events, resolved_events, unacknowledged, warning, critical, working). Unacknowledged counts devices requiring follow-up. }
   /api/v1/admin/device-inspection/devices:
     get:
       tags: [Admin]
@@ -3197,29 +3197,68 @@ paths:
       description: A stopped-upload event (kind late) has severity warning after 24 hours without data and severity critical after 72 hours. Other events and pre-existing historical records have severity warning.
       security: [{ bearerAuth: [] }]
       parameters:
-        - { name: status, in: query, schema: { type: string, enum: [pending, active, resolved, all] } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, working, deferred, verifying, inactive, active, resolved, all] } }
+        - { name: device_id, in: query, schema: { type: string, format: uuid } }
+        - { name: owner_id, in: query, schema: { type: string, format: uuid } }
+        - { name: kind, in: query, schema: { type: string } }
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }
         - { name: q, in: query, schema: { type: string } }
       responses:
-        "200": { description: Inspection event items and total count. }
-  /api/v1/admin/device-inspection/events/{id}/acknowledge:
-    post:
+        "200": { description: Events include phase, revision, owner_id, owner, due_at and group_id. Page by 50 gateway/device groups; history by individual event. }
+  /api/v1/admin/device-inspection/engineers:
+    get:
       tags: [Admin]
-      operationId: adminAcknowledgeInspectionEvent
-      summary: Record operator acknowledgement without marking the incident resolved
+      operationId: adminInspectionEngineers
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Active engineers (id and name). }
+  /api/v1/admin/device-inspection/summary:
+    get:
+      tags: [Admin]
+      operationId: adminInspectionSummary
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Current state and latest sample by device including child results. }
+  /api/v1/admin/devices/{device_id}/history:
+    get:
+      tags: [Admin]
+      operationId: adminDeviceHistory
       security: [{ bearerAuth: [] }]
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: device_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200": { description: Device operations history. 50 items per page. }
+  /api/v1/admin/device-inspection/actions:
+    post:
+      tags: [Admin]
+      operationId: adminInspectionFollowUp
+      summary: Batch follow-up on selected live incidents. Expired or stale revisions are skipped.
+      security: [{ bearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              required: [targets, action]
               properties:
-                note: { type: string, maxLength: 500 }
+                targets:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [id, revision]
+                    properties:
+                      id: {type: string, format: uuid}
+                      revision: {type: integer, minimum: 0}
+                action: { type: string, enum: [claim, assign, defer, note] }
+                owner_id: {type: string, format: uuid}
+                due_at: {type: string, format: date-time}
+                note: {type: string, maxLength: 500}
       responses:
-        "204": { description: Acknowledged. }
+        "200": { description: Updated and skipped counts. }
   /api/v1/admin/device-inspection/metrics:
     get:
       tags: [Admin]
@@ -8579,6 +8618,90 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /api/v1/admin/devices/{device_id}/maintenance-records:
+    parameters:
+      - $ref: '#/components/parameters/DeviceID'
+    get:
+      tags: [Admin]
+      operationId: adminListDeviceMaintenanceRecords
+      security: [{bearerAuth: []}]
+      summary: List on-site maintenance records for one device
+      description: System administrators only. Orders visits by maintenance time, newest first, independently of when they were recorded.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        "200": {description: Maintenance history, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDeviceMaintenancePage'}}}}
+        "400": {$ref: '#/components/responses/InvalidArgument'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/PermissionDenied'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
+    post:
+      tags: [Admin]
+      operationId: adminCreateDeviceMaintenanceRecord
+      security: [{bearerAuth: []}]
+      summary: Append an on-site maintenance record
+      description: The authenticated system administrator is the recorder. Maintenance records and photos are separate from the installation dossier. Returns 409 while deletion of the device is in progress.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [maintained_at, content, kind, outcome]
+              properties:
+                kind: {type: string, enum: [routine, repair, parts, calibration, relocation, software, other]}
+                outcome: {type: string, enum: [handled, partial, unresolved]}
+                engineer_id: {type: string, format: uuid}
+                event_ids: {type: array, maxItems: 1000, items: {type: string, format: uuid}}
+                maintained_at:
+                  type: string
+                  format: date-time
+                  description: Actual visit time in RFC 3339 with an offset or Z. Must not be in the future.
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  description: Maintenance notes. Length is measured after trimming whitespace.
+                images:
+                  type: array
+                  maxItems: 9
+                  description: Repeat the images part for each JPEG, PNG or WebP photo in display order. Maximum 10 MiB per image and 50 MiB combined.
+                  items: {type: string, format: binary}
+            encoding:
+              images: {contentType: 'image/jpeg, image/png, image/webp'}
+      responses:
+        "201": {description: Created maintenance record, content: {application/json: {schema: {$ref: '#/components/schemas/AdminDeviceMaintenanceRecord'}}}}
+        "400": {$ref: '#/components/responses/InvalidArgument'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/PermissionDenied'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "409": {$ref: '#/components/responses/Conflict'}
+        "500": {$ref: '#/components/responses/Internal'}
+  /api/v1/admin/devices/{device_id}/maintenance-records/{record_id}/images/{image_number}:
+    parameters:
+      - $ref: '#/components/parameters/DeviceID'
+      - {name: record_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: image_number, in: path, required: true, description: One-based position in the upload order., schema: {type: integer, minimum: 1, maximum: 9}}
+    get:
+      tags: [Admin]
+      operationId: adminGetDeviceMaintenanceImage
+      security: [{bearerAuth: []}]
+      summary: Read a maintenance photo for the specified device and record
+      description: Requires a system administrator session. Returns the image bytes without exposing an object storage URL. Invalid image numbers outside 1–9 return 400. A valid number with no matching photo for this device and record returns 404.
+      responses:
+        "200":
+          description: Maintenance photo.
+          content:
+            image/jpeg: {schema: {type: string, format: binary}}
+            image/png: {schema: {type: string, format: binary}}
+            image/webp: {schema: {type: string, format: binary}}
+        "400": {$ref: '#/components/responses/InvalidArgument'}
+        "401": {$ref: '#/components/responses/Unauthorized'}
+        "403": {$ref: '#/components/responses/PermissionDenied'}
+        "404": {$ref: '#/components/responses/NotFound'}
+        "500": {$ref: '#/components/responses/Internal'}
   /api/v1/admin/devices/{device_id}/installation:
     parameters:
       - {name: device_id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -8592,7 +8715,7 @@ paths:
       tags: [Admin]
       operationId: adminSaveDeviceInstallation
       security: [{bearerAuth: []}]
-      description: Save the installation dossier. An optional profile updates the installation address and notes in the same transaction. Installer is assigned from the authenticated administrator when an installation date is first saved. complete_installation atomically changes lifecycle to online.
+      description: Save the installation dossier and optional address and notes atomically. For vendor installation the first dated entry records the administrator as installer. For explicit self installation the first user binding of a new device starts service without inventing an installation date. Completion preserves existing observation boundaries; edit boundaries separately.
       requestBody:
         required: true
         content:
@@ -8600,6 +8723,7 @@ paths:
             schema:
               type: object
               properties:
+                installation_mode: {type: string, enum: [vendor, self]}
                 installed_on: {type: string, format: date, nullable: true}
                 contact_name: {type: string, maxLength: 200}
                 contact_phone: {type: string, maxLength: 200}
@@ -9623,7 +9747,6 @@ components:
       enum:
         - active
         - disabled
-        - retired
     DeviceLifecycleStatus:
       type: string
       enum:
@@ -11791,6 +11914,31 @@ components:
               reason: {type: string}
               actor: {type: string}
               created_at: {type: string, format: date-time}
+    AdminDeviceMaintenanceRecord:
+      type: object
+      required: [id, device_id, maintained_at, content, recorded_by, recorder_name, created_at, image_count]
+      properties:
+        id: {type: string, format: uuid}
+        device_id: {type: string, format: uuid}
+        maintained_at: {type: string, format: date-time}
+        content: {type: string, minLength: 1, maxLength: 4000}
+        recorded_by: {type: string, format: uuid, description: System administrator who submitted the record.}
+        recorder_name: {type: string}
+        engineer_id: {type: string, format: uuid, nullable: true}
+        engineer_name: {type: string}
+        event_ids: {type: array, items: {type: string, format: uuid}}
+        kind: {type: string}
+        outcome: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}
+        image_count: {type: integer, minimum: 0, maximum: 9}
+    AdminDeviceMaintenancePage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/AdminDeviceMaintenanceRecord'}}
+        total: {type: integer, minimum: 0}
+        page: {type: integer, minimum: 1}
+        page_size: {type: integer, minimum: 1, maximum: 50}
     DeviceInstallationSummary:
       type: object
       required: [device_id, installed_on, project_name]
@@ -11804,6 +11952,7 @@ components:
         - $ref: '#/components/schemas/DeviceInstallationSummary'
         - type: object
           properties:
+            installation_mode: {type: string, enum: [vendor, self]}
             installer_id: {type: string, format: uuid}
             installer_name: {type: string}
             contact_name: {type: string}
@@ -12031,9 +12180,11 @@ components:
             $ref: "#/components/schemas/DeviceLifecycleEvent"
     UpdateDeviceLifecycleRequest:
       type: object
+      description: Retirement requires a reason, disables platform operations and is final. An in-service device can return to inbound only via explicit return_to_stock with a reason. Neither action resets observation times.
       required:
         - lifecycle_status
       properties:
+        return_to_stock: {type: boolean, description: Explicit return of in-service assets only. Requires note.}
         lifecycle_status:
           $ref: "#/components/schemas/DeviceLifecycleStatus"
         occurred_at:
@@ -12419,6 +12570,7 @@ components:
       type: object
       description: System admin update for mutable device asset fields. Platform asset numbers are immutable. Assignment, topology relations, and lifecycle are managed separately.
       properties:
+        status_reason: {type: string, maxLength: 500, description: Required to disable a device.}
         hardware_sn: {type: string, maxLength: 128, description: Registered factory serial number; empty clears it and omission preserves it}
         iccid:
           type: string

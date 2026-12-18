@@ -110,7 +110,7 @@ func TestImageSourceMigrationAndSelection(t *testing.T) {
 	testdb.Apply(t, db, "../../migrations/000075_channel_classification.down.sql")
 	run("INSERT INTO product_image_defaults(model_id,stream_code,image_type) VALUES($1,'one','red'),($1,'two','nir')", model.ID)
 	run("UPDATE devices SET product_model_id=$1 WHERE id=$2", model.ID, a)
-	testdb.ApplyAfter(t, db, 74)
+	testdb.ApplyRange(t, db, 74, 75)
 	run("UPDATE devices SET product_model_id=$1 WHERE id=$2", model.ID, b)
 	check(z, "unknown", "unknown", false)
 	run("UPDATE devices SET product_model_id=NULL WHERE id=$1", a)
@@ -175,6 +175,6 @@ func TestImageSourceMigrationAndSelection(t *testing.T) {
 	testdb.Apply(t, db, "../../migrations/000074_processing_scan_progress.down.sql")
 	testdb.Apply(t, db, "../../migrations/000073_operation_defaults.down.sql")
 	testdb.Apply(t, db, "../../migrations/000072_image_types.down.sql")
-	testdb.ApplyAfter(t, db, 71)
+	testdb.ApplyRange(t, db, 71, 75)
 	check(y, "unknown", "unknown", true)
 }

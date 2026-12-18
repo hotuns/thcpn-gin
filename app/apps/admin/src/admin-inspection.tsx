@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography } from "antd";
 import dayjs from "dayjs";
 import { Link } from "react-router-dom";
 import { api, formatApiError, type InspectionEvent, type InspectionKind, type InspectionTemplate } from "@thcpn/api";
+import { NewRecord } from "./admin-device-maintenance";
 import { sourceDateValue } from "./source-date";
 
 const queryKey = ["admin", "device-inspection"];
@@ -46,69 +47,93 @@ export function AdminInspectionPage() {
     {renderError(overview.error)}
     <Row gutter={[12,12]}>
       {[
-        ["纳入巡检",counts?.eligible],["已检查",counts?.checked],
-        ["检查有误",counts?.failed],["检查积压",counts?.overdue],["当前待处理",counts?.unacknowledged],
+        ["纳入巡检",counts?.eligible],["提醒",counts?.warning],["严重异常",counts?.critical],["跟进中",counts?.working],
+        ["检查有误",counts?.failed],["检查积压",counts?.overdue],["待跟进",counts?.unacknowledged],
       ].map(([label,value]) => <Col key={label} xs={12} sm={8} xl={{ flex: 1 }}><Card size="small" loading={overview.isLoading}><Statistic title={label} value={value ?? "—"}/></Card></Col>)}
     </Row>
     <Card size="small" title="每日汇总（北京时间）" extra={<DatePicker value={dayjs(date)} allowClear={false} onChange={(value) => { if (value) setDate(value.format("YYYY-MM-DD")); }}/>}>
       <Space size="large"><Statistic title="新增异常" value={counts?.new_events ?? "—"}/><Statistic title="已恢复" value={counts?.resolved_events ?? "—"}/></Space>
     </Card>
     <Card size="small"><Tabs activeKey={tab} onChange={setTab} items={[
-      {key:"events", label:"巡检事件", children:<InspectionEvents />},
+      {key:"events", label:"巡检工作台", children:<InspectionEvents />},
       {key:"devices", label:"覆盖状态", children:tab==="devices"?<InspectionDevices/>:null},
       {key:"templates", label:"巡检模板", children:tab==="templates"?<InspectionTemplates/>:null},
     ]}/></Card>
   </Space>;
 }
 
-function InspectionEvents() {
+const phases={pending:"待跟进",working:"跟进中",deferred:"暂缓",verifying:"待验证",resolved:"已恢复",inactive:"已退出巡检"};
+const actions={claim:"认领",assign:"分派",defer:"暂缓",note:"备注"};
+type Operation=keyof typeof actions;
+type Group={id:string;events:InspectionEvent[]};
+export function InspectionEvents({deviceId}:{deviceId?:string}) {
   const cache = useQueryClient();
-  const { message } = App.useApp();
-  const [status, setStatus] = useState("pending");
-  const [q, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [open, setOpen] = useState<InspectionEvent>();
-  const [note, setNote] = useState("");
-  const query = useQuery({ queryKey:[...queryKey,"events",status,q,page], queryFn:()=>api.admin.inspectionEvents({status,q,page}) });
-  const save = useMutation({mutationFn:(item:InspectionEvent)=>api.admin.acknowledgeInspection(item.id,note), onSuccess:()=>{
-    setOpen(undefined); void message.success("已确认"); void cache.invalidateQueries({queryKey});
+  const {message}=App.useApp();
+  const [status,setStatus]=useState(deviceId?"active":"pending");
+  const [q,setQ]=useState("");
+  const [page,setPage]=useState(1);
+  const [owner,setOwner]=useState<string>();
+  const [kind,setKind]=useState<string>();
+  const [selected,select]=useState<InspectionEvent[]>([]);
+  const [dialog,setDialog]=useState<{action:Operation;events:InspectionEvent[]}>();
+  const [visit,setVisit]=useState<InspectionEvent>();
+  const [form]=Form.useForm<{owner_id?:string;due_at?:dayjs.Dayjs;note?:string}>();
+  const reset=()=>{setPage(1);select([])};
+  const engineers=useQuery({queryKey:["admin","engineers"],queryFn:api.admin.inspectionEngineers});
+  const options=engineers.data?.items.map(x=>({value:x.id,label:x.name}));
+  const params={status,page,q,device_id:deviceId,owner_id:owner,kind};
+  const query=useQuery({queryKey:[...queryKey,"events",params],queryFn:()=>api.admin.inspectionEvents(params)});
+  const groups=new Map<string,Group>();
+  for(const event of query.data?.items??[]){
+    const id=event.group_id;
+    if(!groups.has(id))groups.set(id,{id,events:[]});
+    groups.get(id)!.events.push(event);
+  }
+  const history=["resolved","all","inactive"].includes(status);
+  const save=useMutation({mutationFn:api.admin.followInspection,onSuccess:result=>{
+    if(result.skipped)void message.warning("已处理 "+result.updated+" 条，另有 "+result.skipped+" 条已变更或已被认领，已跳过");
+    else void message.success("已更新 "+result.updated+" 条异常");
+    setDialog(undefined);reset();void cache.invalidateQueries({queryKey});void cache.invalidateQueries({queryKey:["admin","device"],predicate:item=>item.queryKey.includes("history")});
   }});
-  return <Space orientation="vertical" style={{ width:"100%" }}>
+  function show(action:Operation,events:InspectionEvent[]){save.reset();setDialog({action,events})}
+  const tools=(events:InspectionEvent[])=><Space wrap size="small">{Object.entries(actions).map(([key,label])=><Button key={key} size="small" type={key==="claim"?"primary":"default"} onClick={()=>show(key as Operation,events)}>{label}</Button>)}</Space>;
+  return <Space orientation="vertical" style={{width:"100%"}}>
+    <Tabs size="small" activeKey={status} onChange={v=>{setStatus(v);reset()}} items={Object.entries({...phases,active:"全部异常",all:"历史记录"}).map(([key,label])=>({key,label}))}/>
     <Space wrap>
-      <Select aria-label="事件状态" value={status} onChange={(value)=>{setStatus(value);setPage(1);}} options={[
-        {value:"pending",label:"待处理"},{value:"active",label:"仍在持续"},{value:"resolved",label:"已恢复"},{value:"all",label:"全部记录"},
-      ]}/>
-      <Input.Search aria-label="搜索事件" allowClear placeholder="设备名称、资产编号或指标" onSearch={(value)=>{setSearch(value.trim());setPage(1);}}/>
+      <Input.Search allowClear placeholder="设备、资产编号或指标" onSearch={v=>{setQ(v.trim());reset()}}/>
+      <Select allowClear placeholder="异常类型" style={{width:140}} options={Object.entries(kinds).map(([value,label])=>({value,label}))} onChange={v=>{setKind(v);reset()}}/>
+      <Select allowClear showSearch optionFilterProp="label" placeholder="负责人" style={{width:150}} options={options} onChange={v=>{setOwner(v);reset()}}/>
+      {selected.length>0&&<><Tag color="blue">已选 {selected.length} 条异常</Tag>{tools(selected)}<Button type="link" onClick={()=>select([])}>清空选择</Button></>}
     </Space>
-    {renderError(query.error)}
-    <Table<InspectionEvent> size="small" rowKey="id" loading={query.isFetching} dataSource={query.data?.items ?? []} scroll={{x:900}}
-      pagination={{current:page,total:query.data?.total??0,pageSize:50,showSizeChanger:false,showTotal:(total)=>`共 ${total} 条事件`,onChange:setPage}}
+    {renderError(query.error)}{renderError(engineers.error)}
+    <Table<Group> rowKey="id" size="small" dataSource={[...groups.values()]} loading={query.isFetching} scroll={{x:820}}
+      rowSelection={history?undefined:{selectedRowKeys:[...new Set(selected.map(x=>x.group_id))],onChange:(_,rows)=>select(rows.flatMap(row=>row.events))}}
+      pagination={{current:page,pageSize:50,total:query.data?.total??0,showSizeChanger:false,onChange:v=>{setPage(v);select([])}}}
       columns={[
-        {title:"设备",render:(_,item)=><><Link to={`/admin/devices/${item.device_id}`}>{item.device_name}</Link><br/><Typography.Text type="secondary">{item.asset_no}{item.node_index ? ` · 节点 ${item.node_index}` : ""}</Typography.Text></>},
-        {title:"异常",render:(_,item)=><><InspectionEventTag event={item}/>{item.metric}<br/><Typography.Text type="secondary">{item.detail}</Typography.Text></>},
-        {title:"首次异常",dataIndex:"started_at",render:formatTime},
-        {title:"状态",render:(_,item)=>item.resolved_at?<Tag color="green">已恢复</Tag>:item.acknowledged_at?<Tag color="blue">已确认</Tag>:<Tag color="orange">待处理</Tag>},
-        {title:"操作",render:(_,item)=><Space wrap>
-          <Link to={eventPath(item,"data")}>查看数据</Link>
-          {item.family==="thcpn"&&<Link to={eventPath(item,"logs")}>设备日志</Link>}
-          <Button type="link" size="small" onClick={()=>{save.reset();setOpen(item);setNote("");}}>详情</Button>
-        </Space>},
-      ]}/>
-    <Modal title="巡检事件" open={!!open} okText="确认事件" cancelText="关闭" onCancel={()=>setOpen(undefined)}
-      footer={open?.acknowledged_at ? null : undefined} confirmLoading={save.isPending} onOk={()=>{if(open)save.mutate(open);}}>
-      {open&&<Space orientation="vertical" style={{width:"100%"}}>
-        <Descriptions column={1} size="small" items={[
-          {key:"issue",label:"异常",children:<><InspectionEventTag event={open}/>{open.metric}</>},
-          {key:"evidence",label:"依据",children:open.detail},
-          {key:"since",label:"首次异常",children:formatTime(open.started_at)},
-          {key:"last",label:"最近确认异常",children:formatTime(open.last_seen_at)},
-          {key:"resolved",label:"恢复时间",children:formatTime(open.resolved_at)},
-          ...(open.acknowledged_at?[{key:"ack",label:"确认记录",children:[open.acknowledged_by,formatTime(open.acknowledged_at),open.note].filter(Boolean).join(" · ")}]:[]),
-        ]}/>
-        {!open.acknowledged_at&&<Input.TextArea aria-label="处理备注" placeholder="处理备注（选填）" maxLength={500} value={note} onChange={(e)=>setNote(e.target.value)}/>}
+        {title:"设备",render:(_,row)=>{const e=row.events[0];const parent=!history&&!deviceId;return <Link to={"/admin/devices/"+(parent?row.id:e.device_id)}>{parent?e.gateway_name:e.device_name}<br/>{parent?e.gateway_asset_no:e.asset_no}</Link>}},
+        {title:"异常",render:(_,row)=><Space wrap><InspectionEventTag event={row.events.find(x=>x.severity==="critical")??row.events[0]}/>{row.events.length===1?row.events[0].metric:row.events.length+" 条异常"}</Space>},
+        {title:"首次异常",render:(_,row)=>formatTime(row.events.map(x=>x.started_at).sort()[0])},
+        {title:"跟进状态",render:(_,row)=>[...new Set(row.events.map(x=>phases[x.phase]))].join("、")},
+        {title:"负责人",render:(_,row)=>[...new Set(row.events.map(x=>x.owner||"未分配"))].join("、")},
+        {title:history?"恢复时间":"下次跟进",render:(_,row)=>formatTime(row.events.map(x=>history?x.resolved_at:x.due_at).filter(Boolean).sort()[0])},
+        ...history?[]:[{title:"操作",render:(_:unknown,row:Group)=>tools(row.events)}]
+      ]}
+      expandable={{expandedRowRender:row=><Space orientation="vertical" style={{width:"100%"}}>{row.events.map(e=><Card key={e.id} size="small" title={e.device_name+(e.node_index?" · 节点 "+e.node_index:"")+" · "+e.metric}>
+        <Space wrap><InspectionEventTag event={e}/>{e.detail}<Tag>{phases[e.phase]}</Tag>{e.owner}{e.due_at&&formatTime(e.due_at)}</Space>
+        <div>{e.note&&"历史确认："+e.note}</div>
+        <Space wrap><Link to={eventPath(e,"data")}>查看数据</Link>{e.family==="thcpn"&&<Link to={eventPath(e,"logs")}>设备日志</Link>}
+        <Link to={"/admin/devices/"+e.device_id+"?tab=maintenance&ops=history"}>设备履历</Link>
+        {!history&&<>{tools([e])}<Button size="small" onClick={()=>setVisit(e)}>新增维护记录</Button></>}</Space>
+      </Card>)}</Space>}}/>
+    {visit&&<NewRecord deviceId={visit.device_id} deviceName={visit.device_name} initialEvents={[visit.id]} onSaved={reset} onClose={()=>setVisit(undefined)}/>}
+    {dialog&&<Modal open title={actions[dialog.action]+" · "+new Set(dialog.events.map(x=>x.device_id)).size+" 台设备 / "+dialog.events.length+" 条异常"} onCancel={()=>setDialog(undefined)} okText={"确认"+actions[dialog.action]} onOk={()=>form.submit()} confirmLoading={save.isPending}>
+      <Form layout="vertical" form={form} preserve={false} onFinish={values=>save.mutate({action:dialog.action,targets:dialog.events.map(({id,revision})=>({id,revision})),owner_id:values.owner_id,due_at:values.due_at?.toISOString(),note:values.note})}>
+        {dialog.action==="assign"&&<Form.Item name="owner_id" label="负责人" rules={[{required:true,message:"请选择负责人"}]}><Select showSearch optionFilterProp="label" options={options}/></Form.Item>}
+        {dialog.action!=="note"&&<Form.Item name="due_at" label="下次跟进时间" rules={[{required:dialog.action==="defer",message:"请选择暂缓截止时间"}]}><DatePicker showTime style={{width:"100%"}} presets={[1,3,7,30].map(n=>({label:n+" 天后",value:()=>dayjs().add(n,"day")}))}/></Form.Item>}
+        <Form.Item name="note" label={dialog.action==="defer"?"暂缓原因":"处理备注"} rules={[{required:["note","defer"].includes(dialog.action),whitespace:true,message:"请填写原因或备注"}]}><Input.TextArea maxLength={500} rows={3}/></Form.Item>
         {renderError(save.error)}
-      </Space>}
-    </Modal>
+      </Form>
+    </Modal>}
   </Space>;
 }
 
