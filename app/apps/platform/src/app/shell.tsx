@@ -1,4 +1,6 @@
 import { useImageTraffic } from "./image-traffic";
+import { ObservationAssistant } from "../features/assistant/observation-assistant";
+import { AssistantContext, AssistantHost, type QueryScope } from "../features/assistant/context";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@thcpn/api";
 import { useAuth } from "@thcpn/auth";
@@ -21,6 +23,7 @@ import {
   PanelLeftOpen,
   Radar,
   ScanLine,
+  Sparkles,
   Settings,
   Table2,
   Workflow
@@ -69,6 +72,7 @@ const fullNavGroups = [
     key: "data",
     items: [
       { to: "/data-compare", key: "compare", icon: BarChart3 },
+      { to: "/assistant", key: "assistant", icon: Sparkles },
       { to: "/datasets", key: "datasets", icon: Table2 },
       { to: "/processing", key: "processing", icon: Workflow },
       { to: "/exports", key: "exports", icon: Download },
@@ -142,6 +146,16 @@ export function Shell() {
   const sidebarKey = route?.key === "notifications" ? undefined : breadcrumbs.slice().reverse().find(item => sidebarKeys.has(item.key))?.key;
   const isMobile = useIsMobile();
   const keyboardOpen = useMobileKeyboard();
+  const [scope, setScope] = useState<QueryScope | null>(null);
+  const assistantStatus = useQuery({ queryKey: ["assistant-status", user?.id], queryFn: api.assistant.status, enabled: !platformEdition.lite && Boolean(user?.id), retry: false, staleTime: 60000 });
+  const [assistantHost, setAssistantHost] = useState<HTMLDivElement | null>(null);
+  const analysisPage = route?.key === "assistant";
+  const enabled = Boolean(assistantStatus.data?.enabled);
+  const assistant = !platformEdition.lite && workspace.currentId && user?.id && (enabled || (analysisPage && assistantStatus.isSuccess)) ? (
+    <ObservationAssistant key={user.id + workspace.currentId} workspaceId={workspace.currentId}
+      organization={workspace.current?.name} mobile={isMobile} scope={scope} enabled={enabled}
+      immersive={immersive} page={analysisPage} host={assistantHost} />
+  ) : null;
   const focusedPage = Boolean(route?.editor || route?.presentation);
   const mobileTitle = route?.key === "dataHub"
     ? t("mobile.data")
@@ -200,7 +214,7 @@ export function Shell() {
           {navGroups.map((group) => (
             <div className="nav-group" key={group.key}>
               <div className="nav-title">{t(`platform:navigationGroups.${group.key}`)}</div>
-              {group.items.filter((item) => item.key !== "subscription" || billingEnabled).map((item) => {
+              {group.items.filter((item) => (item.key !== "subscription" || billingEnabled) && (item.key !== "assistant" || (enabled && assistant))).map((item) => {
                 const Icon = item.icon;
                 const label = platformEdition.settingsResourcesOnly && item.key === "settings"
                   ? "项目与样地"
@@ -300,10 +314,16 @@ export function Shell() {
         </header>}
         <ConnectionStatus />
         <main id="main-content" className="page" tabIndex={-1}>
-          <Outlet context={{ openGuide: () => setOnboardingSession(current => current + 1), exitEditorForWorkspace } satisfies PlatformOutletContext} />
+          <AssistantHost.Provider value={setAssistantHost}>
+            <AssistantContext.Provider value={assistant && enabled ? setScope : null}>
+              <Outlet context={{ openGuide: () => setOnboardingSession(current => current + 1), exitEditorForWorkspace } satisfies PlatformOutletContext} />
+            </AssistantContext.Provider>
+          </AssistantHost.Provider>
+          {analysisPage && !assistant && <p role="status">{assistantStatus.isError ? "无法获取助手状态，请刷新重试" : workspace.loading || assistantStatus.isLoading ? "正在加载…" : "请先选择组织"}</p>}
           {route?.key === "overview" && <IcpFooter />}
         </main>
       </div>
+      {assistant}
       {isMobile && !focusedPage && !keyboardOpen && <MobileNavigation />}
       {platformEdition.showOnboarding && user?.id ? <OnboardingTour key={onboardingSession} userId={user.id} startOpen={onboardingSession > 0} /> : null}
       <RequestErrorToasts />

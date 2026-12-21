@@ -13,6 +13,7 @@ type RouteMetadata = {
 const routes: Record<string, RouteMetadata> = {
   "/dashboard": { key: "overview", mobileSection: "overview" },
   "/data": { key: "dataHub", mobileSection: "data" },
+  "/assistant": { key: "assistant", mobileParent: "/data", mobileSection: "data", presentation: "workbench" },
   "/more": { key: "more" },
   "/devices": { key: "devices", mobileSection: "devices" },
   "/devices/:deviceId": { key: "deviceDetails", parent: "/devices", mobileSection: "devices" },

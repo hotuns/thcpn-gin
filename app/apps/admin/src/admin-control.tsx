@@ -2,6 +2,7 @@
 // @ts-nocheck
 import { EntitlementManager } from "./entitlement-manager";
 import { AdminSIMSettings } from "./admin-sim-settings";
+import { AdminAssistantSettings } from "./admin-assistant-settings";
 import { AdminSystemSettings, SettingsHistory } from "./admin-system-settings";
 import { BoundDevices } from "./bound-devices";
 import { useMemo, useState } from "react";
@@ -385,6 +386,7 @@ export function AdminSettingsPage() {
   const items = [
     { key: "policy", label: "业务参数", children: <AdminSystemSettings /> },
     { key: "tibiot", label: "物联卡", children: <AdminSIMSettings /> },
+    ...(!adminEdition.lite ? [{ key: "assistant", label: "智能观测助手", children: <AdminAssistantSettings /> }] : []),
     { key: "deployment", label: "部署地址", children: <AdminDeploymentSettings onHistory={() => select("history")} /> },
     ...(adminEdition.showLoginVisualSettings ? [{ key: "appearance", label: "登录页外观", children: <LoginVisualSettings /> }] : []),
     { key: "health", label: "运行状态", children: <ServiceStatus active={params.get("tab") === "health"} /> },

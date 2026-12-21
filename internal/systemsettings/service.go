@@ -16,12 +16,13 @@ import (
 )
 
 type Service struct {
-	simCipher      cipher.AEAD
-	db             *pgxpool.Pool
-	defaults       Values
-	billingEnabled bool
-	lite           bool
-	publicBaseURL  string
+	simCipher       cipher.AEAD
+	assistantCipher cipher.AEAD
+	db              *pgxpool.Pool
+	defaults        Values
+	billingEnabled  bool
+	lite            bool
+	publicBaseURL   string
 }
 type Snapshot struct {
 	Values               Values     `json:"values"`
@@ -56,7 +57,7 @@ type Actor struct {
 func New(db *pgxpool.Pool, cfg config.Config) *Service {
 	publicBaseURL, _ := config.NormalizePublicBaseURL(cfg.Deployment.PublicBaseURL)
 	lite := cfg.Deployment.Lite()
-	return &Service{db: db, simCipher: simCipher(cfg.Auth.AdminJWTSecret), defaults: defaults(cfg), billingEnabled: cfg.Billing.Enabled && !lite, lite: lite, publicBaseURL: publicBaseURL}
+	return &Service{db: db, simCipher: credentialCipher(cfg.Auth.AdminJWTSecret, "tibiot"), assistantCipher: credentialCipher(cfg.Auth.AdminJWTSecret, "assistant"), defaults: defaults(cfg), billingEnabled: cfg.Billing.Enabled && !lite, lite: lite, publicBaseURL: publicBaseURL}
 }
 func clone(values Values) Values {
 	result := Values{}

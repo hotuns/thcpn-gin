@@ -1,3 +1,4 @@
+import { AnalyzeQuery } from "../assistant/context";
 import { invalidateNodeNames, useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -146,7 +147,10 @@ export function CarbonDevicePage({ device }: { device: Device }) {
       <Panel className="carbon-flux-panel">
         <div className="panel-header">
           <div><h2 className="panel-title">碳汇数据查询</h2></div>
-          <div className="header-actions"><Button variant="secondary" onClick={refresh}><RefreshCw size={14} />刷新</Button><Button disabled={invalidRange || !field || flux.isFetching} onClick={applyRange}><Search size={14} />{flux.isFetching ? "查询中…" : "查询"}</Button></div>
+          <div className="header-actions">
+            {flux.data?.points?.length && /^[ABCD]$/.test(field) ? <AnalyzeQuery scope={{ device_id: device.id, node: String(nodeId), field, start:range.start, end:range.end }} /> : null}
+            <Button variant="secondary" onClick={refresh}><RefreshCw size={14} />刷新</Button><Button disabled={invalidRange || !field || flux.isFetching} onClick={applyRange}><Search size={14} />{flux.isFetching ? "查询中…" : "查询"}</Button>
+          </div>
         </div>
         {overview.error && <Alert variant="destructive" className="request-error-inline carbon-overview-error"><AlertTitle>节点信息读取失败</AlertTitle><AlertDescription><p>{formatApiError(overview.error).message}</p></AlertDescription></Alert>}
         <div className="carbon-query-fields">

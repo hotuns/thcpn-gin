@@ -19,6 +19,7 @@ import (
 	"thcpn-gin/internal/adminuser"
 	"thcpn-gin/internal/alerting"
 	"thcpn-gin/internal/apperr"
+	"thcpn-gin/internal/assistant"
 	"thcpn-gin/internal/audit"
 	"thcpn-gin/internal/auth"
 	"thcpn-gin/internal/billing"
@@ -282,7 +283,8 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	wallboardHandler := wallboard.NewHandler(wallboardService, permissionChecker)
 	notificationHandler := notification.NewHandler(notificationService)
 	alertHandler := alerting.NewHandler(alertService, permissionChecker, auditService)
-	dashboardHandler := dashboard.NewHandler(dashboard.NewService(deps.Postgres, deviceService, permissionChecker, dataSourceService, deps.Redis))
+	dashboardService := dashboard.NewService(deps.Postgres, deviceService, permissionChecker, dataSourceService, deps.Redis)
+	dashboardHandler := dashboard.NewHandler(dashboardService)
 	if taskClient := task.NewClient(deps.Redis); taskClient != nil {
 		exportHandler.SetJobEnqueuer(taskClient)
 		dataSourceService.SetSyncQueue(taskClient)
@@ -382,6 +384,9 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin := api.Group("/admin")
 	admin.Use(adminauth.Middleware(adminTokenManager, adminAuthService))
 	registerSystemSettings(api, admin, settingsService, auditService)
+	if !lite {
+		(&assistant.Service{DB: deps.Postgres, Settings: settingsService, Permissions: permissionChecker, Devices: deviceService, Streams: dataStreamService, Data: telemetryService, Sources: dataSourceService, Dashboard: dashboardService, Limits: cfg.QueryLimits}).Register(admin, authed)
+	}
 	admin.Use(func(c *gin.Context) {
 		phase := c.DefaultQuery("data_phase", observation.All)
 		if phase != observation.All && phase != observation.Formal && phase != observation.Testing {

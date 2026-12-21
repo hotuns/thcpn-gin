@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"thcpn-gin/internal/adminauth"
+	"thcpn-gin/internal/assistant"
 	"thcpn-gin/internal/audit"
 	"thcpn-gin/internal/auth"
 	"thcpn-gin/internal/config"
@@ -32,6 +33,7 @@ func TestSystemSettingsAdministratorBoundary(t *testing.T) {
 	admin := api.Group("/admin")
 	admin.Use(adminauth.Middleware(tokens, adminService))
 	registerSystemSettings(api, admin, svc, audit.NewService(pool))
+	(&assistant.Service{DB: pool, Settings: svc}).Register(admin, api.Group(""))
 	token, err := tokens.Generate(actor)
 	if err != nil {
 		t.Fatal(err)
@@ -98,6 +100,29 @@ func TestSystemSettingsAdministratorBoundary(t *testing.T) {
 	if err = json.Unmarshal(w.Body.Bytes(), &policy); err != nil || policy.PublicBaseURL != "" {
 		t.Fatalf("public address not reset to unconfigured state: %s %v", w.Body.String(), err)
 	}
+	t.Run("assistant credentials and usage are admin only", func(t *testing.T) {
+		const path = "/api/v1/admin/settings/assistant"
+		const config = `{"endpoint":"https://model.example/v1","model":"chat-test","api_key":"assistant-example-test-key","enabled":true,"monthly_limit":25}`
+		for _, method := range []string{"GET", "PUT", "DELETE"} {
+			if response := request(method, path, config, outsider.AccessToken); response.Code != 401 {
+				t.Fatal("unauthorized settings access", method, response.Code)
+			}
+		}
+		if response := request("GET", path+"/usage", "", outsider.AccessToken); response.Code != 401 {
+			t.Fatal("unauthorized usage access")
+		}
+		for _, op := range []struct{ method, route, body string }{
+			{"PUT", path, config}, {"GET", path, ""}, {"GET", path + "/usage", ""}, {"GET", "/api/v1/system/policy", ""}, {"GET", "/api/v1/admin/settings/history", ""}, {"DELETE", path, ""},
+		} {
+			response := request(op.method, op.route, op.body, token.AccessToken)
+			if response.Code != 200 || strings.Contains(response.Body.String(), "assistant-example-test-key") {
+				t.Fatal("configuration response failure", op.route, response.Code)
+			}
+			if op.method == "PUT" && !strings.Contains(response.Body.String(), `"configured":true`) {
+				t.Fatal("missing configured flag")
+			}
+		}
+	})
 	t.Run("SIM credentials are admin only and write only", func(t *testing.T) {
 		const path = "/api/v1/admin/settings/tibiot"
 		const secret = "example-credential"

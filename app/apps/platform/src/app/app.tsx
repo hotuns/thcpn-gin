@@ -6,6 +6,7 @@ import { useSystemPolicy } from "../shared/config/system-policy";
 import { Button, StateView } from "../shared/ui";
 import { RequirePlatform, RootRedirect } from "./route-guards";
 import { Shell } from "./shell";
+import { AssistantPage } from "../features/assistant/context";
 import { DataHubPage, MorePage } from "./mobile-pages";
 import { platformEdition } from "./edition";
 
@@ -127,6 +128,7 @@ export function PlatformApp() {
             {!platformEdition.lite && (
               <>
                 <Route path="/data-compare" element={<DataComparisonPage />} />
+                <Route path="/assistant" element={<AssistantPage />} />
                 <Route path="/datasets" element={<DatasetsPage />} />
                 <Route path="/datasets/new" element={<DatasetEditorPage />} />
                 <Route

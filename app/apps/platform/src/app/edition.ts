@@ -24,6 +24,7 @@ const FULL_ROUTE_KEYS = [
   "overview",
   "dataHub",
   "more",
+  "assistant",
   "devices",
   "deviceDetails",
   "claimDevice",
@@ -64,6 +65,7 @@ const LITE_ROUTE_KEYS = [
 ] as const;
 
 const FULL_NAV_KEYS = [
+  "assistant",
   "overview",
   "devices",
   "deviceMap",

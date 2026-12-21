@@ -1,4 +1,5 @@
 import { NodeRuntimeDetails } from "./runtime-status";
+import { AnalyzeQuery } from "../assistant/context";
 import { nodeHistoryNotice } from "@thcpn/api";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../shared/ui";
 import { isCurrentGatewayNode, nodeOptionLabel } from "@thcpn/api";
@@ -212,6 +213,7 @@ export function GatewayNodeData({ gateway, workspaceId, purpose = "measurement" 
         <h2 className="panel-title">{applied?.mode === "compare" ? "节点对比" : "数据结果"}</h2>
         {indexed && <TooltipProvider><Tooltip><TooltipTrigger asChild><Button variant="ghost">历史归属</Button></TooltipTrigger><TooltipContent>{nodeHistoryNotice}</TooltipContent></Tooltip></TooltipProvider>}
         <div className="header-actions">
+          {purpose === "measurement" && applied && points.length > 0 && nodeScope === "bound" && <AnalyzeQuery scope={{ device_id:gateway.id, node:applied.mode === "node" ? applied.node : undefined, metrics:queryGroups.flatMap(g=>g.streams.map(s=>s.id)).slice(0,12), start:new Date(applied.start).toISOString(), end:new Date(applied.end).toISOString() }} />}
           <Button variant="secondary" asChild><Link to={`/exports/new?${exportParams}`} state={querySource}>导出</Link></Button>
           <Button variant="secondary" onClick={() => setView(view === "chart" ? "table" : "chart")}>{view === "chart" ? "查看表格" : "查看曲线"}</Button>
         </div>

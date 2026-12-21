@@ -31,6 +31,7 @@ const dateTimeLocal = (date: Date) => {
   return local.toISOString().slice(0, 16);
 };
 
+import { AnalyzeQuery } from "../assistant/context";
 const formatTime = (value?: string) =>
   value
     ? new Intl.DateTimeFormat(document.documentElement.lang || "zh-CN", {
@@ -457,6 +458,7 @@ export function DeviceDataPage({
 
               </div>
               <div className="header-actions data-workflow-actions">
+                {selectedDevice && hasTrendPoints && <AnalyzeQuery scope={{ device_id:selectedDevice.id, metrics:appliedStreamIds.slice(0,12), start:new Date(appliedStartTime).toISOString(), end:new Date(appliedEndTime).toISOString() }} />}
                 {selectedDevice && !isCameraDevice(selectedDevice) && (
                   <Button
                     variant="secondary"

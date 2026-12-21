@@ -1,4 +1,6 @@
-import { useState, type ComponentType } from "react";
+import { useContext, useState, type ComponentType } from "react";
+import { Sparkles } from "lucide-react";
+import { AssistantContext } from "../features/assistant/context";
 import { Link, useOutletContext } from "react-router-dom";
 import { useAuth } from "@thcpn/auth";
 import { LanguageSwitcher, useLocale, useTheme } from "@thcpn/i18n";
@@ -22,6 +24,8 @@ function Entries({ items }: { items: Entry[] }) {
 export function DataHubPage() {
   const { t } = useLocale();
   const visibleEntries = dataEntries.filter((item) => !item.routeKey || platformEdition.allowedRouteKeys.has(item.routeKey));
+  const assistant = useContext(AssistantContext);
+  if (assistant) visibleEntries.unshift({to:"/assistant", title:"platform:navigation.assistant", description:"platform:navigation.assistantDescription", icon:Sparkles});
   return <section className="mobile-hub-page"><PageHeader title={t("mobile.dataTitle")} description={t("mobile.dataDescription")} /><Entries items={visibleEntries} /></section>;
 }
 export function MorePage() {

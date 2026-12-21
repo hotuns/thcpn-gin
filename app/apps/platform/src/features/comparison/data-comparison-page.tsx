@@ -1,4 +1,5 @@
 import { isCurrentGatewayNode, isMeasurement, nodeOptionLabel, streamPurposeLabel } from "@thcpn/api";
+import { AnalyzeQuery } from "../assistant/context";
 import { usePolicyLimit } from "../../shared/config/system-policy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -422,6 +423,7 @@ export function DataComparisonPage() {
                 </div>
               </div>
               <div className="header-actions">
+                {applied.length <= 6 && <AnalyzeQuery scope={{ comparison: applied.map(item => ({ device_id:item.gatewayId || item.deviceId, stream_id:item.streamId, start:new Date(item.startTime).toISOString(), end:new Date(item.endTime).toISOString() })) }} />}
                 <Button
                   variant="secondary"
                   onClick={() =>

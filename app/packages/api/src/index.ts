@@ -607,7 +607,7 @@ export const formatApiError = (error: unknown) => {
       ? (english ? "The request failed. Try again or inspect platform logs with the request ID" : "操作未完成，请重试或结合请求编号查看平台日志")
       : (english ? "The request failed. Try again or contact support with the request ID" : "操作未完成，请重试；如持续失败，请提供请求编号联系管理员");
     let message = localized?.[english ? "en" : "zh"] ?? genericFallback;
-    if (error.status < 500) {
+    if (error.status < 500 || normalizedCode === "assistant_provider_error") {
       const isGenericHttpText = !rawMsg || /^HTTP \d{3}$/.test(rawMsg);
       if (known) message = english ? rawMsg : known;
       else if (!isGenericHttpText && (normalizedCode === "invalid_argument" || /[\u3400-\u9fff]/.test(rawMsg))) message = rawMsg;
@@ -651,7 +651,28 @@ export type SystemPolicy = {values:Record<string,number>;version:number;billing_
 export type SystemSettings = SystemPolicy & {defaults:Record<string,number>;fields:SystemSettingField[];default_public_base_url?:string};
 export type SystemSettingsChange = {id:number;actor_name:string;before:Record<string,number>;after:Record<string,number>;before_public_base_url:string;after_public_base_url:string;reason:string;created_at:string};
 
+export type AssistantQuestion = Schema<"AssistantQuestion">;
+export type AssistantAnswer = Schema<"AssistantAnswer">;
+export type AssistantConversation = Schema<"AssistantConversation">;
+export type AssistantTranscript = Schema<"AssistantTranscript">;
+const conversationsPath = (workspaceId: string, id?: string) =>
+  "/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/assistant/conversations"+(id ? "/"+encodeURIComponent(id) : "");
+export type AssistantConfig = Schema<"AssistantConfigInput">;
+export type AssistantUsage = Schema<"AssistantUsage">;
+
 export const api = {
+  assistant: {
+    status: () => request<{enabled:boolean}>("/api/v1/assistant/status"),
+    conversations: (workspaceId: string, search: string, page: number) =>
+      request<{items:AssistantConversation[];has_more:boolean}>(conversationsPath(workspaceId)+queryString({search,page})),
+    transcript: (workspaceId: string, id: string, before = 0) =>
+      request<AssistantTranscript>(conversationsPath(workspaceId,id)+queryString({before})),
+    rename: (workspaceId: string, item: AssistantConversation, title: string) =>
+      jsonRequest<AssistantConversation>(conversationsPath(workspaceId,item.id),"PATCH",{title,revision:item.revision}),
+    remove: (workspaceId: string, item: AssistantConversation) =>
+      request<{deleted:boolean}>(conversationsPath(workspaceId,item.id)+queryString({revision:item.revision}),{method:"DELETE"}),
+    ask: (workspaceId: string, input: AssistantQuestion) => jsonRequest<AssistantAnswer>("/api/v1/workspaces/"+encodeURIComponent(workspaceId)+"/assistant", "POST", input),
+  },
   dashboard: (workspaceId: string, days: 7 | 30 = 7) =>
     request<DashboardOverview>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/dashboard?days=${days}`),
  systemPolicy: () => request<SystemPolicy>("/api/v1/system/policy", {}, false),
@@ -1332,6 +1353,10 @@ export const api = {
     followInspection: (payload:operations["adminInspectionFollowUp"]["requestBody"]["content"]["application/json"]) => jsonRequest<{updated:number;skipped:number}>("/api/v1/admin/device-inspection/actions","POST",payload),
     deviceHistory: (id:string,page:number) => request<{items:{at:string;title:string;detail?:string;actor?:string}[];total:number}>("/api/v1/admin/devices/"+encodeURIComponent(id)+"/history"+queryString({page})),
     settings: {
+      assistant: () => request<Schema<"AssistantSettings">>("/api/v1/admin/settings/assistant"),
+      saveAssistant: (input: AssistantConfig) => jsonRequest<Schema<"AssistantSettings">>("/api/v1/admin/settings/assistant", "PUT", input),
+      clearAssistant: () => request<Schema<"AssistantSettings">>("/api/v1/admin/settings/assistant", {method:"DELETE"}),
+      assistantUsage: (month: string, search: string, page: number) => request<{items:AssistantUsage[];total:number}>("/api/v1/admin/settings/assistant/usage"+queryString({month,search,page})),
       sim: () => request<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot"),
       saveSIM: (input: {username:string; password:string}) => jsonRequest<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot","PUT",input),
       clearSIM: () => request<Schema<"TiBiotSettings">>("/api/v1/admin/settings/tibiot",{method:"DELETE"}),

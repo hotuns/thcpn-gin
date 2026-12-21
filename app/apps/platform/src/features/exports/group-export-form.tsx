@@ -55,7 +55,7 @@ export function GroupExportForm({
   );
   const [start, setStart] = useState(range.start);
   const [end, setEnd] = useState(range.end);
-  const [images, setImages] = useState(true);
+  const [images, setImages] = useState(params.get("images") !== "0");
   const [data, setData] = useState(params.get("data") !== "0");
   const [status, setStatus] = useState(params.get("status") === "1");
 

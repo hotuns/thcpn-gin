@@ -24,7 +24,7 @@ export function StandardExportForm({
   const [selected, setSelected] = useState<string[]>(initial);
   const [start, setStart] = useState(range.start);
   const [end, setEnd] = useState(range.end);
-  const [images, setImages] = useState(true);
+  const [images, setImages] = useState(params.get("images") !== "0");
   const [data, setData] = useState(true);
 
   const channels = useImageStreams(images, list.filter(item => selected.includes(item.id)).map(item => ({ id: item.id, name: item.name })), params);

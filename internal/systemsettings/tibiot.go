@@ -22,12 +22,12 @@ type SIMSettings struct {
 
 // Use a dedicated subkey of the existing server secret. Never put credentials in
 // the public policy snapshot, general settings history or audit payloads.
-func simCipher(secret string) cipher.AEAD {
+func credentialCipher(secret, purpose string) cipher.AEAD {
 	if secret == "" {
 		return nil
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte("ieswatch/system-settings/tibiot/v1"))
+	mac.Write([]byte("ieswatch/system-settings/" + purpose + "/v1"))
 	block, err := aes.NewCipher(mac.Sum(nil))
 	if err != nil {
 		return nil

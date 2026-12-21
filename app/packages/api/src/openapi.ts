@@ -7475,6 +7475,403 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check assistant availability without exposing model settings */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deployment status */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            enabled: boolean;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read-only workspace observation assistant; export drafts never create jobs */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    workspace_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AssistantQuestion"];
+                };
+            };
+            responses: {
+                /** @description Answer, local chart previews and optional export draft */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssistantAnswer"];
+                    };
+                };
+                /** @description Missing workspace access */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Assistant disabled or conversation revision changed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Monthly or rate limit reached */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Model provider unavailable */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/assistant/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List my conversations in this workspace (20 per page, title search) */
+        get: {
+            parameters: {
+                query?: {
+                    page?: number;
+                    search?: string;
+                };
+                header?: never;
+                path: {
+                    workspace_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Most recently updated first */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["AssistantConversation"][];
+                            has_more: boolean;
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/assistant/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        /** Read the last 20 successful turns before a revision, oldest first */
+        get: {
+            parameters: {
+                query?: {
+                    before?: number;
+                };
+                header?: never;
+                path: {
+                    workspace_id: string;
+                    conversation_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Private text transcript and source selection, without raw samples */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssistantTranscript"];
+                    };
+                };
+                /** @description Conversation not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Erase my conversation and its turns without resetting metering */
+        delete: {
+            parameters: {
+                query: {
+                    revision: number;
+                };
+                header?: never;
+                path: {
+                    workspace_id: string;
+                    conversation_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Deleted */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            deleted: boolean;
+                        };
+                    };
+                };
+                /** @description Revision changed or unavailable */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Rename my conversation */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    workspace_id: string;
+                    conversation_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title: string;
+                        revision: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Renamed conversation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssistantConversation"];
+                    };
+                };
+                /** @description Revision changed or unavailable */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/admin/settings/assistant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read model settings without API key */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Saved settings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssistantSettings"];
+                    };
+                };
+            };
+        };
+        /** Configure an HTTPS Chat Completions provider with tool calling */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AssistantConfigInput"];
+                };
+            };
+            responses: {
+                /** @description Saved settings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssistantSettings"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Disable assistant and erase provider credentials, retaining usage */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Saved settings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AssistantSettings"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/settings/assistant/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Monthly usage by workspace, Asia/Shanghai time, 20 per page */
+        get: {
+            parameters: {
+                query?: {
+                    month?: string;
+                    search?: string;
+                    page?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Organization totals, including zero usage */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            total: number;
+                            items: components["schemas"]["AssistantUsage"][];
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settings/tibiot": {
         parameters: {
             query?: never;
@@ -7745,6 +8142,166 @@ export interface components {
             images: number | null;
             records_complete: boolean;
             images_complete: boolean;
+        };
+        AssistantSettings: {
+            enabled: boolean;
+            endpoint: string;
+            model: string;
+            configured: boolean;
+            monthly_limit: number;
+        };
+        AssistantConfigInput: {
+            enabled: boolean;
+            /** Format: uri */
+            endpoint: string;
+            model: string;
+            /** @description Successful questions per workspace; zero disables this limit */
+            monthly_limit: number;
+            /**
+             * Format: password
+             * @description Required for first save or endpoint change
+             */
+            api_key?: string;
+        };
+        AssistantUsage: {
+            /** Format: uuid */
+            workspace_id: string;
+            name: string;
+            questions: number;
+            succeeded: number;
+            pending: number;
+            calls: number;
+            unmetered: number;
+            input_tokens: number;
+            output_tokens: number;
+            /** Format: date-time */
+            last_at?: string;
+        };
+        AssistantConversation: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            revision: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AssistantTranscript: components["schemas"]["AssistantConversation"] & {
+            has_more: boolean;
+            turns: {
+                question: string;
+                answer: string;
+                /** Format: date-time */
+                created_at: string;
+                revision: number;
+                scope: components["schemas"]["AssistantScope"];
+            }[];
+        };
+        AssistantScope: {
+            /** Format: uuid */
+            device_id?: string;
+            node?: string;
+            field?: string;
+            comparison?: {
+                /** Format: uuid */
+                device_id: string;
+                /** Format: uuid */
+                stream_id: string;
+                /** Format: date-time */
+                start: string;
+                /** Format: date-time */
+                end: string;
+            }[];
+            metrics?: string[];
+            /** Format: date-time */
+            start?: string;
+            /** Format: date-time */
+            end?: string;
+        };
+        AssistantQuestion: {
+            /** Format: uuid */
+            device_id?: string;
+            node?: string;
+            field?: string;
+            comparison?: {
+                /** Format: uuid */
+                device_id: string;
+                /** Format: uuid */
+                stream_id: string;
+                /** Format: date-time */
+                start: string;
+                /** Format: date-time */
+                end: string;
+            }[];
+            metrics?: string[];
+            /** Format: date-time */
+            start?: string;
+            /** Format: date-time */
+            end?: string;
+            text: string;
+            page?: string;
+            /**
+             * Format: uuid
+             * @description Omit for a new conversation
+             */
+            conversation_id?: string;
+            /** @description Required for follow-ups */
+            revision?: number;
+            /** @description Legacy client context; ignored for persisted conversations */
+            history?: {
+                question: string;
+                answer: string;
+            }[];
+        };
+        AssistantAnswer: {
+            conversation: components["schemas"]["AssistantConversation"];
+            text: string;
+            links?: {
+                label: string;
+                path: string;
+            }[];
+            export?: {
+                devices: string[];
+                names: string[];
+                /** @enum {string} */
+                system: "standard" | "group" | "carbon";
+                nodes?: string[];
+                /** Format: date-time */
+                start: string;
+                /** Format: date-time */
+                end: string;
+                images: boolean;
+            };
+            overview?: {
+                devices: components["schemas"]["DashboardOverview"]["devices"];
+                active_alerts: number | null;
+                attention: components["schemas"]["DashboardAttention"][];
+            };
+            series?: {
+                /** Format: uuid */
+                device_id: string;
+                node?: string;
+                field?: string;
+                /** Format: date-time */
+                start: string;
+                /** Format: date-time */
+                end: string;
+                curve: components["schemas"]["TelemetrySeries"];
+                stats: {
+                    count: number;
+                    min: number;
+                    max: number;
+                    mean: number;
+                    latest: number;
+                    first: number;
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                    longest_zero_run: number;
+                    max_gap_seconds: number;
+                    partial: boolean;
+                };
+            }[];
         };
         DashboardAttention: {
             id: string;
