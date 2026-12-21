@@ -101,6 +101,17 @@ WHERE data_stream_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT 1;
 
+-- name: GetActiveStreamReadBinding :one
+-- Read the current model with the binding, without freezing it in adapter_config_json.
+SELECT sqlc.embed(b), d.device_type, COALESCE(m.code, '')::text AS product_model_code
+FROM data_stream_bindings b
+JOIN data_streams ds ON ds.id = b.data_stream_id
+JOIN devices d ON d.id = ds.device_id
+LEFT JOIN product_models m ON m.id = d.product_model_id
+WHERE b.data_stream_id = $1 AND b.status = 'active'
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1;
+
 -- name: UpdateDataStreamBinding :one
 UPDATE data_stream_bindings
 SET data_source_id = $2,

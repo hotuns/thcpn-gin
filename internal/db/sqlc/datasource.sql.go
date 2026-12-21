@@ -229,6 +229,52 @@ func (q *Queries) GetActiveDataStreamBinding(ctx context.Context, dataStreamID u
 	return i, err
 }
 
+const getActiveStreamReadBinding = `-- name: GetActiveStreamReadBinding :one
+SELECT b.id, b.data_stream_id, b.data_source_id, b.database_name, b.schema_name, b.table_name, b.device_key_field, b.device_key_value, b.time_field, b.value_field, b.payload_type, b.adapter_config_json, b.status, b.created_by, b.created_at, b.updated_at, b.adapter_code, b.created_by_type, d.device_type, COALESCE(m.code, '')::text AS product_model_code
+FROM data_stream_bindings b
+JOIN data_streams ds ON ds.id = b.data_stream_id
+JOIN devices d ON d.id = ds.device_id
+LEFT JOIN product_models m ON m.id = d.product_model_id
+WHERE b.data_stream_id = $1 AND b.status = 'active'
+ORDER BY b.created_at DESC, b.id DESC
+LIMIT 1
+`
+
+type GetActiveStreamReadBindingRow struct {
+	DataStreamBinding DataStreamBinding `json:"data_stream_binding"`
+	DeviceType        string            `json:"device_type"`
+	ProductModelCode  string            `json:"product_model_code"`
+}
+
+// Read the current model with the binding, without freezing it in adapter_config_json.
+func (q *Queries) GetActiveStreamReadBinding(ctx context.Context, dataStreamID uuid.UUID) (GetActiveStreamReadBindingRow, error) {
+	row := q.db.QueryRow(ctx, getActiveStreamReadBinding, dataStreamID)
+	var i GetActiveStreamReadBindingRow
+	err := row.Scan(
+		&i.DataStreamBinding.ID,
+		&i.DataStreamBinding.DataStreamID,
+		&i.DataStreamBinding.DataSourceID,
+		&i.DataStreamBinding.DatabaseName,
+		&i.DataStreamBinding.SchemaName,
+		&i.DataStreamBinding.TableName,
+		&i.DataStreamBinding.DeviceKeyField,
+		&i.DataStreamBinding.DeviceKeyValue,
+		&i.DataStreamBinding.TimeField,
+		&i.DataStreamBinding.ValueField,
+		&i.DataStreamBinding.PayloadType,
+		&i.DataStreamBinding.AdapterConfigJson,
+		&i.DataStreamBinding.Status,
+		&i.DataStreamBinding.CreatedBy,
+		&i.DataStreamBinding.CreatedAt,
+		&i.DataStreamBinding.UpdatedAt,
+		&i.DataStreamBinding.AdapterCode,
+		&i.DataStreamBinding.CreatedByType,
+		&i.DeviceType,
+		&i.ProductModelCode,
+	)
+	return i, err
+}
+
 const getDataSource = `-- name: GetDataSource :one
 SELECT id, name, type, dsn_secret_ref, status, created_by, created_at, updated_at, source_family
 FROM data_sources

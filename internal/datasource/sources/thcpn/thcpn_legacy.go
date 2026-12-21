@@ -118,7 +118,7 @@ func (r *Runtime) QueryThcpnLegacyMySQLTelemetry(ctx context.Context, source pla
 	if err := platform.ValidateTelemetryQuery(req); err != nil {
 		return platform.TelemetryResult{}, err
 	}
-	cfg, err := parseTHCPNLegacyTelemetryConfig(req.Binding.AdapterConfigJSON)
+	cfg, err := telemetryReadConfig(req.Binding)
 	if err != nil {
 		return platform.TelemetryResult{}, err
 	}
@@ -332,6 +332,7 @@ func (r *Runtime) QueryThcpnLegacyMySQLMedia(ctx context.Context, source platfor
 	if err != nil {
 		return platform.MediaResult{}, err
 	}
+	cfg.ShardStrategy = observationShardStrategy(req.Binding.DeviceType, req.Binding.ProductModelCode, cfg.ShardStrategy)
 	db, err := r.OpenMySQL(ctx, source)
 	if err != nil {
 		return platform.MediaResult{}, err
@@ -373,6 +374,26 @@ func (r *Runtime) QueryThcpnLegacyMySQLMedia(ctx context.Context, source platfor
 	}
 	return platform.MediaResult{Items: items, Total: total}, nil
 }
+
+// Satellite stations still write to indexed tables after the monthly cutover.
+// Resolve this at read time: a model may be assigned or corrected long after
+// synchronization. Never persist a model override into the underlying binding.
+func observationShardStrategy(deviceType, modelCode, configured string) string {
+	if configured == thcpnShardStrategyIndex || modelCode == "eco_beidou" || modelCode == "eco_tiantong" {
+		return thcpnShardStrategyIndex
+	}
+	return thcpnShardStrategyForDeviceType(deviceType)
+}
+
+func telemetryReadConfig(binding platform.DataStreamBinding) (thcpnLegacyBindingConfig, error) {
+	cfg, err := parseTHCPNLegacyTelemetryConfig(binding.AdapterConfigJSON)
+	if err != nil {
+		return thcpnLegacyBindingConfig{}, err
+	}
+	cfg.ShardStrategy = observationShardStrategy(binding.DeviceType, binding.ProductModelCode, cfg.ShardStrategy)
+	return cfg, nil
+}
+
 func parseTHCPNLegacyTelemetryConfig(raw json.RawMessage) (thcpnLegacyBindingConfig, error) {
 	cfg, err := parseTHCPNLegacyConfig(raw)
 	if err != nil {
@@ -696,12 +717,21 @@ func defaultIdentifier(value string, fallback string) string {
 
 // InspectionSampleTime checks the raw observation row, independently of
 // whether any configured numeric channel could decode that row.
-func (s *Service) InspectionSampleTime(ctx context.Context, id uuid.UUID, deviceType string, start, end time.Time) (time.Time, error) {
-	db, ref, err := s.openTHCPNDevice(ctx, id)
+func (s *Service) InspectionSampleTime(ctx context.Context, id uuid.UUID, start, end time.Time) (time.Time, error) {
+	ref, err := s.Queries.GetTHCPNObservationTarget(ctx, id)
+	if err != nil {
+		return time.Time{}, platform.MapNotFoundOrInternal(err, "thcpn device source ref not found")
+	}
+	source, err := s.loadTHCPNSyncDataSource(ctx, ref.DataSourceID)
 	if err != nil {
 		return time.Time{}, err
 	}
-	cfg, err := parseTHCPNLegacyConfig(thcpnTelemetryAdapterConfig(ref.ExternalDeviceID, thcpnShardStrategyForDeviceType(deviceType), "inspection"))
+	db, err := s.Runtime.OpenMySQL(ctx, platform.DataSourceFromSQL(source))
+	if err != nil {
+		return time.Time{}, err
+	}
+	strategy := observationShardStrategy(ref.DeviceType, ref.ProductModelCode, "")
+	cfg, err := parseTHCPNLegacyConfig(thcpnTelemetryAdapterConfig(ref.ExternalDeviceID, strategy, "inspection"))
 	if err != nil {
 		return time.Time{}, err
 	}

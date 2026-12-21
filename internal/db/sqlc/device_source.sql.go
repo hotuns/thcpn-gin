@@ -195,6 +195,35 @@ func (q *Queries) GetNumericDeviceSourceRefByExternal(ctx context.Context, arg G
 	return i, err
 }
 
+const getTHCPNObservationTarget = `-- name: GetTHCPNObservationTarget :one
+SELECT r.data_source_id, r.external_key::bigint AS external_device_id,
+       d.device_type, COALESCE(m.code, '')::text AS product_model_code
+FROM device_source_refs r
+JOIN devices d ON d.id = r.device_id
+LEFT JOIN product_models m ON m.id = d.product_model_id
+WHERE r.device_id = $1 AND r.adapter_code = 'thcpn_legacy_mysql' AND r.status = 'active'
+`
+
+type GetTHCPNObservationTargetRow struct {
+	DataSourceID     uuid.UUID `json:"data_source_id"`
+	ExternalDeviceID int64     `json:"external_device_id"`
+	DeviceType       string    `json:"device_type"`
+	ProductModelCode string    `json:"product_model_code"`
+}
+
+// Raw inspections and whole-device statistics do not have a stream binding.
+func (q *Queries) GetTHCPNObservationTarget(ctx context.Context, deviceID uuid.UUID) (GetTHCPNObservationTargetRow, error) {
+	row := q.db.QueryRow(ctx, getTHCPNObservationTarget, deviceID)
+	var i GetTHCPNObservationTargetRow
+	err := row.Scan(
+		&i.DataSourceID,
+		&i.ExternalDeviceID,
+		&i.DeviceType,
+		&i.ProductModelCode,
+	)
+	return i, err
+}
+
 const listDeviceConfigSnapshotsByDevice = `-- name: ListDeviceConfigSnapshotsByDevice :many
 SELECT id, device_id, data_source_id, adapter_code, external_device_id, external_config_id, version, data_json, image_json, control_json, source_created_at, source_updated_at, synced_at, created_at
 FROM device_config_snapshots

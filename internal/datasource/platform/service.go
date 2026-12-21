@@ -151,6 +151,9 @@ type DataSource struct {
 	UpdatedAt          time.Time `json:"updated_at"`
 }
 type DataStreamBinding struct {
+	// Read-time metadata only. It is not part of the editable binding contract.
+	DeviceType        string          `json:"-"`
+	ProductModelCode  string          `json:"-"`
 	ID                uuid.UUID       `json:"id"`
 	DataStreamID      uuid.UUID       `json:"data_stream_id"`
 	DataSourceID      uuid.UUID       `json:"data_source_id"`
@@ -419,11 +422,13 @@ func (s *Service) GetActiveDataStreamBinding(ctx context.Context, dataStreamID u
 	if dataStreamID == uuid.Nil {
 		return DataStreamBinding{}, apperr.New(apperr.KindInvalidArgument, "data stream id is required")
 	}
-	row, err := s.Queries.GetActiveDataStreamBinding(ctx, dataStreamID)
+	row, err := s.Queries.GetActiveStreamReadBinding(ctx, dataStreamID)
 	if err != nil {
 		return DataStreamBinding{}, MapNotFoundOrInternal(err, "active data stream binding not found")
 	}
-	return BindingFromSQL(row), nil
+	binding := BindingFromSQL(row.DataStreamBinding)
+	binding.DeviceType, binding.ProductModelCode = row.DeviceType, row.ProductModelCode
+	return binding, nil
 }
 func (s *Service) ListDataStreamBindings(ctx context.Context, dataStreamID uuid.UUID) ([]DataStreamBinding, error) {
 	if dataStreamID == uuid.Nil {

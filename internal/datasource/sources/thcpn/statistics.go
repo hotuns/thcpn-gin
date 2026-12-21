@@ -14,11 +14,7 @@ import (
 )
 
 func (s *Service) ObservationStatistics(ctx context.Context, id uuid.UUID, start, end time.Time) (platform.ObservationStatistics, error) {
-	ref, err := s.Queries.GetActiveTHCPNDeviceSourceRefByDevice(ctx, id)
-	if err != nil {
-		return platform.ObservationStatistics{}, platform.StatisticsSourceError()
-	}
-	device, err := s.Queries.GetDevice(ctx, id)
+	ref, err := s.Queries.GetTHCPNObservationTarget(ctx, id)
 	if err != nil {
 		return platform.ObservationStatistics{}, platform.StatisticsSourceError()
 	}
@@ -40,7 +36,8 @@ func (s *Service) ObservationStatistics(ctx context.Context, id uuid.UUID, start
 	}
 	defer close()
 	identity := platform.ObservationIdentity(ref.DataSourceID, platform.SourceFamilyTHCPN, strconv.FormatInt(ref.ExternalDeviceID, 10))
-	result, err := readTHCPNStatistics(ctx, conn, identity, ref.ExternalDeviceID, thcpnShardStrategyForDeviceType(device.DeviceType), cutoff, start, end)
+	strategy := observationShardStrategy(ref.DeviceType, ref.ProductModelCode, "")
+	result, err := readTHCPNStatistics(ctx, conn, identity, ref.ExternalDeviceID, strategy, cutoff, start, end)
 	if err != nil {
 		return platform.ObservationStatistics{}, err
 	}

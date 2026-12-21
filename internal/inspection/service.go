@@ -246,7 +246,7 @@ func (s *Service) inspect(ctx context.Context, t target, templates []Template, n
 			}
 			rawOK := true
 			if p.DecodedLatest.Before(p.Window.Add(-5*time.Minute)) || !p.Latest[0].After(now.Add(-lateWarning)) {
-				at, rawErr := s.Sources.THCPN.InspectionSampleTime(readCtx, t.ID, t.DeviceType, sampleFrom, now)
+				at, rawErr := s.Sources.THCPN.InspectionSampleTime(readCtx, t.ID, sampleFrom, now)
 				if rawErr != nil {
 					issue = joinIssue(issue, "原始上报读取失败")
 					rawOK = false

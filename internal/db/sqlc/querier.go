@@ -89,6 +89,8 @@ type Querier interface {
 	GetActiveDeviceAssignment(ctx context.Context, id uuid.UUID) (DeviceAssignment, error)
 	GetActiveDeviceAssignmentByDataStream(ctx context.Context, id uuid.UUID) (DeviceAssignment, error)
 	GetActiveRefreshSessionByHash(ctx context.Context, refreshTokenHash string) (AuthRefreshSession, error)
+	// Read the current model with the binding, without freezing it in adapter_config_json.
+	GetActiveStreamReadBinding(ctx context.Context, dataStreamID uuid.UUID) (GetActiveStreamReadBindingRow, error)
 	GetActiveTHCPNDeviceSourceRefByDevice(ctx context.Context, deviceID uuid.UUID) (GetActiveTHCPNDeviceSourceRefByDeviceRow, error)
 	GetActiveUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetCameraBindingByDevice(ctx context.Context, deviceID uuid.UUID) (CameraBinding, error)
@@ -113,6 +115,8 @@ type Querier interface {
 	GetSite(ctx context.Context, id uuid.UUID) (Site, error)
 	GetSiteForUpdate(ctx context.Context, id uuid.UUID) (Site, error)
 	GetSystemRoleByCode(ctx context.Context, code string) (Role, error)
+	// Raw inspections and whole-device statistics do not have a stream binding.
+	GetTHCPNObservationTarget(ctx context.Context, deviceID uuid.UUID) (GetTHCPNObservationTargetRow, error)
 	GetUser(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserCredential(ctx context.Context, userID uuid.UUID) (UserCredential, error)
 	GetUserTOTP(ctx context.Context, userID uuid.UUID) (UserMfaTotp, error)

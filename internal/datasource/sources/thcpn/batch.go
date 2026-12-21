@@ -12,7 +12,7 @@ func (r *Runtime) QueryBatch(ctx context.Context, source platform.DataSource, re
 	result := platform.TelemetryBatchResult{Series: map[uuid.UUID]platform.TelemetryResult{}, Errors: map[uuid.UUID]string{}}
 	groups := map[string][]thcpnBatchMetric{}
 	for _, binding := range req.Bindings {
-		cfg, err := parseTHCPNLegacyTelemetryConfig(binding.AdapterConfigJSON)
+		cfg, err := telemetryReadConfig(binding)
 		if err != nil {
 			return result, err
 		}
