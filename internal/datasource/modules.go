@@ -13,6 +13,7 @@ import (
 )
 
 type sourceModule struct {
+	Status         platform.StatusReader
 	Statistics     func(context.Context, uuid.UUID, time.Time, time.Time) (platform.ObservationStatistics, error)
 	Locations      platform.LiveLocationReader
 	TemplateTarget func(context.Context, uuid.UUID) (string, *string, error)
@@ -43,10 +44,10 @@ func (s *Service) registerModules() {
 		platform.SourceFamilyTHCPN: {Statistics: s.THCPN.ObservationStatistics, Locations: s.THCPN, TemplateTarget: s.THCPN.SensorTemplateTarget, Runtime: s.THCPN, Config: s.THCPN, Capture: thcpn.CaptureConfigSpec(), Sampling: s.THCPN, Reconcile: s.THCPN, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
 			return s.THCPN.SyncAllTHCPNDevices(ctx, thcpn.SyncAllTHCPNDevicesInput{DataSourceID: id, ActorUserID: actor})
 		}, Firmware: s.THCPN.RegisterFirmware},
-		platform.SourceFamilyCarbon: {Statistics: s.Carbon.ObservationStatistics, Config: s.Carbon, Capture: carbon.CaptureConfigSpec(), Sampling: s.Carbon, Reconcile: s.Carbon, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
+		platform.SourceFamilyCarbon: {Status: s.Carbon, Statistics: s.Carbon.ObservationStatistics, Config: s.Carbon, Capture: carbon.CaptureConfigSpec(), Sampling: s.Carbon, Reconcile: s.Carbon, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
 			return s.Carbon.SyncAllCarbonDevices(ctx, carbon.SyncAllCarbonDevicesInput{DataSourceID: id, ActorUserID: actor})
 		}, Firmware: s.Carbon.RegisterFirmware},
-		platform.SourceFamilyLoRaWANV2: {Statistics: s.LoRaWAN.ObservationStatistics, NodeRuntime: s.LoRaWAN, Firmware: s.LoRaWAN.RegisterFirmware, Reconcile: s.LoRaWAN, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
+		platform.SourceFamilyLoRaWANV2: {Status: s.LoRaWAN, Statistics: s.LoRaWAN.ObservationStatistics, NodeRuntime: s.LoRaWAN, Firmware: s.LoRaWAN.RegisterFirmware, Reconcile: s.LoRaWAN, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
 			return s.LoRaWAN.SyncAllLoRaWANV2Gateways(ctx, lorawanv2.SyncAllLoRaWANV2GatewaysInput{DataSourceID: id, ActorUserID: actor})
 		}},
 	}

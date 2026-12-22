@@ -7,6 +7,7 @@ ENV VITE_PLATFORM_URL=$VITE_PLATFORM_URL
 COPY app/package.json app/package-lock.json ./
 COPY app/apps ./apps
 COPY app/packages ./packages
+COPY app/scripts ./scripts
 COPY app/tsconfig.json app/tsconfig.base.json app/postcss.config.js app/tailwind.config.ts app/vitest.config.ts ./
 COPY docs /src/docs
 RUN npm ci

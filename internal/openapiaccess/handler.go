@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"thcpn-gin/docs"
 
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/audit"
@@ -22,17 +23,18 @@ import (
 )
 
 type Handler struct {
-	service     *Service
-	telemetry   *telemetry.Service
-	exports     *exportservice.Service
-	dataSources *datasource.Service
-	media       *media.Service
-	checker     *permission.Checker
-	audit       *audit.Service
+	cursorSecret string
+	service      *Service
+	telemetry    *telemetry.Service
+	exports      *exportservice.Service
+	dataSources  *datasource.Service
+	media        *media.Service
+	checker      *permission.Checker
+	audit        *audit.Service
 }
 
-func NewHandler(service *Service, telemetryService *telemetry.Service, exportService *exportservice.Service, dataSourceService *datasource.Service, mediaService *media.Service, checker *permission.Checker, auditService *audit.Service) *Handler {
-	return &Handler{service: service, telemetry: telemetryService, exports: exportService, dataSources: dataSourceService, media: mediaService, checker: checker, audit: auditService}
+func NewHandler(service *Service, telemetryService *telemetry.Service, exportService *exportservice.Service, dataSourceService *datasource.Service, mediaService *media.Service, checker *permission.Checker, auditService *audit.Service, cursorSecret string) *Handler {
+	return &Handler{service: service, telemetry: telemetryService, exports: exportService, dataSources: dataSourceService, media: mediaService, checker: checker, audit: auditService, cursorSecret: cursorSecret}
 }
 
 type createRequest struct {
@@ -374,9 +376,11 @@ func parseRequiredTime(c *gin.Context, name string) (time.Time, bool) {
 
 func (h *Handler) Docs(c *gin.Context) {
 	c.Header("Content-Type", "text/html; charset=utf-8")
-	c.String(http.StatusOK, `<!doctype html><html><head><meta charset="utf-8"><title>IES Watch Open API</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"></head><body><div id="swagger-ui"></div><script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'/api/v1/open/openapi.yaml',dom_id:'#swagger-ui',deepLinking:true,persistAuthorization:true})</script></body></html>`)
+	c.String(http.StatusOK, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>IES Watch 开放 API</title><link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css"></head><body><div id="swagger-ui"><a href="/api/v1/open/openapi.yaml">下载开放 API 文档</a></div><script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script><script>SwaggerUIBundle({url:'/api/v1/open/openapi.yaml',dom_id:'#swagger-ui',deepLinking:true,persistAuthorization:false,validatorUrl:null})</script></body></html>`)
 }
-func (h *Handler) Spec(c *gin.Context) { c.File("docs/openapi.yaml") }
+func (h *Handler) Spec(c *gin.Context) {
+	c.Data(http.StatusOK, "application/yaml; charset=utf-8", docs.OpenAPI)
+}
 
 func (h *Handler) DownloadExport(c *gin.Context) {
 	key, ok := h.authenticateAPIKey(c)

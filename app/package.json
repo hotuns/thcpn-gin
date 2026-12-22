@@ -7,7 +7,7 @@
     "packages/*"
   ],
   "scripts": {
-    "generate:api": "openapi-typescript ../docs/openapi.yaml -o packages/api/src/openapi.ts",
+    "generate:api": "node scripts/public-spec.mjs && openapi-typescript ../docs/openapi.yaml -o packages/api/src/openapi.ts",
     "prebuild": "npm run generate:api",
     "pretypecheck": "npm run generate:api",
     "dev:platform": "npm --workspace @thcpn/platform run dev -- --host 127.0.0.1",
@@ -26,6 +26,7 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
     "autoprefixer": "^10.4.21",
+    "js-yaml": "4.2.0",
     "jsdom": "^29.1.1",
     "openapi-typescript": "^7.10.1",
     "postcss": "^8.5.6",

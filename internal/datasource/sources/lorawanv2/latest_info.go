@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"thcpn-gin/internal/datasource/platform"
+	"time"
 
 	"github.com/google/uuid"
 	"thcpn-gin/internal/apperr"
@@ -74,4 +76,42 @@ func missingGatewayStatusSpecs(ctx context.Context, q *sqlc.Queries, ref LoRaWAN
 		}
 	}
 	return specs, nil
+}
+
+func (s *Service) ReadOperationalStatus(ctx context.Context, id uuid.UUID, cutoff *time.Time) (platform.OperationalStatus, error) {
+	result := platform.OperationalStatus{Connection: "unknown"}
+	conn, connErr := s.ReadGatewayConnection(ctx, id)
+	if connErr == nil {
+		result.Connection = conn.State
+		result.CheckedAt = &conn.CheckedAt
+		if cutoff == nil || conn.LastReceivedAt != nil && !conn.LastReceivedAt.Before(*cutoff) {
+			result.LastReceivedAt = conn.LastReceivedAt
+		}
+	}
+	raw, err := s.ReadLatestGatewayInfo(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	var row map[string]json.RawMessage
+	if json.Unmarshal(raw, &row) != nil {
+		return result, apperr.New(apperr.KindDataSource, "invalid gateway info")
+	}
+	if row == nil {
+		return result, connErr
+	}
+	ts, err := loraWANV2Timestamp(row["ts"])
+	if err != nil {
+		return result, apperr.New(apperr.KindDataSource, "invalid gateway timestamp")
+	}
+	if cutoff != nil && ts.Before(*cutoff) {
+		return result, nil
+	}
+	result.SampledAt = &ts
+	if v, ok := loraWANV2Number(row["battery"]); ok {
+		result.Battery = &v
+	}
+	if v, ok := loraWANV2Number(row["cell"]); ok && v >= 0 && v <= 31 {
+		result.CSQ = &v
+	}
+	return result, nil
 }

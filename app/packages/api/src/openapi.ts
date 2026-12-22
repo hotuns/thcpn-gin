@@ -2081,6 +2081,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/open/devices/{device_id}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 网关当前节点
+         * @description THCPN 子设备使用返回的 device_id 查询；V2 使用网关 device_id 及节点的 data_stream_ids。node_sn 只表示当前绑定。
+         */
+        get: operations["listOpenApiNodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/devices/{device_id}/runtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 设备或节点运行状态
+         * @description THCPN 子设备直接传子设备 ID；V2 节点使用网关 ID 和 node_index。在线状态只取明确的连接结果，未提供则 unknown。
+         */
+        get: operations["getOpenApiRuntime"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/devices/{device_id}/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 各指标最新值
+         * @description 按指标独立寻找窗口中最新的有效值。默认最近 30 天，受系统和套餐上限约束。
+         */
+        get: operations["getOpenApiLatest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/devices/{device_id}/telemetry/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 全量原始点（分页）
+         * @description 首次必须传 start_time、end_time，区间左闭右开。后续只传 cursor，直到 has_more=false。空页不代表结束。
+         */
+        get: operations["getOpenApiRaw"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open/devices/{device_id}/telemetry/incremental": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 增量同步（含补传回看）
+         * @description 首次必须传 start_time，服务端固定本轮截止时间。后续只传 cursor。has_more=false 后持久化 next_cursor 供下轮轮询。按采集时间回看，超过窗口的补传需用 raw 补拉。
+         */
+        get: operations["getOpenApiIncremental"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/open/devices/{device_id}/telemetry": {
         parameters: {
             query?: never;
@@ -2088,7 +2188,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Query Workspace device telemetry with an authorized API Key */
+        /** 查询趋势曲线（自适应采样，全量请使用 telemetry/raw） */
         get: operations["queryOpenApiDeviceTelemetry"];
         put?: never;
         post?: never;
@@ -9141,6 +9241,59 @@ export interface components {
             /** Format: int64 */
             traffic_pack_price_cents: number;
         };
+        OpenNodeList: {
+            gateway_device_id: components["schemas"]["UUID"];
+            total: number;
+            items: {
+                /** @description 后续查询路径使用的设备 ID */
+                device_id: components["schemas"]["UUID"];
+                name: string;
+                node_index?: number;
+                /** @description 当前节点 SN，不代表历史归属 */
+                node_sn?: string;
+                asset_no?: string;
+                data_stream_ids: components["schemas"]["UUID"][];
+            }[];
+        };
+        OpenRuntime: {
+            /** @enum {string} */
+            connection: "online" | "offline" | "unknown";
+            checked_at?: components["schemas"]["Timestamp"];
+            last_received_at?: components["schemas"]["Timestamp"];
+            sampled_at?: components["schemas"]["Timestamp"];
+            /** @description 电池电压（V） */
+            battery?: number;
+            /** @description 设备上报信号值 */
+            signal?: number;
+            /** @description 网关信号质量，99 不返回 */
+            csq?: number;
+            /** @description 节点接收强度（dBm） */
+            rssi?: number;
+            /** @description 信噪比（dB） */
+            snr?: number;
+            /** @description SD 卡使用率（百分数） */
+            sd_card_rate?: number;
+        };
+        OpenReading: components["schemas"]["TelemetryPoint"] & {
+            data_stream_id: components["schemas"]["UUID"];
+            /** @description 同流同时间戳内按值和质量排序的序号，从 0 开始 */
+            sequence: number;
+        };
+        OpenReadings: {
+            device_id: components["schemas"]["UUID"];
+            start_time: components["schemas"]["Timestamp"];
+            end_time: components["schemas"]["Timestamp"];
+            items: components["schemas"]["OpenReading"][];
+        };
+        OpenLatest: components["schemas"]["OpenReadings"] & {
+            missing_stream_ids: components["schemas"]["UUID"][];
+        };
+        OpenPullPage: components["schemas"]["OpenReadings"] & {
+            /** @description 是否需要继续读取本轮数据 */
+            has_more: boolean;
+            /** @description 续传游标。增量模式最后一页也会提供，供下次轮询使用。 */
+            next_cursor?: string;
+        };
         OpenApiDevice: {
             id: components["schemas"]["UUID"];
             name: string;
@@ -9163,6 +9316,8 @@ export interface components {
             total: number;
         };
         OpenApiDataStream: {
+            /** @description 数据用途（采集指标、运行状态或定位信息） */
+            purpose: string;
             id: components["schemas"]["UUID"];
             device_id: components["schemas"]["UUID"];
             code: string;
@@ -13324,6 +13479,156 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listOpenApiNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 网关当前节点 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenNodeList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getOpenApiRuntime: {
+        parameters: {
+            query?: {
+                node_index?: number;
+            };
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 设备或节点运行状态 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenRuntime"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getOpenApiLatest: {
+        parameters: {
+            query?: {
+                /** @description 逗号分隔的启用数值数据流 UUID（最多 64 个）。省略则读取全部，超过上限请分组。 */
+                data_stream_ids?: string;
+                lookback_hours?: number;
+            };
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 各指标最新值 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenLatest"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getOpenApiRaw: {
+        parameters: {
+            query?: {
+                /** @description 逗号分隔的启用数值数据流 UUID（最多 64 个）。省略则读取全部，超过上限请分组。 */
+                data_stream_ids?: string;
+                start_time?: components["schemas"]["Timestamp"];
+                /** @description 上一页返回的 next_cursor，只适用于相同密钥、设备及接口。 */
+                cursor?: string;
+                /** @description 默认 1000，受系统每指标点数限制。 */
+                page_size?: number;
+                end_time?: components["schemas"]["Timestamp"];
+            };
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 全量原始点（分页） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenPullPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getOpenApiIncremental: {
+        parameters: {
+            query?: {
+                /** @description 逗号分隔的启用数值数据流 UUID（最多 64 个）。省略则读取全部，超过上限请分组。 */
+                data_stream_ids?: string;
+                start_time?: components["schemas"]["Timestamp"];
+                /** @description 上一页返回的 next_cursor，只适用于相同密钥、设备及接口。 */
+                cursor?: string;
+                /** @description 默认 1000，受系统每指标点数限制。 */
+                page_size?: number;
+                /** @description 每轮回看秒数，0 表示关闭。 */
+                overlap_seconds?: number;
+            };
+            header?: never;
+            path: {
+                device_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 增量同步（含补传回看） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenPullPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["PermissionDenied"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     queryOpenApiDeviceTelemetry: {
         parameters: {
             query: {
@@ -13398,9 +13703,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MediaDownloadResponse"];
                 };
             };
         };

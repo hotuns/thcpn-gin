@@ -387,6 +387,9 @@ func loraWANV2Timestamp(raw json.RawMessage) (time.Time, error) {
 	return time.Time{}, errors.New("invalid timestamp")
 }
 func loraWANV2Number(raw json.RawMessage) (float64, bool) {
+	if strings.TrimSpace(string(raw)) == "null" {
+		return 0, false
+	}
 	var value float64
 	if json.Unmarshal(raw, &value) == nil && !math.IsNaN(value) && !math.IsInf(value, 0) {
 		return value, true

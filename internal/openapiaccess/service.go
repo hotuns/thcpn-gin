@@ -19,6 +19,7 @@ import (
 
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/billing"
+	"thcpn-gin/internal/db/sqlc"
 )
 
 type Service struct {
@@ -213,12 +214,14 @@ func (s *Service) allow(id uuid.UUID, now time.Time, rate int) bool {
 	return true
 }
 func (s *Service) DeviceBelongsToWorkspace(ctx context.Context, deviceID, workspaceID uuid.UUID) error {
-	var found bool
-	err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM device_assignments WHERE device_id=$1 AND workspace_id=$2 AND unassigned_at IS NULL)`, deviceID, workspaceID).Scan(&found)
+	assignment, err := sqlc.New(s.db).GetActiveDeviceAssignment(ctx, deviceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.New(apperr.KindNotFound, "device not found")
+	}
 	if err != nil {
 		return apperr.Wrap(apperr.KindInternal, "check api device scope", err)
 	}
-	if !found {
+	if assignment.WorkspaceID != workspaceID || assignment.UnassignedAt.Valid {
 		return apperr.New(apperr.KindNotFound, "device not found")
 	}
 	return nil
@@ -227,7 +230,7 @@ func (s *Service) DeviceBelongsToWorkspace(ctx context.Context, deviceID, worksp
 func (s *Service) ListDevices(ctx context.Context, workspaceID uuid.UUID, deviceType, status string) ([]OpenDevice, error) {
 	rows, err := s.db.Query(ctx, `SELECT d.id,d.name,COALESCE(d.asset_no,''),d.serial_no,d.device_type,d.status,d.lifecycle_status,da.project_id,da.site_id
 		FROM device_assignments da JOIN devices d ON d.id=da.device_id
-		WHERE da.workspace_id=$1 AND da.unassigned_at IS NULL AND ($2='' OR d.device_type=$2) AND ($3='' OR d.status=$3)
+		WHERE da.workspace_id=$1 AND da.status='active' AND da.unassigned_at IS NULL AND ($2='' OR d.device_type=$2) AND ($3='' OR d.status=$3)
 		ORDER BY d.name,d.asset_no,d.id LIMIT 500`, workspaceID, strings.TrimSpace(deviceType), strings.TrimSpace(status))
 	if err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "list open api devices", err)
@@ -247,7 +250,8 @@ func (s *Service) ListDevices(ctx context.Context, workspaceID uuid.UUID, device
 func (s *Service) GetDevice(ctx context.Context, workspaceID, deviceID uuid.UUID) (OpenDevice, error) {
 	var item OpenDevice
 	err := s.db.QueryRow(ctx, `SELECT d.id,d.name,COALESCE(d.asset_no,''),d.serial_no,d.device_type,d.status,d.lifecycle_status,da.project_id,da.site_id
-		FROM device_assignments da JOIN devices d ON d.id=da.device_id WHERE da.workspace_id=$1 AND da.device_id=$2 AND da.unassigned_at IS NULL`, workspaceID, deviceID).
+		FROM devices d LEFT JOIN device_relations r ON r.child_device_id=d.id AND r.relation_type='gateway_node' AND r.status='active'
+		JOIN device_assignments da ON da.device_id=COALESCE(r.parent_device_id,d.id) WHERE da.workspace_id=$1 AND d.id=$2 AND da.status='active' AND da.unassigned_at IS NULL`, workspaceID, deviceID).
 		Scan(&item.ID, &item.Name, &item.AssetNo, &item.SerialNo, &item.DeviceType, &item.Status, &item.LifecycleStatus, &item.ProjectID, &item.SiteID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item, apperr.New(apperr.KindNotFound, "device not found")

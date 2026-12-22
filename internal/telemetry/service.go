@@ -62,6 +62,8 @@ type QueryResult struct {
 }
 
 type Series struct {
+	// Truncated distinguishes incomplete source reads from gaps in computed inputs.
+	Truncated     bool      `json:"-"`
 	Error         string    `json:"error,omitempty"`
 	DataStreamID  uuid.UUID `json:"data_stream_id"`
 	Code          string    `json:"code"`
@@ -422,7 +424,9 @@ func (s *Service) queryComputedSeriesWithStreams(ctx context.Context, definition
 	if err != nil {
 		return Series{}, err
 	}
+	truncated := false
 	for _, dependency := range dependencySeries {
+		truncated = truncated || dependency.Truncated
 		if dependency.Error != "" {
 			return Series{}, apperr.New(apperr.KindDataSource, "computed stream dependency failed: "+dependency.Error)
 		}
@@ -456,7 +460,7 @@ func (s *Service) queryComputedSeriesWithStreams(ctx context.Context, definition
 	return Series{
 		DataStreamID: definition.DataStreamID, Code: definition.Code, Name: definition.Name, Unit: definition.Unit,
 		Points: points, Warnings: warnings, SourceCount: sourceCount, ReturnedCount: len(points),
-		Sampled: len(points) < sourceCount, Complete: missing == 0 && invalid == 0,
+		Sampled: len(points) < sourceCount, Complete: !truncated && missing == 0 && invalid == 0, Truncated: truncated,
 	}, nil
 }
 
@@ -624,6 +628,7 @@ func seriesFromDatasource(stream sqlc.DataStream, points platform.TelemetryResul
 		ReturnedCount: len(points.Points),
 		Sampled:       points.Sampled,
 		Complete:      points.Complete,
+		Truncated:     !points.Complete || points.Sampled || sourceCount > len(points.Points),
 	}
 }
 
@@ -649,6 +654,11 @@ func warningsFromDatasource(warnings []platform.QueryWarning) []Warning {
 		})
 	}
 	return items
+}
+
+// QueryLimits returns effective limits for bounded client-facing reads.
+func (s *Service) QueryLimits(ctx context.Context) config.QueryLimitsConfig {
+	return normalizeLimits(systemsettings.Query(ctx, s.limits, "query_days"))
 }
 
 func normalizeLimits(limits config.QueryLimitsConfig) config.QueryLimitsConfig {
