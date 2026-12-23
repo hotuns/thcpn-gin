@@ -19,6 +19,7 @@ import (
 	"thcpn-gin/internal/apperr"
 	platform "thcpn-gin/internal/datasource/platform"
 	"thcpn-gin/internal/db/sqlc"
+	"thcpn-gin/internal/standardmetric"
 	"time"
 
 	"github.com/google/uuid"
@@ -574,7 +575,20 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 		return platform.UnchangedDeviceConfigResult(input.DeviceID, source.ID, thcpnDeviceConfigFromExternal(previous), auditSummary), nil
 	}
 
+	if err := validateSensorChange(previous.Data, dataJSON, input.Observations); err != nil {
+		return response, err
+	}
 	operationRequest := map[string]any{"expected_config_id": input.ExpectedConfigID, "data": dataJSON, "image": imageJSON, "control": controlJSON}
+	if len(input.Observations) > 0 {
+		var codes []string
+		for _, d := range input.Observations {
+			codes = append(codes, d.Code)
+		}
+		if err := standardmetric.ValidateCodes(ctx, s.DB, codes...); err != nil {
+			return response, err
+		}
+		operationRequest["observations"] = input.Observations
+	}
 	if input.CapturePatch {
 		operationRequest = map[string]any{"expected_config_id": input.ExpectedConfigID, "sections": auditSummary.ChangedSections}
 	}
@@ -630,6 +644,9 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 	}()
 	q := s.Queries.WithTx(pgTx)
 	applied, err := applyTHCPNConfigToPlatform(ctx, q, source.ID, input.DeviceID, ref.ExternalDeviceID, inserted, input.ActorUserID, true)
+	if err == nil {
+		err = applyDefaults(ctx, pgTx, applied.Streams, input.Observations)
+	}
 	if err != nil {
 		return platform.UpdateDeviceConfigResult{}, err
 	}

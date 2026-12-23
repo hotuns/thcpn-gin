@@ -1,10 +1,13 @@
 import { channelIdentity, type ChannelDraft } from "./channel-config";
+import { CommandEditor } from "./sensor-address";
+import { allocateKey, keyValidator } from "./sensor-key";
+import { PositionFields, StandardSelect, useStandards } from "./standard-fields";
 import { imageTypes } from "./admin-image-types";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { Alert, Button, Empty, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, type FormInstance } from "antd";
-import { api, formatApiError, type JsonRecord } from "@thcpn/api";
+import { api, formatApiError, type JsonRecord, type ObservationDetails } from "@thcpn/api";
 import {
   advancedConfigFromDraft,
   cloneConfigValue,
@@ -48,7 +51,14 @@ export function THCPNVisualConfigEditor({ deviceId, form }: { deviceId: string; 
     setActiveTab(next);
     setParseError("");
   };
-  const errors = draft ? validateVisualConfig(draft) : [];
+  const originalText = Form.useWatch("original_data", watchOptions);
+  const originalKeys = useMemo(() => {
+    try {
+      const sensors = JSON.parse(originalText ?? "[]");
+      return Array.isArray(sensors) ? sensors.flatMap(sensorMetrics).map(m => String(m.key)) : [];
+    } catch { return []; }
+  }, [originalText]);
+  const errors = draft ? validateVisualConfig(draft, originalKeys) : [];
   const warnings = draft ? duplicateSensorWarnings(draft.sensors) : [];
 
   return <div className="visual-config-editor">
@@ -65,9 +75,43 @@ export function THCPNVisualConfigEditor({ deviceId, form }: { deviceId: string; 
   </div>;
 }
 
+type PendingObservation = ObservationDetails & { key: string };
+
 function SensorList({ deviceId, draft, updateDraft }: { deviceId: string; draft: THCPNConfigDraft; updateDraft: (draft: THCPNConfigDraft) => void }) {
   const [catalogOpen, setCatalogOpen] = useState(false);
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+  const form = Form.useFormInstance();
+  const [editing, setEditing] = useState<{ index: number; entry: JsonRecord; defaults: PendingObservation[]; insert?: boolean }>();
+  const streams = useQuery({ queryKey: ["admin","device",deviceId,"streams"], queryFn: () => api.admin.deviceDataStreams(deviceId) });
+  const standards = useStandards();
+  const historical = new Map((streams.data?.items ?? []).map(x => [x.code, x.observation]));
+  const pending = (): PendingObservation[] => form.getFieldValue("platform_observations") ?? [];
+  const canAdd = !!streams.data && !streams.isError && !streams.isFetching && !!standards.data;
+  const addInstance = (source: JsonRecord, template: JsonRecord[] = [], at = draft.sensors.length) => {
+    const entry = cloneConfigValue(source);
+    const used = new Set([...historical.keys(), ...draft.sensors.flatMap(sensorMetrics).map(m => String(m.key))]);
+    const defaults = sensorMetrics(entry).map(m => {
+      const oldKey = String(m.key ?? "");
+      const metric = template.find(x => x.key === oldKey);
+      const standard = metric?.standard_code ?? (template.length ? undefined : pending().find(x => x.key === oldKey)?.standard_code ?? historical.get(oldKey)?.standard_code);
+      const active = standards.data?.items.find(x => x.enabled && x.code === standard);
+      const key = allocateKey(oldKey, used, active?.short_key);
+      used.add(key);
+      m.key = key;
+      return { key, standard_code: active?.code };
+    });
+    setCatalogOpen(false);
+    setEditing({ index: at, entry, defaults, insert: true });
+  };
+  const saveInstance = (value: JsonRecord, defaults: PendingObservation[]) => {
+    if (!editing) return;
+    const next = cloneConfigValue(draft);
+    const replacing = !editing.insert;
+    const previous = replacing ? sensorMetrics(editing.entry).map(x => x.key) : [];
+    next.sensors.splice(editing.index, replacing ? 1 : 0, value);
+    form.setFieldValue("platform_observations", [...pending().filter(x => !previous.includes(x.key)), ...defaults]);
+    updateDraft(next);
+    setEditing(undefined);
+  };
   const move = (index: number, direction: -1 | 1) => {
     const next = cloneConfigValue(draft);
     const target = index + direction;
@@ -76,19 +120,21 @@ function SensorList({ deviceId, draft, updateDraft }: { deviceId: string; draft:
     updateDraft(next);
   };
   return <div className="visual-config-section">
-    <div className="visual-config-toolbar"><div><strong>数据传感器</strong><span>从平台模板添加，也可编辑当前设备的全部实例参数</span></div><Button type="primary" icon={<Plus size={14} />} onClick={() => setCatalogOpen(true)}>添加传感器</Button></div>
+    <div className="visual-config-toolbar"><div><strong>数据传感器</strong><span>从平台模板添加，也可编辑当前设备的全部实例参数</span></div><Button type="primary" disabled={!canAdd} icon={<Plus size={14} />} onClick={() => setCatalogOpen(true)}>添加传感器</Button></div>
+    {standards.isError && <Alert type="error" message="标准指标加载失败，暂停添加和复制传感器" action={<Button onClick={() => standards.refetch()}>重试</Button>} />}
+    {streams.isError && <Alert type="error" message="历史 Key 加载失败，暂停添加和复制传感器" action={<Button onClick={() => streams.refetch()}>重试</Button>} />}
     {draft.sensors.length ? <Table rowKey={(item) => String(draft.sensors.indexOf(item))} size="small" pagination={false} dataSource={draft.sensors} scroll={{ x: 840 }} columns={[
       { title: "传感器", render: (_, item) => <div><strong>{text(item.sensorType, "未命名型号")}</strong><div className="cell-sub">{text(item.description, "无说明")}</div></div> },
       { title: "连接", width: 150, render: (_, item) => <div>{text(item.port)} / {text(item.port_num)}<div className="cell-sub">{text(item.sensor, "未知驱动")}</div></div> },
       { title: "指标", width: 250, render: (_, item) => { const metrics = sensorMetrics(item); return <div className="sensor-metric-tags"><span>{metrics.length} 项</span>{metrics.slice(0, 4).map((metric, index) => <Tag key={`${text(metric.key)}-${index}`}>{text(((metric.info ?? {}) as JsonRecord).name, text(metric.key))}</Tag>)}</div>; } },
-      { title: "操作", width: 190, fixed: "right", render: (_, __, index) => <Space size={2}><Button type="text" icon={<Pencil size={13} />} onClick={() => setEditingIndex(index)}>编辑</Button><Button type="text" icon={<Copy size={13} />} aria-label="复制传感器" onClick={() => { const next = cloneConfigValue(draft); next.sensors.splice(index + 1, 0, cloneConfigValue(next.sensors[index])); updateDraft(next); }} /><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} aria-label="上移传感器" onClick={() => move(index, -1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === draft.sensors.length - 1} aria-label="下移传感器" onClick={() => move(index, 1)} /><Button type="text" danger icon={<Trash2 size={13} />} aria-label="删除传感器" onClick={() => { const next = cloneConfigValue(draft); next.sensors.splice(index, 1); updateDraft(next); }} /></Space> },
+      { title: "操作", width: 190, fixed: "right", render: (_, __, index) => <Space size={2}><Button type="text" icon={<Pencil size={13} />} onClick={() => setEditing({ index, entry: draft.sensors[index], defaults: pending() })}>编辑</Button><Button type="text" icon={<Copy size={13} />} aria-label="复制传感器" disabled={!canAdd} onClick={() => addInstance(draft.sensors[index], [], index + 1)} /><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} aria-label="上移传感器" onClick={() => move(index, -1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === draft.sensors.length - 1} aria-label="下移传感器" onClick={() => move(index, 1)} /><Button type="text" danger icon={<Trash2 size={13} />} aria-label="删除传感器" onClick={() => { const next = cloneConfigValue(draft); next.sensors.splice(index, 1); form.setFieldValue("platform_observations", pending().filter(x => next.sensors.flatMap(sensorMetrics).some(m => m.key === x.key))); updateDraft(next); }} /></Space> },
     ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置数据传感器" />}
-    <SensorCatalogModal deviceId={deviceId} open={catalogOpen} onClose={() => setCatalogOpen(false)} onAdd={(entry) => { const next = cloneConfigValue(draft); next.sensors.push(entry); updateDraft(next); setCatalogOpen(false); setEditingIndex(next.sensors.length - 1); }} />
-    <SensorEditorModal value={editingIndex === null ? null : draft.sensors[editingIndex]} open={editingIndex !== null} onClose={() => setEditingIndex(null)} onSave={(value) => { if (editingIndex === null) return; const next = cloneConfigValue(draft); next.sensors[editingIndex] = value; updateDraft(next); setEditingIndex(null); }} />
+    <SensorCatalogModal deviceId={deviceId} open={catalogOpen} onClose={() => setCatalogOpen(false)} onAdd={addInstance} />
+    {editing && <SensorEditorModal value={editing.entry} defaults={editing.defaults} historical={historical} open onClose={() => setEditing(undefined)} onSave={saveInstance} />}
   </div>;
 }
 
-function SensorCatalogModal({ deviceId, open, onClose, onAdd }: { deviceId: string; open: boolean; onClose: () => void; onAdd: (entry: JsonRecord) => void }) {
+function SensorCatalogModal({ deviceId, open, onClose, onAdd }: { deviceId: string; open: boolean; onClose: () => void; onAdd: (entry: JsonRecord, metrics: JsonRecord[]) => void }) {
   const [q, setQ] = useState("");
   const [port, setPort] = useState<string | undefined>();
   const [driver, setDriver] = useState<string | undefined>();
@@ -103,19 +149,29 @@ function SensorCatalogModal({ deviceId, open, onClose, onAdd }: { deviceId: stri
       { title: "型号", render: (_, item) => <div><strong>{text(item.sensor_type)}</strong><div className="cell-sub">{text(item.description, "无说明")}</div></div> },
       { title: "连接", width: 150, render: (_, item) => <div>{text(item.port)} / {text(item.port_num)}<div className="cell-sub">{text(item.driver)}</div></div> },
       { title: "指标", width: 300, render: (_, item) => { const metrics = (item.metrics ?? []) as JsonRecord[]; return <div className="sensor-metric-tags"><span>{metrics.length} 项</span>{metrics.slice(0, 5).map((metric) => <Tag key={text(metric.key)}>{text(metric.name, text(metric.key))}</Tag>)}{metrics.length > 5 ? <Tag>其余 {metrics.length - 5} 项</Tag> : null}</div>; } },
-      { title: "", width: 90, render: (_, item) => <Button type="primary" disabled={item.valid === false} onClick={() => onAdd(cloneConfigValue((item.config_entry ?? {}) as JsonRecord))}>添加</Button> },
+      { title: "", width: 90, render: (_, item) => <Button type="primary" disabled={item.valid === false} onClick={() => onAdd((item.config_entry ?? {}) as JsonRecord, (item.metrics ?? []) as JsonRecord[])}>添加</Button> },
     ]} />}
   </Modal>;
 }
 
-function SensorEditorModal({ value, open, onClose, onSave }: { value: JsonRecord | null; open: boolean; onClose: () => void; onSave: (value: JsonRecord) => void }) {
+function SensorEditorModal({ value, open, defaults, historical, onClose, onSave }: {
+  value: JsonRecord; open: boolean; defaults: PendingObservation[]; historical: Map<string, ObservationDetails | undefined>;
+  onClose: () => void; onSave: (value: JsonRecord, defaults: PendingObservation[]) => void;
+}) {
   const [form] = Form.useForm<JsonRecord>();
+  const contents = Form.useWatch(["params", "contents"], { form, preserve: true }) as JsonRecord[] | undefined;
+  const modbus = String(Form.useWatch("sensor", form)).toLowerCase() === "modbusrtu";
+  const is485 = Form.useWatch("port", form) === "485";
   const portNums = Form.useWatch("port_nums", { form, preserve: true });
   const portNum = Form.useWatch("port_num", form);
   const [topExtras, setTopExtras] = useState<JsonRecord>({});
   const [paramExtras, setParamExtras] = useState<JsonRecord>({});
   const initialize = () => {
-    const initial = cloneConfigValue(value ?? {});
+    const initial = cloneConfigValue(value);
+    for (const metric of sensorMetrics(initial)) {
+      const old = defaults.find(x => x.key === metric.key);
+      if (old) metric.__observation = { ...old };
+    }
     const params = ((initial.params ?? {}) as JsonRecord);
     setTopExtras(omitKeys(initial, ["id", "sensorType", "description", "sensor_type", "sensor", "port", "port_num", "port_nums", "params", "created_at"]));
     setParamExtras(omitKeys(params, ["command", "wait_time", "contents"]));
@@ -124,18 +180,31 @@ function SensorEditorModal({ value, open, onClose, onSave }: { value: JsonRecord
   };
   const save = async () => {
     await form.validateFields();
-    const fields = form.getFieldsValue(true) as JsonRecord;
+    const fields = cloneConfigValue(form.getFieldsValue(true) as JsonRecord);
+    const updated: PendingObservation[] = [];
+    for (const metric of sensorMetrics(fields)) {
+      const { standard_code, position, depth_cm, height_cm } = (metric.__observation ?? {}) as ObservationDetails;
+      delete metric.__observation;
+      const key = String(metric.key ?? "");
+      if (!historical.has(key) && (standard_code || position || depth_cm != null || height_cm != null)) {
+        updated.push({ key, standard_code, position, depth_cm: depth_cm ?? undefined, height_cm: height_cm ?? undefined });
+      }
+    }
     const ports = Array.isArray(fields.port_nums) ? fields.port_nums.map(normalizeNumberValue) : [];
     const params = { ...paramExtras, ...((fields.params ?? {}) as JsonRecord) };
-    onSave({ ...topExtras, ...fields, port_nums: ports, params });
+    onSave({ ...topExtras, ...fields, port_nums: ports, params }, updated);
   };
   return <Modal title={`编辑传感器 · ${text(value?.sensorType, "新实例")}`} open={open} onCancel={onClose} width={980} destroyOnHidden okText="保存实例" onOk={() => void save()} afterOpenChange={(opened) => opened && initialize()}>
     <Form form={form} layout="vertical" preserve>
       <div className="config-form-grid config-form-grid-4"><Form.Item name="sensorType" label="传感器型号" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="description" label="实例说明"><Input /></Form.Item><Form.Item name="sensor_type" label="设备适配类型"><Input /></Form.Item><Form.Item name="id" label="模板 ID"><InputNumber style={{ width: "100%" }} /></Form.Item></div>
       <div className="config-form-grid config-form-grid-3"><Form.Item name="sensor" label="驱动" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="port" label="端口" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="port_num" label="端口编号" extra={Array.isArray(portNums) && portNums.length ? "候选值来自模板 port_nums" : undefined} rules={[{ required: true }]}>{Array.isArray(portNums) && portNums.length ? <Select showSearch options={portNumberOptions(portNums, portNum)} /> : <InputNumber precision={0} style={{ width: "100%" }} />}</Form.Item></div>
-      <div className="config-form-grid config-form-grid-3"><Form.Item name={["params", "command"]} label="协议命令"><Input className="code-input" /></Form.Item><Form.Item name={["params", "wait_time"]} label="等待时间"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item><Form.Item name="created_at" label="模板创建时间"><Input /></Form.Item></div>
+      <div className="config-form-grid config-form-grid-3"><Form.Item name={["params", "command"]} label="协议命令" style={{gridColumn:"1 / -1"}}><CommandEditor modbus={modbus && is485} /></Form.Item><Form.Item name={["params", "wait_time"]} label="等待时间"><InputNumber min={0} style={{ width: "100%" }} /></Form.Item><Form.Item name="created_at" label="模板创建时间"><Input /></Form.Item></div>
       <div className="visual-subsection-head"><div><strong>数据指标</strong><span>配置读取 key、名称、单位、范围和解码规则</span></div></div>
-      <Form.List name={["params", "contents"]}>{(fields, { add, remove, move }) => <div className="metric-editor-list">{fields.map((field, index) => <div className="metric-editor-row" key={field.key}><div className="metric-editor-index">{index + 1}</div><div className="metric-editor-fields"><Form.Item name={[field.name, "key"]} label="Key" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name={[field.name, "info", "name"]} label="名称"><Input /></Form.Item><Form.Item name={[field.name, "info", "type"]} label="类型"><Input /></Form.Item><Form.Item name={[field.name, "info", "unit"]} label="单位"><Input /></Form.Item><Form.Item name={[field.name, "info", "index"]} label="索引"><InputNumber precision={0} style={{ width: "100%" }} /></Form.Item><Form.Item name={[field.name, "info", "min"]} label="最小值"><InputNumber style={{ width: "100%" }} /></Form.Item><Form.Item name={[field.name, "info", "max"]} label="最大值"><InputNumber style={{ width: "100%" }} /></Form.Item><Form.Item name={[field.name, "decode"]} label="Decode"><Input className="code-input" /></Form.Item></div><Space orientation="vertical" size={0}><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} onClick={() => move(index, index - 1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} /><Button type="text" danger icon={<Trash2 size={13} />} onClick={() => remove(index)} /></Space></div>)}<Button block type="dashed" icon={<Plus size={14} />} onClick={() => add({ key: "", info: { name: "", type: "", unit: "", index: fields.length }, decode: "" })}>添加指标</Button></div>}</Form.List>
+      <Form.List name={["params", "contents"]}>{(fields, { add, remove, move }) => <div className="metric-editor-list">{fields.map((field, index) => <div className="metric-editor-row" key={field.key}><div className="metric-editor-index">{index + 1}</div><div className="metric-editor-fields"><Form.Item name={[field.name, "key"]} label="Key" rules={[{ required: true }, {validator: async (rule, key) => { if (!sensorMetrics(value).some(metric => metric.key === key)) await keyValidator.validator(rule, key); }}]}><Input /></Form.Item>
+        {!historical.has(String(contents?.[index]?.key)) && <div style={{gridColumn:"1 / -1"}}>
+          <Form.Item name={[field.name,"__observation","standard_code"]} label="标准指标"><StandardSelect /></Form.Item>
+          <PositionFields prefix={[field.name,"__observation"]} />
+        </div>}<Form.Item name={[field.name, "info", "name"]} label="名称"><Input /></Form.Item><Form.Item name={[field.name, "info", "type"]} label="类型"><Input /></Form.Item><Form.Item name={[field.name, "info", "unit"]} label="单位"><Input /></Form.Item><Form.Item name={[field.name, "info", "index"]} label="索引"><InputNumber precision={0} style={{ width: "100%" }} /></Form.Item><Form.Item name={[field.name, "info", "min"]} label="最小值"><InputNumber style={{ width: "100%" }} /></Form.Item><Form.Item name={[field.name, "info", "max"]} label="最大值"><InputNumber style={{ width: "100%" }} /></Form.Item><Form.Item name={[field.name, "decode"]} label="Decode"><Input className="code-input" /></Form.Item></div><Space orientation="vertical" size={0}><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} onClick={() => move(index, index - 1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} /><Button type="text" danger icon={<Trash2 size={13} />} onClick={() => remove(index)} /></Space></div>)}<Button block type="dashed" icon={<Plus size={14} />} onClick={() => add({ key: "", info: { name: "", type: "", unit: "", index: fields.length }, decode: "" })}>添加指标</Button></div>}</Form.List>
       <TypedKeyValueEditor title="参数扩展字段" value={paramExtras} reservedKeys={["command", "wait_time", "contents"]} onChange={setParamExtras} />
       <TypedKeyValueEditor title="传感器扩展字段" value={topExtras} reservedKeys={["id", "sensorType", "description", "sensor_type", "sensor", "port", "port_num", "port_nums", "params", "created_at"]} onChange={setTopExtras} />
       <Alert className="config-preserve-note" type="info" showIcon title="扩展字段支持字符串、数字、布尔值、对象、数组和 null；高级 JSON 仍可编辑完整原文。" />

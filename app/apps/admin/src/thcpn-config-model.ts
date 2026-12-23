@@ -80,7 +80,8 @@ export function duplicateSensorWarnings(sensors: JsonRecord[]): string[] {
   return warnings;
 }
 
-export function validateVisualConfig(draft: THCPNConfigDraft): string[] {
+export function validateVisualConfig(draft: THCPNConfigDraft, originalKeys: string[] = []): string[] {
+  const legacy = new Set(originalKeys);
   const errors: string[] = [];
   const imageKeys = new Set<string>();
   draft.sensors.forEach((sensor, index) => {
@@ -91,6 +92,7 @@ export function validateVisualConfig(draft: THCPNConfigDraft): string[] {
     metrics.forEach((metric, metricIndex) => {
       const key = String(metric.key ?? "").trim();
       if (!key) errors.push(`传感器 ${index + 1} 的指标 ${metricIndex + 1} 缺少 key`);
+      else if (new TextEncoder().encode(key).length > 8 && !legacy.has(key)) errors.push(`传感器 ${index + 1} 的 Key “${key}”超过 8 字节`);
       else if (keys.has(key)) errors.push(`传感器 ${index + 1} 的指标 key “${key}”重复`);
       else keys.add(key);
     });
@@ -175,9 +177,22 @@ export function cloneConfigValue<T>(value: T): T {
 export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: JsonRecord): ConfigSaveReview {
   const payload = parseDeviceConfig(fields);
   const after = parseAdvancedConfig({ data: fields.data_json, image: fields.image_json, control: fields.control_json }, fields.expected_config_id);
-  const validation = validateVisualConfig(after);
+  const before = configDraftFromDetail(original);
+  const validation = validateVisualConfig(after, before.sensors.flatMap(sensorMetrics).map(m => String(m.key)));
   if (validation.length) throw new Error(validation.join("；"));
-  const summary = configChangeSummary(configDraftFromDetail(original), after);
+  const countKeys = (sensors: JsonRecord[]) => {
+    const counts = new Map<string, number>();
+    for (const m of sensors.flatMap(sensorMetrics)) {
+      const key = String(m.key ?? "");
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  };
+  const oldKeys = countKeys(before.sensors);
+  for (const [key, count] of countKeys(after.sensors)) {
+    if (count > 1 && count > (oldKeys.get(key) ?? 0)) throw new Error("同一设备的上报 Key 重复：" + key);
+  }
+  const summary = configChangeSummary(before, after);
   return { payload, warnings: duplicateSensorWarnings(after.sensors), destructive: summary.sensorsRemoved > 0 || summary.imagesRemoved > 0, changes: [
     summary.sensorsAdded ? `新增 ${summary.sensorsAdded} 个传感器` : "",
     summary.sensorsRemoved ? `删除 ${summary.sensorsRemoved} 个传感器` : "",

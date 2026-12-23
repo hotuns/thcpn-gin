@@ -396,8 +396,10 @@ export function AdminDevicesPage() {
                 ? await api.admin.deviceConfig(deviceId)
                 : await api.admin.deviceAttributes(deviceId);
       setDetail(response);
-      if (kind === "config")
-        form.setFieldsValue({...configFieldsFromDetail(response),platform_images:[]});
+      if (kind === "config") {
+        const configuration = configFieldsFromDetail(response);
+        form.setFieldsValue({ ...configuration, platform_images: [], platform_observations: [], original_data: configuration.data_json });
+      }
     } catch (error) {
       showError(error);
     } finally {
@@ -451,6 +453,13 @@ export function AdminDevicesPage() {
         });
       if (mode === "config") {
         const review = prepareDeviceConfigSave(String(selected?.source_family ?? ""), fields as DeviceConfigFields, (detail ?? {}) as JsonRecord);
+        if (selected?.source_family === "thcpn") {
+          const observations: JsonRecord[] = form.getFieldValue("platform_observations") ?? [];
+          if (observations.length) {
+            review.payload.observations = observations;
+            review.changes.push(`登记 ${observations.length} 条观测资料，仅平台生效`);
+          }
+        }
         const drafts:ChannelDraft[]=selected?.source_family==="thcpn" ? form.getFieldValue("platform_images")??[] : [];
         const images=review.payload.image_json as JsonRecord[];
         if(drafts.some(d=>!images.some(i=>{const x=channelIdentity(i);return x.code===d.code&&x.name===d.name}))){
@@ -994,7 +1003,8 @@ function DeviceDetailPanel({
     {!isCamera&&<section className="admin-detail-section">
       <div className="admin-detail-section-head">
         <div><h2>设备维护</h2><span>配置、校准与固件升级</span></div>
-        <Space>
+        <Space wrap>
+          <Link to={`/admin/standard-metrics?tab=streams&device_id=${device.id}`}><Button>数据流关联</Button></Link>
           {!isCamera&&<Button onClick={async()=>{if(!await confirmManualSync({title:"同步平台配置？",scope:"读取源端最新配置并更新平台数据指标，不重新向设备下发配置。"}))return;try{await api.admin.reconcileDeviceConfig(String(device.id));await nodeQueryClient.invalidateQueries({predicate:query=>query.queryKey.includes("admin")&&query.queryKey.includes(String(device.id))});}catch(error){Modal.error({title:"同步失败",content:formatApiError(error).message});}}}>同步平台配置</Button>}
           {capabilities.includes("calibratable") ? <Button onClick={() => onOpen("calibration")}>设备校准</Button> : null}
           {capabilities.includes("firmware_update") ? <Button onClick={() => onOpen("firmware")}>固件升级</Button> : null}

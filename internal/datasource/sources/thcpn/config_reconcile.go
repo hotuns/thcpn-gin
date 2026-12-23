@@ -40,6 +40,9 @@ func (s *Service) ReconcileConfig(ctx context.Context, deviceID, actorID uuid.UU
 	if err != nil {
 		return platform.UpdateDeviceConfigResult{}, err
 	}
+	if err := recoverDefaults(ctx, tx, source.ID, deviceID, config, applied.Streams); err != nil {
+		return platform.UpdateDeviceConfigResult{}, err
+	}
 	for _, capability := range capabilitiesForSyncedTHCPNStreams(applied.Streams) {
 		if err := platform.AddDeviceCapabilityIfMissing(ctx, s.Queries.WithTx(tx), deviceID, capability); err != nil {
 			return platform.UpdateDeviceConfigResult{}, err

@@ -257,10 +257,10 @@ export function DeviceQueryActions({
               <GripVertical className="stream-drag-handle" size={13} aria-hidden="true" />
               <span className="stream-check">{selected.includes(stream.id) && <Check size={12} />}</span>
               <span>
-                <strong>{stream.computed && <i className="stream-fx">fx</i>}{stream.name}</strong>
+                <strong>{stream.computed && <i className="stream-fx">fx</i>}{readingLabel(stream)}</strong>
                 <small>{stream.unit || "无单位"}</small>
               </span>
-            </button><MetricOrderControls name={stream.name} id={stream.id} selected={selected} onChange={onSelectedOrderChange}/></MetricOption>
+            </button><MetricOrderControls name={readingLabel(stream)} id={stream.id} selected={selected} onChange={onSelectedOrderChange}/></MetricOption>
           ))}
         </div>
       ) : (
@@ -325,3 +325,4 @@ export function DeviceQueryActions({
     </Panel>
   );
 }
+import { readingLabel } from "./stream-observation";

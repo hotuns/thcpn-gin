@@ -44,6 +44,14 @@ FROM sensors WHERE deleted_at IS NULL ORDER BY sensor_type, id`)
 			result.Invalid++
 			continue
 		}
+		keys := map[string]bool{}
+		for _, metric := range platform.MetricMapsFromParams(params) {
+			keys[platform.StringValue(metric["key"])] = true
+		}
+		if err := checkTemplateKeys(params, keys); err != nil {
+			result.Invalid++
+			continue
+		}
 		portNumsJSON, _ := json.Marshal(portNums)
 		paramsJSON, _ := json.Marshal(params)
 		metricsJSON, _ := json.Marshal(platform.MetricMapsFromParams(params))

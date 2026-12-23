@@ -9,6 +9,7 @@ import (
 	"strings"
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/db/sqlc"
+	"thcpn-gin/internal/standardmetric"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,6 +37,7 @@ type DeviceConfigDetail struct {
 	LatestSnapshot   *DeviceConfigSnapshot `json:"latest_snapshot,omitempty"`
 }
 type UpdateDeviceConfigInput struct {
+	Observations     []standardmetric.Default
 	DeviceID         uuid.UUID
 	DataJSON         json.RawMessage
 	ImageJSON        json.RawMessage

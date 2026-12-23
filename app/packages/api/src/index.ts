@@ -122,6 +122,11 @@ export type THCPNLatestAttributesResponse = Schema<"THCPNLatestAttributesRespons
 export type THCPNDeviceRuntimeBatchResponse = Schema<"THCPNDeviceRuntimeBatchResponse">;
 export type THCPNDeviceLogListResponse = Schema<"THCPNDeviceLogListResponse">;
 export type THCPNDeviceLogAccessResponse = Schema<"THCPNDeviceLogAccessResponse">;
+export type StandardMetric = Schema<"StandardMetric">;
+export type ObservationDetails = Schema<"ObservationDetails">;
+export type ObservationField = Schema<"ObservationField">;
+export type ObservationFieldChange = Schema<"ObservationFieldChange">;
+export type SensorTemplateCandidate = Schema<"SensorTemplateCandidate">;
 export type SensorTemplate = Schema<"SensorTemplate">;
 export type SensorMetric = Schema<"SensorMetric">;
 export type SensorTemplateListResponse = Schema<"SensorTemplateListResponse">;
@@ -1777,6 +1782,12 @@ export const api = {
     upsertProductModel: (payload: JsonRecord) => jsonRequest<ProductModel>("/api/v1/admin/metadata/product-models", "POST", payload),
     deleteProductModel: (id: string) => request<void>(`/api/v1/admin/metadata/product-models/${encodeURIComponent(id)}`, { method: "DELETE" }),
     deviceMap: (includeChildren = false) => request<DeviceMapResult>(`/api/v1/admin/device-map?include_children=${includeChildren}`),
+    standardMetrics: () => request<{items: StandardMetric[]}>("/api/v1/admin/standard-metrics"),
+    saveStandardMetric: (item: StandardMetric) => jsonRequest<StandardMetric>(`/api/v1/admin/standard-metrics/${encodeURIComponent(item.code)}`, "PUT", item),
+    streamObservations: (params: Record<string, string | number>) => request<{items: ObservationField[]; total: number}>(`/api/v1/admin/stream-observations${queryString(params)}`),
+    setStreamObservations: (items: ObservationFieldChange[]) => jsonRequest<void>("/api/v1/admin/stream-observations", "PATCH", {items}),
+    duplicateSensorTemplates: () => request<{groups: SensorTemplateCandidate[][]}>("/api/v1/admin/sensor-templates/duplicates"),
+    mergeSensorTemplates: (keep_id: number, items: SensorTemplateCandidate[]) => jsonRequest<void>("/api/v1/admin/sensor-templates/merge", "POST", {keep_id,items:items.map(({id,updated_at})=>({id,updated_at}))}),
     sensorTemplates: (id: string, input: JsonRecord = {}) =>
       request<SensorTemplateListResponse>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/sensor-templates${queryString(input as Record<string, string | number | boolean>)}`,

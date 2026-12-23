@@ -17,6 +17,7 @@ import (
 	"thcpn-gin/internal/apperr"
 	platform "thcpn-gin/internal/datasource/platform"
 	"thcpn-gin/internal/db/sqlc"
+	"thcpn-gin/internal/standardmetric"
 	"time"
 
 	"github.com/google/uuid"
@@ -112,6 +113,7 @@ type loraWANV2Record struct {
 	Values    map[string]json.RawMessage
 }
 type loraWANV2StreamSpec struct {
+	StandardCode  string
 	Code          string
 	Name          string
 	Unit          string
@@ -766,6 +768,11 @@ func (s *Service) projectLoRaWANV2Streams(ctx context.Context, tx pgx.Tx, source
 		stream, err = q.SetDataStreamPurpose(ctx, sqlc.SetDataStreamPurposeParams{ID: stream.ID, Purpose: loRaWANV2StreamPurpose(classification.NodeIndex, classification.Metric)})
 		if err != nil {
 			return nil, nil, err
+		}
+		if stream.Purpose == "measurement" && spec.StandardCode != "" {
+			if err := standardmetric.Inherit(ctx, tx, stream.ID, standardmetric.Details{Code: spec.StandardCode}); err != nil {
+				return nil, nil, err
+			}
 		}
 		binding, err := upsertLoRaWANV2DataStreamBinding(ctx, q, sourceID, stream.ID, spec.AdapterConfig, actorID)
 		if err != nil {

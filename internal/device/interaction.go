@@ -11,6 +11,7 @@ import (
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/datastream"
 	"thcpn-gin/internal/nodeprofile"
+	"thcpn-gin/internal/standardmetric"
 )
 
 type NodeTarget struct {
@@ -190,8 +191,8 @@ func (s *Service) ListGatewayNodes(ctx context.Context, gatewayID uuid.UUID) ([]
 		return nil, err
 	}
 	childCoords := map[uuid.UUID][2]*float64{}
+	childIDs := make([]uuid.UUID, len(children))
 	if len(children) > 0 {
-		childIDs := make([]uuid.UUID, len(children))
 		for i, c := range children {
 			childIDs[i] = c.Device.ID
 		}
@@ -222,19 +223,16 @@ func (s *Service) ListGatewayNodes(ctx context.Context, gatewayID uuid.UUID) ([]
 		}
 	}
 	nodes := make([]GatewayNode, 0, len(children))
-	streams := datastream.NewService(s.db)
+	streams, err := datastream.NewService(s.db).ActiveNodeStreams(ctx, childIDs)
+	if err != nil {
+		return nil, err
+	}
 	for _, child := range children {
 		id := child.Device.ID
 		target := NodeTarget{Kind: "device", DeviceID: &id}
-		items, err := streams.ListByDevice(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		active := make([]datastream.DataStream, 0)
-		for _, stream := range items {
-			if stream.Status == "active" && stream.Type == "telemetry" {
-				active = append(active, stream)
-			}
+		active := streams[id]
+		if active == nil {
+			active = []datastream.DataStream{}
 		}
 		coords := childCoords[id]
 		nodes = append(nodes, GatewayNode{
@@ -372,6 +370,7 @@ func (s *Service) listIndexedNodes(ctx context.Context, gateway Device) ([]Gatew
 		return nil, apperr.Wrap(apperr.KindInternal, "list indexed node streams", err)
 	}
 	defer rows.Close()
+	var ids []uuid.UUID
 	for rows.Next() {
 		var stream datastream.DataStream
 		var raw []byte
@@ -395,10 +394,22 @@ func (s *Service) listIndexedNodes(ctx context.Context, gateway Device) ([]Gatew
 		// The source metric key remains the stable selection identity, while the
 		// DataStream name carries the platform-managed display semantics.
 		stream.Code = cfg.Metric
+		if stream.Purpose == "measurement" {
+			ids = append(ids, stream.ID)
+		}
 		nodes[position].Streams = append(nodes[position].Streams, stream)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	observations, err := standardmetric.Lookup(ctx, s.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, node := range nodes {
+		for i := range node.Streams {
+			node.Streams[i].Observation = observations[node.Streams[i].ID]
+		}
 	}
 	return nodes, nil
 }

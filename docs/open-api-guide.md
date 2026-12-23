@@ -8,7 +8,7 @@
 
 - `/devices`：当前组织直接分配的设备；可按 `device_type`、`status`（平台启用状态，并非在线状态）筛选。展示资产编号 `asset_no`，路径参数 `device_id` 使用返回的 UUID。
 - `/devices/{device_id}/nodes`：只列当前网关下的节点，不列历史空序号。每条记录提供查询用的 `device_id` 和 `data_stream_ids`。THCPN 用子设备 ID；LoRaWAN V2 用网关 ID 和该节点的指标 ID。`node_sn` 只代表当前硬件，换机后同一网关、同一序号的历史连续。
-- `/devices/{device_id}/data-streams`：启用的数据流、名称、单位和用途。数值查询使用 `type=telemetry` 的 ID。新接口可用 `data_stream_ids` 传逗号分隔的 UUID，每组最多 64 个，省略则选取全部数值流。多组请分别保存游标。指标目录变更后请重新获取并为新指标建立同步。
+- `/devices/{device_id}/data-streams`：启用的数据流、名称、单位和用途。采集指标可返回 `observation`，其中 `standard_code` 是跨设备标准编码，`position`、`depth_cm`、`height_cm` 标识测量位置。`standard_unit` 仅供参考，实际读数沿用 `unit`，未关联的字段不能用 Key 猜测物理量。数值查询使用 `type=telemetry` 的 ID。新接口可用 `data_stream_ids` 传逗号分隔的 UUID，每组最多 64 个，省略则选取全部数值流。多组请分别保存游标。指标目录变更后请重新获取并为新指标建立同步。
 
 ## 2. 选对查询方式
 

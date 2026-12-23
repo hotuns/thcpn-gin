@@ -6,7 +6,7 @@ import (
 	"thcpn-gin/internal/datasource/platform"
 )
 
-func ValidateTemplate(config map[string]any, defined map[string]bool) error {
+func ValidateTemplate(config, _ map[string]any, defined map[string]bool) error {
 	content, ok := config["content"].([]any)
 	if !ok || len(content) == 0 {
 		return apperr.New(apperr.KindInvalidArgument, "lorawan_v2 variant content is required")

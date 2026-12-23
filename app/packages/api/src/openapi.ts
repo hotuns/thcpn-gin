@@ -4263,6 +4263,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/standard-metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Standard observation catalogue, including inactive definitions (max 1000) */
+        get: operations["adminStandardMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/standard-metrics/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create with revision zero or revise the label, short Key and enabled flag */
+        put: operations["adminSaveStandardMetric"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/stream-observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active measurement streams with platform metadata and unconfirmed suggestions */
+        get: operations["adminListObservationFields"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Confirm up to 100 field mappings atomically without changing readings, keys or device configurations */
+        patch: operations["adminSetObservationFields"];
+        trace?: never;
+    };
+    "/api/v1/admin/sensor-templates/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find equivalent THCPN Modbus RTU read templates except for address and CRC */
+        get: operations["adminDuplicateSensorTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sensor-templates/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep one active template and disable selected equivalent templates */
+        post: operations["adminMergeSensorTemplates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/sensor-templates": {
         parameters: {
             query?: never;
@@ -9316,6 +9402,7 @@ export interface components {
             total: number;
         };
         OpenApiDataStream: {
+            observation?: components["schemas"]["StreamObservation"];
             /** @description 数据用途（采集指标、运行状态或定位信息） */
             purpose: string;
             id: components["schemas"]["UUID"];
@@ -10599,8 +10686,62 @@ export interface components {
             project_id?: components["schemas"]["UUID"];
             site_id?: components["schemas"]["UUID"];
         };
+        StandardMetric: {
+            code: string;
+            name: string;
+            /** @description Reference unit only. Reading units remain unchanged. */
+            unit: string;
+            short_key: string;
+            enabled: boolean;
+            revision: number;
+        };
+        ObservationDetails: {
+            /** @description Empty or omitted for no association */
+            standard_code?: string;
+            position?: string;
+            depth_cm?: number;
+            height_cm?: number;
+        };
+        StreamObservation: components["schemas"]["ObservationDetails"] & {
+            standard_name?: string;
+            standard_unit?: string;
+            /** @enum {string} */
+            origin: "" | "manual" | "template";
+            revision: number;
+        };
+        ObservationField: {
+            /** Format: uuid */
+            stream_id: string;
+            /** Format: uuid */
+            device_id: string;
+            device_name: string;
+            asset_no: string;
+            code: string;
+            name: string;
+            unit: string;
+            observation: components["schemas"]["StreamObservation"];
+            suggestion?: components["schemas"]["ObservationDetails"];
+        };
+        ObservationFieldChange: components["schemas"]["ObservationDetails"] & {
+            /** Format: uuid */
+            stream_id: string;
+            code: string;
+            name: string;
+            unit: string;
+            revision: number;
+        };
+        SensorTemplateCandidate: {
+            id: number;
+            sensor_type: string;
+            description: string;
+            address: number;
+            command: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         /** @description Device data channel. Raw channels are generated by source synchronization; computed channels are evaluated at query time. Workspace permission is resolved through the parent device active assignment. */
         DataStream: {
+            observation?: components["schemas"]["StreamObservation"];
             image_type?: components["schemas"]["ImageType"];
             review_required?: boolean;
             /** Format: uuid */
@@ -11060,6 +11201,7 @@ export interface components {
             latest_snapshot?: components["schemas"]["DeviceConfigSnapshot"];
         };
         SensorMetric: {
+            standard_code?: string;
             key: string;
             name?: string;
             type?: string;
@@ -11101,7 +11243,7 @@ export interface components {
             created_at?: components["schemas"]["Timestamp"];
             updated_at?: components["schemas"]["Timestamp"];
         };
-        /** @description A template belongs to exactly one registered source family. Supply one explicit variant; there is no default family. An existing template cannot change family. */
+        /** @description One immutable source family per template. metrics[].standard_code is optional platform metadata and is excluded from native params. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (address, function 3 or 4, register, count) generates the native request with CRC. */
         SensorTemplateRequest: {
             sensor_type: string;
             description?: string;
@@ -11125,6 +11267,8 @@ export interface components {
             status: "active" | "disabled";
         };
         LoRaWANV2MetricSemantic: {
+            /** @description Optional default for a previously unclassified measurement */
+            standard_code?: string;
             key: string;
             /** @description Chinese display name maintained by this platform */
             name: string;
@@ -11313,6 +11457,11 @@ export interface components {
             warnings?: components["schemas"]["QueryWarning"][];
         };
         UpdateDeviceConfigRequest: {
+            /** @description THCPN only. Optional defaults keyed by unique telemetry field, stored on platform without sending to device. */
+            observations?: (components["schemas"]["ObservationDetails"] & {
+                /** @description At most 8 UTF-8 bytes */
+                key: string;
+            })[];
             data_json: {
                 [key: string]: unknown;
             }[];
@@ -16948,6 +17097,195 @@ export interface operations {
             403: components["responses"]["PermissionDenied"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Internal"];
+        };
+    };
+    adminStandardMetrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Catalogue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["StandardMetric"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    adminSaveStandardMetric: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StandardMetric"];
+            };
+        };
+        responses: {
+            /** @description Saved definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StandardMetric"];
+                };
+            };
+            /** @description Invalid definition */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Duplicate definition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminListObservationFields: {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description Use - for unmapped streams */
+                standard_code?: string;
+                device_id?: string;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fields */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ObservationField"][];
+                        total: number;
+                    };
+                };
+            };
+        };
+    };
+    adminSetObservationFields: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: components["schemas"]["ObservationFieldChange"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Confirmed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid selection */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale stream or association */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    adminDuplicateSensorTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Candidate groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        groups: components["schemas"]["SensorTemplateCandidate"][][];
+                    };
+                };
+            };
+        };
+    };
+    adminMergeSensorTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    keep_id: number;
+                    items: {
+                        id: number;
+                        /** Format: date-time */
+                        updated_at: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Merged */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Templates have changed or no longer match */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     adminListSensorTemplates: {

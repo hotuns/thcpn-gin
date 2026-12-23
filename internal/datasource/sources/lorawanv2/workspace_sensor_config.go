@@ -82,6 +82,9 @@ func (s *Service) GetWorkspaceSensorConfig(ctx context.Context, deviceID uuid.UU
 	}
 	if semantic.Metrics != nil {
 		result.Metrics = semantic.Metrics
+		for i := range result.Metrics {
+			result.Metrics[i].StandardCode = ""
+		}
 	}
 	return result, nil
 }
@@ -89,6 +92,15 @@ func (s *Service) GetWorkspaceSensorConfig(ctx context.Context, deviceID uuid.UU
 func (s *Service) UpdateWorkspaceSensorConfig(ctx context.Context, deviceID, actorID uuid.UUID, index int, input WorkspaceSensorConfigUpdate) (ConfigResult, error) {
 	if input.ExpectedVersion == nil || *input.ExpectedVersion < 0 || input.NodeSN == "" || input.Metrics == nil {
 		return ConfigResult{}, apperr.New(apperr.KindInvalidArgument, "请提供当前节点、配置版本和指标")
+	}
+	// The workspace editor only controls labels, ranges and native protocol data.
+	// Standard assignments on the streams themselves survive snapshot replacement.
+	for _, raw := range input.Metrics {
+		if metric, ok := raw.(map[string]any); ok {
+			if _, present := metric["standard_code"]; present {
+				return ConfigResult{}, apperr.New(apperr.KindInvalidArgument, "标准指标关联仅由平台管理员维护")
+			}
+		}
 	}
 	body := map[string]any{"mode": input.Mode, "metrics": input.Metrics}
 	switch input.Mode {

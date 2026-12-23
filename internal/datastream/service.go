@@ -15,6 +15,7 @@ import (
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/db/sqlc"
 	"thcpn-gin/internal/devicescope"
+	"thcpn-gin/internal/standardmetric"
 )
 
 type Service struct {
@@ -30,23 +31,24 @@ const listComputedDataStreamIDsByDeviceQuery = `
 `
 
 type DataStream struct {
-	ImageType       string     `json:"image_type,omitempty"`
-	ImageTypeSource string     `json:"image_type_source,omitempty"`
-	PairedNIR       *uuid.UUID `json:"paired_nir_id,omitempty"`
-	ReviewRequired  bool       `json:"review_required,omitempty"`
-	LegacyNDVI      bool       `json:"legacy_ndvi,omitempty"`
-	Purpose         string     `json:"purpose"`
-	ID              uuid.UUID  `json:"id"`
-	DeviceID        uuid.UUID  `json:"device_id"`
-	Code            string     `json:"code"`
-	Name            string     `json:"name"`
-	Type            string     `json:"type"`
-	Unit            *string    `json:"unit,omitempty"`
-	Status          string     `json:"status"`
-	CreatedBy       uuid.UUID  `json:"created_by"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	Computed        bool       `json:"computed"`
+	Observation     *standardmetric.Observation `json:"observation,omitempty"`
+	ImageType       string                      `json:"image_type,omitempty"`
+	ImageTypeSource string                      `json:"image_type_source,omitempty"`
+	PairedNIR       *uuid.UUID                  `json:"paired_nir_id,omitempty"`
+	ReviewRequired  bool                        `json:"review_required,omitempty"`
+	LegacyNDVI      bool                        `json:"legacy_ndvi,omitempty"`
+	Purpose         string                      `json:"purpose"`
+	ID              uuid.UUID                   `json:"id"`
+	DeviceID        uuid.UUID                   `json:"device_id"`
+	Code            string                      `json:"code"`
+	Name            string                      `json:"name"`
+	Type            string                      `json:"type"`
+	Unit            *string                     `json:"unit,omitempty"`
+	Status          string                      `json:"status"`
+	CreatedBy       uuid.UUID                   `json:"created_by"`
+	CreatedAt       time.Time                   `json:"created_at"`
+	UpdatedAt       time.Time                   `json:"updated_at"`
+	Computed        bool                        `json:"computed"`
 }
 
 type CreateInput struct {
@@ -133,7 +135,7 @@ func (s *Service) Get(ctx context.Context, dataStreamID uuid.UUID) (DataStream, 
 		return DataStream{}, apperr.Wrap(apperr.KindInternal, "read data stream kind", err)
 	}
 	items := []DataStream{result}
-	if err := s.imageTypes(ctx, items); err != nil {
+	if err := s.enrich(ctx, items); err != nil {
 		return DataStream{}, err
 	}
 	return items[0], nil
@@ -169,7 +171,7 @@ func (s *Service) ListByDevice(ctx context.Context, deviceID uuid.UUID) ([]DataS
 		_, item.Computed = computed[item.ID]
 		items = append(items, item)
 	}
-	return items, s.imageTypes(ctx, items)
+	return items, s.enrich(ctx, items)
 }
 
 func (s *Service) Update(ctx context.Context, input UpdateInput) (DataStream, error) {

@@ -1,5 +1,7 @@
 import { Alert, Button, Form, Input, InputNumber, Select, Space } from '@thcpn/admin-ui';
 import { ChevronUp, ChevronDown, Trash2, Plus } from 'lucide-react';
+import { CommandEditor } from "./sensor-address";
+import { StandardSelect } from "./standard-fields";
 type JsonObject = Record<string, unknown>;
 export type LoRaVisualItem = {
   kind: "ad" | "485" | "sdi" | "iic";
@@ -75,15 +77,15 @@ export function splitLoRaContent(content: unknown): LoRaVisualItem[] {
 export function attachMetricInfo(items: LoRaVisualItem[], metrics: JsonObject[]): LoRaVisualItem[] {
   return items.map(item => ({ ...item, mappings: item.mappings?.map(mapping => {
     const metric = metrics.find(metric => metric.key === mapping.key);
-    return { ...mapping, info: { ...((metric?.info ?? {}) as JsonObject), unit: mapping.unit ?? (metric?.info as JsonObject)?.unit ?? "" } };
+    return { ...mapping, info: { ...((metric?.info ?? {}) as JsonObject), ...(metric?.standard_code ? { standard_code: metric.standard_code } : {}), unit: mapping.unit ?? (metric?.info as JsonObject)?.unit ?? "" } };
   }) }));
 }
 
 export function collectMetricInfo(items: LoRaVisualItem[]): JsonObject[] {
-  return items.flatMap(item => (item.mappings ?? []).map(mapping => ({
-    key: mapping.key,
-    info: { ...mapping.info, unit: mapping.info?.unit ?? "" },
-  })));
+  return items.flatMap(item => (item.mappings ?? []).map(mapping => {
+    const { standard_code, ...info } = mapping.info ?? {};
+    return { key: mapping.key, ...(standard_code ? { standard_code } : {}), info: { ...info, unit: info.unit ?? "" } };
+  }));
 }
 
 export function buildLoRaContent(items: LoRaVisualItem[]): unknown[] {
@@ -123,7 +125,7 @@ export function buildLoRaContent(items: LoRaVisualItem[]): unknown[] {
 }
 
 
-export function LoRaProtocolFields() { return (<Form.Item noStyle shouldUpdate>
+export function LoRaProtocolFields({ template = false }: { template?: boolean }) { return (<Form.Item noStyle shouldUpdate>
                                   {({ getFieldValue }) => {
                                     return (
                                       <Form.List name="lora_items">
@@ -258,7 +260,7 @@ export function LoRaProtocolFields() { return (<Form.Item noStyle shouldUpdate>
                                                           },
                                                         ]}
                                                       >
-                                                        <Input className="code-input" />
+                                                        <CommandEditor />
                                                       </Form.Item>
                                                     ) : null}
                                                     {kind === "sdi" ? (
@@ -346,6 +348,7 @@ export function LoRaProtocolFields() { return (<Form.Item noStyle shouldUpdate>
                                                                 >
                                                                   <Input />
                                                                 </Form.Item>
+                                                                {template && <Form.Item name={[mapping.name, "info", "standard_code"]} label="标准指标" style={{gridColumn:"span 2"}}><StandardSelect /></Form.Item>}
                                                                 <Form.Item name={[mapping.name, "info", "name"]} label="名称" rules={[{ required: true, message: "请输入名称" }]}><Input /></Form.Item>
                                                                 <Form.Item name={[mapping.name, "info", "type"]} label="类型"><Input /></Form.Item>
                                                                 <Form.Item name={[mapping.name, "info", "unit"]} label="单位"><Input /></Form.Item>

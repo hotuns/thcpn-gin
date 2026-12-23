@@ -87,6 +87,24 @@ func (f *pullFixture) get(handler gin.HandlerFunc, id uuid.UUID, q string, want 
 	}
 	return w.Body.Bytes()
 }
+func TestOpenCatalogIncludesOptionalObservation(t *testing.T) {
+	f := newPullFixture(t, &records{})
+	f.exec(`INSERT INTO stream_observations(stream_id,standard_code,position_text,depth_cm,origin) VALUES($1,'soil_temp','板后',20,'manual')`, f.stream)
+	var resp struct {
+		Items []OpenDataStream `json:"items"`
+	}
+	raw := f.get(f.h.ListDataStreams, f.gateway, "", 200)
+	if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Items) != 1 || resp.Items[0].Observation == nil {
+		t.Fatal(string(raw), err)
+	}
+	o := resp.Items[0].Observation
+	if o.Code != "soil_temp" || o.Position != "板后" || o.Depth == nil || *o.Depth != 20 || resp.Items[0].Code != "temp" {
+		t.Fatal(o)
+	}
+	f.exec(`UPDATE device_assignments SET status='removed',unassigned_at=now() WHERE device_id=$1`, f.gateway)
+	f.get(f.h.ListDataStreams, f.gateway, "", 404)
+}
+
 func TestRawPagesIncludeTiesZeroAndExactBoundary(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	rows := records{{Timestamp: start, Value: 0}, {Timestamp: start, Value: 1}, {Timestamp: start.Add(time.Hour), Value: 2.123456789}, {Timestamp: start.Add(2 * time.Hour), Value: 3}, {Timestamp: start.Add(3 * time.Hour), Value: 99}}

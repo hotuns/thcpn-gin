@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"thcpn-gin/internal/systemsettings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +19,8 @@ import (
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/billing"
 	"thcpn-gin/internal/db/sqlc"
+	"thcpn-gin/internal/standardmetric"
+	"thcpn-gin/internal/systemsettings"
 )
 
 type Service struct {
@@ -62,14 +63,15 @@ type OpenDevice struct {
 }
 
 type OpenDataStream struct {
-	Purpose  string    `json:"purpose"`
-	ID       uuid.UUID `json:"id"`
-	DeviceID uuid.UUID `json:"device_id"`
-	Code     string    `json:"code"`
-	Name     string    `json:"name"`
-	Type     string    `json:"type"`
-	Unit     *string   `json:"unit,omitempty"`
-	Status   string    `json:"status"`
+	Observation *standardmetric.Observation `json:"observation,omitempty"`
+	Purpose     string                      `json:"purpose"`
+	ID          uuid.UUID                   `json:"id"`
+	DeviceID    uuid.UUID                   `json:"device_id"`
+	Code        string                      `json:"code"`
+	Name        string                      `json:"name"`
+	Type        string                      `json:"type"`
+	Unit        *string                     `json:"unit,omitempty"`
+	Status      string                      `json:"status"`
 }
 
 func NewService(db *pgxpool.Pool, billingService *billing.Service) *Service {
@@ -272,12 +274,26 @@ func (s *Service) ListDataStreams(ctx context.Context, workspaceID, deviceID uui
 	}
 	defer rows.Close()
 	items := []OpenDataStream{}
+	var ids []uuid.UUID
 	for rows.Next() {
 		var item OpenDataStream
 		if err = rows.Scan(&item.ID, &item.DeviceID, &item.Code, &item.Name, &item.Type, &item.Unit, &item.Status, &item.Purpose); err != nil {
 			return nil, apperr.Wrap(apperr.KindInternal, "scan open api data stream", err)
 		}
+		if item.Type == "telemetry" && item.Purpose == "measurement" {
+			ids = append(ids, item.ID)
+		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	details, err := standardmetric.Lookup(ctx, s.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Observation = details[items[i].ID]
+	}
+	return items, nil
 }

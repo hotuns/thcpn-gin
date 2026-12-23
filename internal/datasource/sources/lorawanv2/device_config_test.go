@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"thcpn-gin/internal/apperr"
 
 	"thcpn-gin/internal/datasource/platform"
 	"thcpn-gin/internal/testdb"
@@ -177,7 +178,10 @@ func TestNodeSensorSaveOnlyWritesNativeChanges(t *testing.T) {
 	if err := db.QueryRow(ctx, `SELECT id FROM data_streams WHERE device_id=$1 AND code='lora_node_1_v'`, device).Scan(&streamBefore); err != nil {
 		t.Fatal(err)
 	}
-	metrics := []any{map[string]any{"key": "v", "name": "地表电压", "unit": "V"}}
+	if _, err := db.Exec(ctx, `INSERT INTO standard_metrics(code,name,unit,short_key) VALUES('surface_voltage','地表电压','V','sv')`); err != nil {
+		t.Fatal(err)
+	}
+	metrics := []any{map[string]any{"key": "v", "name": "地表电压", "unit": "V", "standard_code": "surface_voltage"}}
 	metricsOnly := map[string]any{"mode": "metrics", "metrics": metrics}
 	advanced := func(wait, port int) map[string]any {
 		return map[string]any{"mode": "advanced", "wait_time": wait, "content": protocol("v", port), "metrics": metrics}
@@ -208,6 +212,13 @@ func TestNodeSensorSaveOnlyWritesNativeChanges(t *testing.T) {
 		if err != nil || json.Unmarshal(read.Payload, &current) != nil || current.ID != int64(index+10) || !current.sameSettings(nativeSensorConfig{Content: protocol("v", index), WaitTime: originalWait}) || len(current.Metrics) != 1 || current.Metrics[0].Name != "地表电压" {
 			t.Fatalf("node %d lost metadata or changed upstream version: %s err=%v", index, read.Payload, err)
 		}
+	}
+	var standard string
+	if err := db.QueryRow(ctx, `SELECT standard_code FROM stream_observations WHERE stream_id=$1`, streamBefore).Scan(&standard); err != nil || standard != "surface_voltage" {
+		t.Fatal("metric-only update lost the platform standard", standard, err)
+	}
+	if _, err := s.UpdateWorkspaceSensorConfig(ctx, device, admin, 1, WorkspaceSensorConfigUpdate{ExpectedVersion: new(int64), NodeSN: "NODE", Mode: "metrics", Metrics: metrics}); apperr.KindOf(err) != apperr.KindInvalidArgument {
+		t.Fatal("workspace changed standard", err)
 	}
 	var streamAfter uuid.UUID
 	var name string

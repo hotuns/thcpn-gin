@@ -253,7 +253,11 @@ func TestCompileLoRaWANV2TemplatesSupportsAllSensorKinds(t *testing.T) {
 	instances := []any{}
 	for _, fixture := range templates {
 		metric := map[string]any{"key": fixture.key, "info": map[string]any{"name": fixture.name, "unit": ""}}
-		created, err := service.CreateSensorTemplate(ctx, platform.SensorTemplateWriteInput{SensorType: fixture.name, Params: map[string]any{"contents": []any{metric}}, Metrics: []map[string]any{metric}, Variants: map[string]map[string]any{"lorawan_v2": {"wait_time": float64(5), "content": fixture.content}}, Status: "active", ActorID: admin})
+		semantic := map[string]any{"key": fixture.key, "info": metric["info"]}
+		if fixture.key == "temp" {
+			semantic["standard_code"] = "air_temp"
+		}
+		created, err := service.CreateSensorTemplate(ctx, platform.SensorTemplateWriteInput{SensorType: fixture.name, Params: map[string]any{"contents": []any{metric}}, Metrics: []map[string]any{semantic}, Variants: map[string]map[string]any{"lorawan_v2": {"wait_time": float64(5), "content": fixture.content}}, Status: "active", ActorID: admin})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +267,7 @@ func TestCompileLoRaWANV2TemplatesSupportsAllSensorKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(compiled.Content) != 4 || len(compiled.Metrics) != 4 || compiled.WaitTime != 5 {
+	if len(compiled.Content) != 4 || len(compiled.Metrics) != 4 || compiled.WaitTime != 5 || compiled.Metrics[1].StandardCode != "air_temp" {
 		t.Fatalf("unexpected compiled config: %#v", compiled)
 	}
 }

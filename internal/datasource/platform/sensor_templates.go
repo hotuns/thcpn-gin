@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"thcpn-gin/internal/apperr"
+	"thcpn-gin/internal/standardmetric"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,7 +18,7 @@ import (
 
 const maxSensorTemplatePageSize = 100
 
-type TemplateValidator func(map[string]any, map[string]bool) error
+type TemplateValidator func(config, params map[string]any, keys map[string]bool) error
 type TemplateProjector func(SensorTemplate, *string) map[string]any
 
 type SensorTemplateListInput struct {
@@ -49,15 +50,16 @@ type SensorTemplateImportResult struct {
 	Invalid  int `json:"invalid"`
 }
 type SensorMetric struct {
-	Key    string         `json:"key"`
-	Name   string         `json:"name,omitempty"`
-	Type   string         `json:"type,omitempty"`
-	Unit   string         `json:"unit,omitempty"`
-	Index  any            `json:"index,omitempty"`
-	Min    any            `json:"min,omitempty"`
-	Max    any            `json:"max,omitempty"`
-	Decode string         `json:"decode,omitempty"`
-	Raw    map[string]any `json:"raw"`
+	StandardCode string         `json:"standard_code,omitempty"`
+	Key          string         `json:"key"`
+	Name         string         `json:"name,omitempty"`
+	Type         string         `json:"type,omitempty"`
+	Unit         string         `json:"unit,omitempty"`
+	Index        any            `json:"index,omitempty"`
+	Min          any            `json:"min,omitempty"`
+	Max          any            `json:"max,omitempty"`
+	Decode       string         `json:"decode,omitempty"`
+	Raw          map[string]any `json:"raw"`
 }
 type SensorTemplate struct {
 	ID          int64                     `json:"id"`
@@ -146,7 +148,7 @@ FROM sensor_templates WHERE id = $1`, id))
 	return item, nil
 }
 func (s *Service) CreateSensorTemplate(ctx context.Context, input SensorTemplateWriteInput) (SensorTemplate, error) {
-	if err := ValidateSensorTemplateWrite(input, s.TemplateValidators); err != nil {
+	if err := s.validateTemplate(ctx, input); err != nil {
 		return SensorTemplate{}, err
 	}
 	portNums, _ := json.Marshal(input.PortNums)
@@ -179,7 +181,7 @@ RETURNING id`, strings.TrimSpace(input.SensorType), strings.TrimSpace(input.Desc
 	return s.GetSensorTemplate(ctx, id)
 }
 func (s *Service) UpdateSensorTemplate(ctx context.Context, id int64, input SensorTemplateWriteInput) (SensorTemplate, error) {
-	if err := ValidateSensorTemplateWrite(input, s.TemplateValidators); err != nil {
+	if err := s.validateTemplate(ctx, input); err != nil {
 		return SensorTemplate{}, err
 	}
 	portNums, _ := json.Marshal(input.PortNums)
@@ -318,6 +320,21 @@ func scanPlatformSensorTemplate(scanner sensorTemplateScanner) (SensorTemplate, 
 	item.ConfigEntry = map[string]any{}
 	return item, nil
 }
+func (s *Service) validateTemplate(ctx context.Context, input SensorTemplateWriteInput) error {
+	if err := ValidateSensorTemplateWrite(input, s.TemplateValidators); err != nil {
+		return err
+	}
+	codes := []string{}
+	metrics := input.Metrics
+	if len(metrics) == 0 {
+		metrics = MetricMapsFromParams(input.Params)
+	}
+	for _, m := range metrics {
+		codes = append(codes, StringValue(m["standard_code"]))
+	}
+	return standardmetric.ValidateCodes(ctx, s.DB, codes...)
+}
+
 func ValidateSensorTemplateWrite(input SensorTemplateWriteInput, validators ...map[string]TemplateValidator) error {
 	if strings.TrimSpace(input.SensorType) == "" {
 		return apperr.New(apperr.KindInvalidArgument, "sensor type is required")
@@ -350,6 +367,9 @@ func validateSensorTemplateVariants(input SensorTemplateWriteInput, choices ...m
 		if info, ok := metric["info"].(map[string]any); ok && name == "" {
 			name = strings.TrimSpace(StringValue(info["name"]))
 		}
+		if key != StringValue(metric["key"]) {
+			return apperr.New(apperr.KindInvalidArgument, "指标 Key 不能有首尾空格")
+		}
 		if key == "" || name == "" {
 			return apperr.New(apperr.KindInvalidArgument, "every sensor metric requires key and name")
 		}
@@ -363,7 +383,7 @@ func validateSensorTemplateVariants(input SensorTemplateWriteInput, choices ...m
 		if validate == nil {
 			return apperr.New(apperr.KindInvalidArgument, "unsupported sensor template source family")
 		}
-		if err := validate(config, defined); err != nil {
+		if err := validate(config, input.Params, defined); err != nil {
 			return err
 		}
 	}
@@ -422,7 +442,7 @@ func SensorMetricsFromMaps(contents []map[string]any) []SensorMetric {
 	metrics := make([]SensorMetric, 0, len(contents))
 	for _, entry := range contents {
 		info, _ := entry["info"].(map[string]any)
-		metric := SensorMetric{Key: StringValue(entry["key"]), Decode: StringValue(entry["decode"]), Raw: entry}
+		metric := SensorMetric{StandardCode: StringValue(entry["standard_code"]), Key: StringValue(entry["key"]), Decode: StringValue(entry["decode"]), Raw: entry}
 		metric.Name, metric.Type, metric.Unit = StringValue(info["name"]), StringValue(info["type"]), StringValue(info["unit"])
 		metric.Index, metric.Min, metric.Max = info["index"], info["min"], info["max"]
 		if metric.Name == "" {

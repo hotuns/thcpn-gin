@@ -690,7 +690,7 @@ function ComparisonCondition({
           <option value="">{streamsLoading ? "加载中…" : metrics.length ? "选择要素" : "无可用要素"}</option>
           {metrics.map((item) => (
             <option key={item.id} value={item.id}>
-              {item.computed ? "fx · " : ""}{item.name}{!isMeasurement(item) && ` · ${streamPurposeLabel(item)}`}{item.unit ? `（${item.unit}）` : ""}
+              {item.computed ? "fx · " : ""}{readingLabel(item)}{!isMeasurement(item) && ` · ${streamPurposeLabel(item)}`}{item.unit ? `（${item.unit}）` : ""}
             </option>
           ))}
         </SelectInput>
@@ -918,3 +918,4 @@ function ComparisonStatistics({ items }: { items: { config: ComparisonDraft; dis
     return <tr key={item.config.id}><td><div className="comparison-table-title"><i style={{ background: colors[index % colors.length] }} /><div><strong>{item.displayName}</strong><small>{item.series?.name ?? "数据要素"}</small></div></div></td><td>{formatTime(item.config.startTime)}<small>至 {formatTime(item.config.endTime)}</small></td>{item.query.isLoading ? <td colSpan={4}>正在加载…</td> : item.query.error ? <td colSpan={4}><Alert variant="destructive" className="comparison-query-alert"><AlertTitle>数据查询失败</AlertTitle><AlertDescription><p>{formatApiError(item.query.error).message}</p></AlertDescription></Alert></td> : stats ? <><td>{stats.count.toLocaleString(document.documentElement.lang || "zh-CN")}</td><td>{formatNumber(stats.latest)}{unit}</td><td>{formatNumber(stats.average)}{unit}</td><td>{formatNumber(stats.min)} / {formatNumber(stats.max)}{unit}</td></> : <td colSpan={4}>暂无数据</td>}</tr>;
   })}</tbody></Table></div>;
 }
+import { readingLabel } from "../devices/stream-observation";

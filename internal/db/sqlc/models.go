@@ -114,6 +114,49 @@ type AnnouncementRead struct {
 	ReadAt         pgtype.Timestamptz `json:"read_at"`
 }
 
+type AssistantConversation struct {
+	ID          uuid.UUID          `json:"id"`
+	WorkspaceID uuid.UUID          `json:"workspace_id"`
+	UserID      uuid.UUID          `json:"user_id"`
+	Title       string             `json:"title"`
+	Revision    int32              `json:"revision"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AssistantSetting struct {
+	Singleton    bool               `json:"singleton"`
+	Enabled      bool               `json:"enabled"`
+	Endpoint     string             `json:"endpoint"`
+	Model        string             `json:"model"`
+	SealedKey    []byte             `json:"sealed_key"`
+	MonthlyLimit int32              `json:"monthly_limit"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	UpdatedBy    uuid.UUID          `json:"updated_by"`
+}
+
+type AssistantTurn struct {
+	ConversationID uuid.UUID          `json:"conversation_id"`
+	Revision       int32              `json:"revision"`
+	Question       string             `json:"question"`
+	Answer         string             `json:"answer"`
+	Scope          []byte             `json:"scope"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type AssistantUsage struct {
+	ID           uuid.UUID          `json:"id"`
+	WorkspaceID  uuid.UUID          `json:"workspace_id"`
+	UserID       uuid.UUID          `json:"user_id"`
+	Model        string             `json:"model"`
+	StartedAt    pgtype.Timestamptz `json:"started_at"`
+	FinishedAt   pgtype.Timestamptz `json:"finished_at"`
+	Success      bool               `json:"success"`
+	Calls        int32              `json:"calls"`
+	Unmetered    int32              `json:"unmetered"`
+	InputTokens  int64              `json:"input_tokens"`
+	OutputTokens int64              `json:"output_tokens"`
+}
+
 // 统一不可变操作日志，记录普通用户或系统管理员的动作、资源、结果和 request ID。
 type AuditLog struct {
 	ID           uuid.UUID  `json:"id"`
@@ -1183,6 +1226,27 @@ type SourceOperation struct {
 	Error        string             `json:"error"`
 	ActorID      uuid.UUID          `json:"actor_id"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type StandardMetric struct {
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	Unit     string `json:"unit"`
+	ShortKey string `json:"short_key"`
+	Enabled  bool   `json:"enabled"`
+	Revision int32  `json:"revision"`
+}
+
+// Optional platform metadata. An explicit unassignment is retained to prevent automatic reclassification.
+type StreamObservation struct {
+	StreamID     uuid.UUID          `json:"stream_id"`
+	StandardCode *string            `json:"standard_code"`
+	PositionText string             `json:"position_text"`
+	DepthCm      pgtype.Float8      `json:"depth_cm"`
+	HeightCm     pgtype.Float8      `json:"height_cm"`
+	Origin       string             `json:"origin"`
+	Revision     int32              `json:"revision"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 

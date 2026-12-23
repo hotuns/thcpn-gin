@@ -4053,6 +4053,135 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/admin/standard-metrics:
+    get:
+      tags: [Admin]
+      operationId: adminStandardMetrics
+      summary: Standard observation catalogue, including inactive definitions (max 1000)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Catalogue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/StandardMetric"}}
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/admin/standard-metrics/{code}:
+    put:
+      tags: [Admin]
+      operationId: adminSaveStandardMetric
+      summary: Create with revision zero or revise the label, short Key and enabled flag
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StandardMetric" }
+      responses:
+        "200":
+          description: Saved definition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StandardMetric" }
+        "400": {description: Invalid definition}
+        "409": {description: Duplicate definition, stale revision or changed unit}
+  /api/v1/admin/stream-observations:
+    get:
+      tags: [Admin]
+      operationId: adminListObservationFields
+      summary: Active measurement streams with platform metadata and unconfirmed suggestions
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: q, in: query, schema: {type: string} }
+        - { name: standard_code, in: query, description: "Use - for unmapped streams", schema: {type: string} }
+        - { name: device_id, in: query, schema: {type: string, format: uuid} }
+        - { name: page, in: query, schema: {type: integer, minimum: 1, default: 1} }
+        - { name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20} }
+      responses:
+        "200":
+          description: Fields
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/ObservationField"}}
+                  total: {type: integer}
+    patch:
+      tags: [Admin]
+      operationId: adminSetObservationFields
+      summary: Confirm up to 100 field mappings atomically without changing readings, keys or device configurations
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/ObservationFieldChange" }
+      responses:
+        "204": {description: Confirmed}
+        "400": {description: Invalid selection}
+        "409": {description: Stale stream or association}
+  /api/v1/admin/sensor-templates/duplicates:
+    get:
+      tags: [Admin]
+      operationId: adminDuplicateSensorTemplates
+      summary: Find equivalent THCPN Modbus RTU read templates except for address and CRC
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Candidate groups
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [groups]
+                properties:
+                  groups:
+                    type: array
+                    items: {type: array, items: {$ref: "#/components/schemas/SensorTemplateCandidate"}}
+  /api/v1/admin/sensor-templates/merge:
+    post:
+      tags: [Admin]
+      operationId: adminMergeSensorTemplates
+      summary: Keep one active template and disable selected equivalent templates
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [keep_id, items]
+              properties:
+                keep_id: {type: integer}
+                items:
+                  type: array
+                  minItems: 2
+                  maxItems: 5000
+                  items:
+                    type: object
+                    required: [id, updated_at]
+                    properties:
+                      id: {type: integer}
+                      updated_at: {type: string, format: date-time}
+      responses:
+        "204": {description: Merged}
+        "409": {description: Templates have changed or no longer match}
   /api/v1/admin/sensor-templates:
     get:
       tags: [Admin]
@@ -11243,6 +11372,7 @@ components:
       type: object
       required: [id, device_id, code, name, type, status, purpose]
       properties:
+        observation: { $ref: "#/components/schemas/StreamObservation" }
         purpose: { type: string, description: 数据用途（采集指标、运行状态或定位信息） }
         id: { $ref: "#/components/schemas/UUID" }
         device_id: { $ref: "#/components/schemas/UUID" }
@@ -13118,6 +13248,67 @@ components:
           $ref: "#/components/schemas/UUID"
         site_id:
           $ref: "#/components/schemas/UUID"
+    StandardMetric:
+      type: object
+      required: [code, name, unit, short_key, enabled, revision]
+      properties:
+        code: {type: string, pattern: '^[a-z][a-z0-9_]{0,63}$'}
+        name: {type: string, maxLength: 100}
+        unit: {type: string, maxLength: 40, description: Reference unit only. Reading units remain unchanged.}
+        short_key: {type: string, pattern: '^[a-z][a-z0-9]{0,7}$'}
+        enabled: {type: boolean}
+        revision: {type: integer, minimum: 0}
+    ObservationDetails:
+      type: object
+      properties:
+        standard_code: {type: string, description: Empty or omitted for no association}
+        position: {type: string, maxLength: 100}
+        depth_cm: {type: number, minimum: 0, maximum: 1000000}
+        height_cm: {type: number, minimum: 0, maximum: 1000000}
+    StreamObservation:
+      allOf:
+        - { $ref: "#/components/schemas/ObservationDetails" }
+        - type: object
+          required: [revision, origin]
+          properties:
+            standard_name: {type: string}
+            standard_unit: {type: string}
+            origin: {type: string, enum: ["", manual, template]}
+            revision: {type: integer}
+    ObservationField:
+      type: object
+      required: [stream_id, device_id, device_name, asset_no, code, name, unit, observation]
+      properties:
+        stream_id: {type: string, format: uuid}
+        device_id: {type: string, format: uuid}
+        device_name: {type: string}
+        asset_no: {type: string}
+        code: {type: string}
+        name: {type: string}
+        unit: {type: string}
+        observation: { $ref: "#/components/schemas/StreamObservation" }
+        suggestion: { $ref: "#/components/schemas/ObservationDetails" }
+    ObservationFieldChange:
+      allOf:
+        - { $ref: "#/components/schemas/ObservationDetails" }
+        - type: object
+          required: [stream_id, revision, code, name, unit]
+          properties:
+            stream_id: {type: string, format: uuid}
+            code: {type: string}
+            name: {type: string}
+            unit: {type: string}
+            revision: {type: integer}
+    SensorTemplateCandidate:
+      type: object
+      required: [id, sensor_type, description, address, command, updated_at]
+      properties:
+        id: {type: integer}
+        sensor_type: {type: string}
+        description: {type: string}
+        address: {type: integer}
+        command: {type: string}
+        updated_at: {type: string, format: date-time}
     DataStream:
       type: object
       description: Device data channel. Raw channels are generated by source synchronization; computed channels are evaluated at query time. Workspace permission is resolved through the parent device active assignment.
@@ -13133,6 +13324,7 @@ components:
         - created_at
         - updated_at
       properties:
+        observation: { $ref: "#/components/schemas/StreamObservation" }
         image_type: { $ref: "#/components/schemas/ImageType" }
         review_required: { type: boolean }
         paired_nir_id: { type: string, format: uuid }
@@ -13908,6 +14100,7 @@ components:
       type: object
       required: [key, raw]
       properties:
+        standard_code: {type: string}
         key: { type: string }
         name: { type: string }
         type: { type: string }
@@ -13954,7 +14147,7 @@ components:
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
     SensorTemplateRequest:
-      description: A template belongs to exactly one registered source family. Supply one explicit variant; there is no default family. An existing template cannot change family.
+      description: One immutable source family per template. metrics[].standard_code is optional platform metadata and is excluded from native params. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (address, function 3 or 4, register, count) generates the native request with CRC.
       type: object
       required: [sensor_type, port_num, port_nums, params, status, variants]
       properties:
@@ -13986,6 +14179,7 @@ components:
       type: object
       required: [key, name]
       properties:
+        standard_code: {type: string, description: Optional default for a previously unclassified measurement}
         key: { type: string, minLength: 1 }
         name: { type: string, minLength: 1, description: Chinese display name maintained by this platform }
         type: { type: string }
@@ -14253,6 +14447,16 @@ components:
         - control_json
         - expected_config_id
       properties:
+        observations:
+          type: array
+          description: THCPN only. Optional defaults keyed by unique telemetry field, stored on platform without sending to device.
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/ObservationDetails" }
+              - type: object
+                required: [key]
+                properties:
+                  key: {type: string, description: At most 8 UTF-8 bytes}
         data_json:
           type: array
           items:

@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { CommandEditor, MergeTemplates, parseRead } from "./sensor-address";
+import { StandardSelect } from "./standard-fields";
+import { keyValidator, allocateKey } from "./sensor-key";
 import { LoRaProtocolFields, attachMetricInfo, collectMetricInfo, splitLoRaContent, buildLoRaContent, type LoRaVisualItem } from './lora-protocol-fields';
 export { attachMetricInfo, collectMetricInfo } from './lora-protocol-fields';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -111,6 +114,8 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
   const [paramsMode, setParamsMode] = useState("visual");
   const [paramExtras, setParamExtras] = useState<JsonObject>({});
   const [form] = Form.useForm();
+  const driver = Form.useWatch("driver", form);
+  const port = Form.useWatch("port", form);
   const query = useQuery({
     queryKey: ["admin", "sensor-templates", version, keyword, status, page],
     queryFn: () =>
@@ -138,6 +143,9 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
     const item = source;
     const params = (item?.params ?? {}) as JsonObject;
     const visual = splitParams(params);
+    const metadata = new Map(item?.metrics.map(x => [x.key, x.standard_code]));
+    visual.metrics = visual.metrics.map((x: JsonObject) => ({ ...x, standard_code: metadata.get(String(x.key)) }));
+    const editable = { ...params, contents: visual.metrics };
     const variants = ((item as unknown as JsonObject)?.variants ??
       {}) as JsonObject;
     const lora = (variants.lorawan_v2 ?? {}) as JsonObject;
@@ -156,7 +164,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
             command: visual.command,
             wait_time: visual.wait_time,
             metrics: visual.metrics,
-            params_json: JSON.stringify(params, null, 2),
+            params_json: JSON.stringify(editable, null, 2),
             lora_enabled: isV2,
             lora_items: loraItems,
             lora_content_json: JSON.stringify(loraContent, null, 2),
@@ -175,7 +183,8 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
 
   const save = async () => {
     try {
-      const values = await form.validateFields();
+      await form.validateFields();
+      const values = form.getFieldsValue(true);
       let params: Record<string, unknown>;
       if (paramsMode === "json") {
         try {
@@ -210,6 +219,10 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
           return;
         }
       }
+      const metrics = (Array.isArray(params.contents) ? params.contents : []) as JsonObject[];
+      params = { ...params, contents: metrics.map(({ standard_code, ...raw }) => raw) };
+      const read = String(values.driver).trim().toLowerCase() === "modbusrtu" && values.port?.trim() === "485"
+        ? parseRead(params.command) : undefined;
       const payload: SensorTemplateRequest = {
         sensor_type: values.sensor_type.trim(),
         description: values.description?.trim() ?? "",
@@ -220,13 +233,12 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
           .map((value: string | number) => Number(value))
           .filter(Number.isInteger),
         params: isV2 ? { contents: params.contents ?? [] } : params,
-        metrics: (Array.isArray(params.contents)
-          ? params.contents
-          : []) as JsonObject[],
+        metrics,
         variants: isV2 ? {
           lorawan_v2: { content: loraContent },
         } : {
           thcpn: {
+            ...(read ? { modbus_read: read } : {}),
             port: values.port?.trim() ?? "",
             port_num: values.port_num ?? 0,
             port_nums: (values.port_nums ?? [])
@@ -268,7 +280,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
       const params = {
         ...paramExtras,
         ...(!isV2 ? { command: values.command ?? "", wait_time: values.wait_time ?? 0 } : {}),
-        contents: values.metrics ?? [],
+        contents: isV2 ? collectMetricInfo(values.lora_items ?? []) : values.metrics ?? [],
       };
       if (isV2) form.setFieldValue("lora_content_json", JSON.stringify(buildLoRaContent(values.lora_items ?? []), null, 2));
       form.setFieldValue("params_json", JSON.stringify(params, null, 2));
@@ -342,6 +354,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
         description={version === "v2" ? "用于 LoRaWAN V2 的独立协议与指标模板。修改仅影响后续配置。" : "用于旧版设备的传感器协议与指标模板。修改仅影响后续配置。"}
         actions={
           <Space>
+            {version === "v1" && <MergeTemplates />}
             {version === "v1" && <Button
               icon={<Download size={14} />}
               onClick={() => setImportOpen(true)}
@@ -450,7 +463,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                   <Space size={[4, 4]} wrap>
                     {item.metrics.slice(0, 6).map((metric) => (
                       <Tag key={`${item.id}-${metric.key}`}>
-                        {metric.name || metric.key}
+                        {metric.name || metric.key}{metric.standard_code && " · " + metric.standard_code}
                       </Tag>
                     ))}
                     {item.metrics.length > 6 && (
@@ -600,7 +613,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                     <>
                       {!isV2 && <div className="config-form-grid config-form-grid-2">
                         <Form.Item name="command" label="协议命令">
-                          <Input className="code-input" />
+                          <CommandEditor modbus={String(driver).toLowerCase() === "modbusrtu" && port === "485"} />
                         </Form.Item>
                         <Form.Item name="wait_time" label="等待时间">
                           <InputNumber min={0} style={{ width: "100%" }} />
@@ -626,11 +639,21 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                                   {index + 1}
                                 </div>
                                 <div className="metric-editor-fields">
+                                  <Form.Item name={[field.name, "standard_code"]} label="标准指标" style={{ gridColumn: "span 2" }}>
+                                    <StandardSelect onPick={m => {
+                                      const path = ["metrics", field.name];
+                                      const current = form.getFieldValue(path) ?? {};
+                                      const keys = (form.getFieldValue("metrics") ?? []).map((x: JsonObject) => x?.key);
+                                      if (!current.key) form.setFieldValue([...path, "key"], allocateKey(m.short_key, new Set(keys)));
+                                      if (!current.info?.name) form.setFieldValue([...path, "info", "name"], m.name);
+                                      if (!current.info?.unit) form.setFieldValue([...path, "info", "unit"], m.unit);
+                                    }} />
+                                  </Form.Item>
                                   <Form.Item
                                     name={[field.name, "key"]}
                                     label="Key"
                                     rules={[
-                                      { required: true, message: "必填" },
+                                      { required: true, message: "必填" }, keyValidator,
                                     ]}
                                   >
                                     <Input />
@@ -730,7 +753,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                       </Form.List></>}
                       {isV2 && <>
                         <div className="visual-subsection-head"><strong>协议配置</strong></div>
-<LoRaProtocolFields />
+<LoRaProtocolFields template />
                       </>}
                       {Object.keys(paramExtras).length > 0 && (
                         <Alert

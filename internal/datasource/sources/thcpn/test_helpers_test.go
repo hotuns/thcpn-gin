@@ -10,7 +10,7 @@ import (
 func newTestService(db *pgxpool.Pool) *Service {
 	p := platform.NewService(db)
 	p.TemplateProjectors = map[string]platform.TemplateProjector{"thcpn": ProjectTemplate}
-	p.TemplateValidators = map[string]platform.TemplateValidator{"thcpn": func(map[string]any, map[string]bool) error { return nil }}
+	p.TemplateValidators = map[string]platform.TemplateValidator{"thcpn": ValidateTemplate}
 	p.Catalog.Families["thcpn"] = "mysql"
 	p.Catalog.Adapters[platform.AdapterTHCPNLegacy] = BindingDefinition()
 	return New(p)

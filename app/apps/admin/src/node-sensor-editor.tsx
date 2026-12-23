@@ -18,7 +18,7 @@ export function readNodeSensorDraft(contentJSON: string, metricsJSON: string) {
 export function serializeNodeSensorDraft(items: LoRaVisualItem[]) {
   return {
     content: JSON.stringify(buildLoRaContent(items), null, 2),
-    metrics: JSON.stringify(collectMetricInfo(items).map(metric => ({ key: metric.key, ...(metric.info as JsonRecord) })), null, 2),
+    metrics: JSON.stringify(collectMetricInfo(items).map(metric => ({ key: metric.key, ...(metric.standard_code ? { standard_code: metric.standard_code } : {}), ...(metric.info as JsonRecord) })), null, 2),
   };
 }
 
@@ -47,7 +47,19 @@ export function NodeSensorEditor({ contentJSON, metricsJSON, templates, onChange
             const template = templates.find(item => item.id === id)!;
             const variant = (template.variants as JsonRecord).lorawan_v2 as JsonRecord;
             const current = readNodeSensorDraft(contentJSON, metricsJSON);
-            const added = readNodeSensorDraft(JSON.stringify(variant.content), JSON.stringify(template.metrics));
+            const added = readNodeSensorDraft(JSON.stringify(variant.content), JSON.stringify(template.metrics.map(({raw, ...fields}) => fields)));
+            // Keep existing V2 keys intact. A repeated template needs different keys
+            // on the same node, even when the installer changes only the address.
+            const used = new Set(current.flatMap(x => (x.mappings ?? []).map(m => m.key)));
+            for (const item of added) {
+              for (const m of item.mappings ?? []) {
+                if (!m.key) continue;
+                const original = m.key;
+                let order = 2;
+                while (used.has(m.key)) m.key = original + "_" + order++;
+                used.add(m.key);
+              }
+            }
             const draft = serializeNodeSensorDraft([...current, ...added]);
             onChange(draft.content, draft.metrics);
             setMode("visual"); setError("");

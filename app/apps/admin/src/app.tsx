@@ -75,6 +75,7 @@ const AdminSourcesPage = lazy(() =>
     default: module.AdminSourcesPage,
   })),
 );
+const AdminStandards = lazy(() => import("./admin-standards"));
 const AdminSensorsPage = lazy(() =>
   import("./admin-sensors").then((module) => ({
     default: module.AdminSensorsPage,
@@ -151,6 +152,7 @@ const allAdminNav = [
   { to: "/admin/exports", key: "exports", icon: FileText, group: "operations" },
   { to: "/admin/firmware", key: "firmware", icon: HardDriveUpload, group: "operations" },
   { to: "/admin/sources", key: "sources", icon: Database, group: "configuration" },
+  { to: "/admin/standard-metrics", key: "standardMetrics", icon: TableProperties, group: "configuration" },
   { to: "/admin/sensors", key: "sensors", icon: Cpu, group: "configuration" },
   { to: "/admin/sensors-v2", key: "sensorsV2", icon: Cpu, group: "configuration" },
   { to: "/admin/products", key: "products", icon: Boxes, group: "configuration" },
@@ -675,6 +677,7 @@ function AdminRoot() {
         </Route>
         <Route path="firmware" element={<AdminFirmwarePage />} />
         <Route path="exports" element={<AdminExportsPage />} />
+        <Route path="standard-metrics" element={<AdminStandards />} />
         <Route path="sensors" element={<AdminSensorsPage key="v1" version="v1" />} />
         <Route path="sensors-v2" element={<AdminSensorsPage key="v2" version="v2" />} />
         <Route path="image-channels" element={<AdminChannelsPage />} />

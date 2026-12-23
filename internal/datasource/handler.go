@@ -19,6 +19,7 @@ import (
 	"thcpn-gin/internal/httpx"
 	"thcpn-gin/internal/objectstore"
 	"thcpn-gin/internal/permission"
+	"thcpn-gin/internal/standardmetric"
 	"time"
 	"unicode/utf8"
 
@@ -123,10 +124,11 @@ type retrySourceDeviceSyncRequest struct {
 	SourceDeviceID int64  `json:"source_device_id"`
 }
 type updateDeviceConfigRequest struct {
-	DataJSON         json.RawMessage `json:"data_json"`
-	ImageJSON        json.RawMessage `json:"image_json"`
-	ControlJSON      json.RawMessage `json:"control_json"`
-	ExpectedConfigID int64           `json:"expected_config_id" binding:"required,min=1"`
+	Observations     []standardmetric.Default `json:"observations"`
+	DataJSON         json.RawMessage          `json:"data_json"`
+	ImageJSON        json.RawMessage          `json:"image_json"`
+	ControlJSON      json.RawMessage          `json:"control_json"`
+	ExpectedConfigID int64                    `json:"expected_config_id" binding:"required,min=1"`
 }
 type updateSamplingProfileRequest struct {
 	Mode              string `json:"mode"`
@@ -175,6 +177,34 @@ func (h *Handler) LatestTHCPNDeviceAttributes(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, result)
+}
+func (h *Handler) AdminDuplicateTemplates(c *gin.Context) {
+	groups, err := h.service.THCPN.DuplicateTemplates(c.Request.Context())
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"groups": groups})
+}
+func (h *Handler) AdminMergeTemplates(c *gin.Context) {
+	var req struct {
+		Keep  int64                  `json:"keep_id"`
+		Items []thcpn.MergeSelection `json:"items"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "无效的模板合并请求"))
+		return
+	}
+	entry := audit.FromRequest(c, audit.RecordInput{Action: "sensor_template.merge", ResourceType: "sensor_template", Result: audit.ResultSuccess})
+	if err := h.service.THCPN.MergeTemplates(c.Request.Context(), req.Keep, req.Items, entry); err != nil {
+		entry.Result = audit.ResultFailure
+		entry.Reason = apperr.MessageOf(err)
+		if h.record(c, entry) {
+			httpx.WriteAppError(c, err)
+		}
+		return
+	}
+	c.Status(204)
 }
 func (h *Handler) CarbonOverview(c *gin.Context) {
 	deviceID, ok := parseUUIDParam(c, "device_id")
@@ -839,7 +869,7 @@ func (h *Handler) AdminListDeviceSensorTemplates(c *gin.Context) {
 		return
 	}
 	result, err := h.service.ListSensorTemplates(c.Request.Context(), platform.SensorTemplateListInput{
-		DeviceID: deviceID, Search: c.Query("q"), Port: c.Query("port"), Driver: c.Query("driver"), Page: page, PageSize: pageSize,
+		DeviceID: deviceID, Status: "active", Search: c.Query("q"), Port: c.Query("port"), Driver: c.Query("driver"), Page: page, PageSize: pageSize,
 	})
 	if err != nil {
 		httpx.WriteAppError(c, err)
@@ -968,7 +998,7 @@ func (h *Handler) AdminUpdateDeviceConfig(c *gin.Context) {
 		return
 	}
 	result, err := h.service.UpdateDeviceConfig(c.Request.Context(), platform.UpdateDeviceConfigInput{
-		DeviceID: deviceID, DataJSON: req.DataJSON, ImageJSON: req.ImageJSON, ControlJSON: req.ControlJSON,
+		DeviceID: deviceID, DataJSON: req.DataJSON, ImageJSON: req.ImageJSON, ControlJSON: req.ControlJSON, Observations: req.Observations,
 		ExpectedConfigID: req.ExpectedConfigID, ActorUserID: actor.UserID,
 	})
 	if err != nil {

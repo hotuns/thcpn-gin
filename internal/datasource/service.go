@@ -44,7 +44,7 @@ func NewService(db *pgxpool.Pool, stores ...objectstore.Store) *Service {
 }
 func templateValidators() map[string]platform.TemplateValidator {
 	return map[string]platform.TemplateValidator{
-		platform.SourceFamilyTHCPN:     func(map[string]any, map[string]bool) error { return nil },
+		platform.SourceFamilyTHCPN:     thcpn.ValidateTemplate,
 		platform.SourceFamilyLoRaWANV2: lorawanv2.ValidateTemplate,
 	}
 }

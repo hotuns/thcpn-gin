@@ -36,7 +36,7 @@ func TestAssistantWorkflow(t *testing.T) {
 	ctx := t.Context()
 	testdb.Apply(t, db, "../../migrations/000079_assistant_conversations.down.sql")
 	testdb.Apply(t, db, "../../migrations/000078_observation_assistant.down.sql")
-	testdb.ApplyAfter(t, db, 77)
+	testdb.ApplyRange(t, db, 77, 79)
 	admin := testdb.Admin(t, db)
 	actor := systemsettings.Actor{ID: admin}
 	cfg := config.Default()

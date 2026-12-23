@@ -12,17 +12,19 @@ import (
 	"strings"
 	"thcpn-gin/internal/apperr"
 	platform "thcpn-gin/internal/datasource/platform"
+	"thcpn-gin/internal/standardmetric"
 
 	"github.com/google/uuid"
 )
 
 type loraWANV2MetricSemantic struct {
-	Key  string   `json:"key"`
-	Name string   `json:"name"`
-	Type string   `json:"type,omitempty"`
-	Unit string   `json:"unit,omitempty"`
-	Min  *float64 `json:"min,omitempty"`
-	Max  *float64 `json:"max,omitempty"`
+	StandardCode string   `json:"standard_code,omitempty"`
+	Key          string   `json:"key"`
+	Name         string   `json:"name"`
+	Type         string   `json:"type,omitempty"`
+	Unit         string   `json:"unit,omitempty"`
+	Min          *float64 `json:"min,omitempty"`
+	Max          *float64 `json:"max,omitempty"`
 }
 type loraWANV2CompiledConfig struct {
 	WaitTime  int                       `json:"wait_time"`
@@ -83,8 +85,8 @@ func (s *Service) compileLoRaWANV2NodeConfig(ctx context.Context, raw any) (lora
 				return result, err
 			}
 			variant, ok := template.Variants["lorawan_v2"]
-			if !ok {
-				return result, apperr.New(apperr.KindInvalidArgument, "sensor template has no lorawan_v2 variant")
+			if !ok || template.Status != "active" {
+				return result, apperr.New(apperr.KindInvalidArgument, "请选择已启用的 V2 模板")
 			}
 			content := variant["content"]
 			if override, exists := instance["content"]; exists {
@@ -104,7 +106,7 @@ func (s *Service) compileLoRaWANV2NodeConfig(ctx context.Context, raw any) (lora
 				if strings.TrimSpace(metric.Name) == "" {
 					return result, apperr.New(apperr.KindInvalidArgument, "template metric name is required: "+metric.Key)
 				}
-				result.Metrics = append(result.Metrics, loraWANV2MetricSemantic{Key: metric.Key, Name: metric.Name, Type: metric.Type, Unit: metric.Unit})
+				result.Metrics = append(result.Metrics, loraWANV2MetricSemantic{StandardCode: metric.StandardCode, Key: metric.Key, Name: metric.Name, Type: metric.Type, Unit: metric.Unit})
 			}
 		}
 	case "advanced":
@@ -122,7 +124,7 @@ func (s *Service) compileLoRaWANV2NodeConfig(ctx context.Context, raw any) (lora
 			if !ok {
 				return result, apperr.New(apperr.KindInvalidArgument, "invalid advanced metric")
 			}
-			item := loraWANV2MetricSemantic{Key: strings.TrimSpace(platform.StringValue(metric["key"])), Name: strings.TrimSpace(platform.StringValue(metric["name"])), Type: strings.TrimSpace(platform.StringValue(metric["type"])), Unit: strings.TrimSpace(platform.StringValue(metric["unit"]))}
+			item := loraWANV2MetricSemantic{StandardCode: platform.StringValue(metric["standard_code"]), Key: strings.TrimSpace(platform.StringValue(metric["key"])), Name: strings.TrimSpace(platform.StringValue(metric["name"])), Type: strings.TrimSpace(platform.StringValue(metric["type"])), Unit: strings.TrimSpace(platform.StringValue(metric["unit"]))}
 			for key, target := range map[string]**float64{"min": &item.Min, "max": &item.Max} {
 				if value, exists := metric[key]; exists && value != nil {
 					number, ok := value.(float64)
@@ -167,6 +169,13 @@ func (s *Service) compileLoRaWANV2NodeConfig(ctx context.Context, raw any) (lora
 		if !seen[key] {
 			return result, apperr.New(apperr.KindInvalidArgument, "missing metric definition: "+key)
 		}
+	}
+	var codes []string
+	for _, m := range result.Metrics {
+		codes = append(codes, m.StandardCode)
+	}
+	if err := standardmetric.ValidateCodes(ctx, s.DB, codes...); err != nil {
+		return result, err
 	}
 	return result, nil
 }
@@ -251,6 +260,7 @@ func (s *Service) enrichLoRaWANV2StreamSpecs(ctx context.Context, deviceID uuid.
 		}
 		if metric, ok := semantic[strconv.Itoa(*cfg.NodeIndex)+"\x00"+specs[index].ConfigHash+"\x00"+cfg.Metric]; ok {
 			specs[index].Name = metric.Name
+			specs[index].StandardCode = metric.StandardCode
 			if metric.Unit != "" {
 				specs[index].Unit = metric.Unit
 			}
@@ -372,7 +382,7 @@ func (s *Service) refreshLoRaWANV2TemplateSemantics(ctx context.Context, deviceI
 				break
 			}
 			for _, metric := range template.Metrics {
-				metrics = append(metrics, loraWANV2MetricSemantic{Key: metric.Key, Name: metric.Name, Type: metric.Type, Unit: metric.Unit})
+				metrics = append(metrics, loraWANV2MetricSemantic{StandardCode: metric.StandardCode, Key: metric.Key, Name: metric.Name, Type: metric.Type, Unit: metric.Unit})
 			}
 		}
 		if valid {
@@ -412,7 +422,7 @@ func (s *Service) matchLoRaWANV2TemplateSequence(ctx context.Context, content []
 		var rawMetrics []map[string]any
 		_ = json.Unmarshal(metricsRaw, &rawMetrics)
 		for _, metric := range platform.SensorMetricsFromMaps(rawMetrics) {
-			c.metrics = append(c.metrics, loraWANV2MetricSemantic{Key: metric.Key, Name: metric.Name, Type: metric.Type, Unit: metric.Unit})
+			c.metrics = append(c.metrics, loraWANV2MetricSemantic{StandardCode: metric.StandardCode, Key: metric.Key, Name: metric.Name, Type: metric.Type, Unit: metric.Unit})
 		}
 		if len(c.content) > 0 {
 			candidates = append(candidates, c)

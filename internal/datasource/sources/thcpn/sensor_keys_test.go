@@ -1,0 +1,183 @@
+package thcpn
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"thcpn-gin/internal/apperr"
+	"thcpn-gin/internal/audit"
+	"thcpn-gin/internal/datasource/platform"
+	"thcpn-gin/internal/standardmetric"
+	"thcpn-gin/internal/testdb"
+)
+
+func TestReadFrameAndKeyConstraints(t *testing.T) {
+	for i, command := range []string{"010300000002C40B", "020300000002C438", "030300000002C5E9"} {
+		frame, ok := parseRegisterRead(command)
+		if !ok || frame.Address != byte(i+1) {
+			t.Fatalf("cannot decode %s", command)
+		}
+		got, err := frame.Command()
+		if err != nil || got != command {
+			t.Fatal(got, err)
+		}
+	}
+	for _, command := range []string{"010300000002C400", "010300000002", "custom", "010300000002C40B11"} {
+		if _, ok := parseRegisterRead(command); ok {
+			t.Fatal("recognized an unsupported frame", command)
+		}
+	}
+	for _, r := range []RegisterRead{{0, 3, 0, 1}, {248, 4, 0, 1}, {1, 6, 0, 1}, {1, 4, 65535, 2}, {1, 4, 0, 126}} {
+		if _, err := r.Command(); err == nil {
+			t.Fatal("invalid register request", r)
+		}
+	}
+	for _, k := range []string{"12345678", "pm2.5", "wind_sp", "土温01"} {
+		if err := validateKey(k); err != nil {
+			t.Fatal(k, err)
+		}
+	}
+	for _, k := range []string{"123456789", "土壤温", "土温012", " a", ""} {
+		if err := validateKey(k); err == nil {
+			t.Fatal("invalid key accepted", k)
+		}
+	}
+	for _, legacy := range []string{`{"legacy_temp":{"desc":"old"}}`, `[{"params":{"contents":[{"key":"legacy_temp","info":{"name":"old"}}]}}]`} {
+		if err := validateSensorChange([]byte(legacy), []byte(strings.Replace(legacy, "old", "renamed", 1)), nil); err != nil {
+			t.Fatal("cannot preserve legacy key", err)
+		}
+		if err := validateSensorChange([]byte(legacy), []byte(strings.Replace(legacy, "legacy_temp", "new_long_key", 1)), nil); err == nil {
+			t.Fatal("new overlength key accepted")
+		}
+	}
+	for _, data := range []string{`{"土壤温":{}}`, `[{"params":{"contents":[{"key":"abcdefghi"}]}}]`,
+		`[{"params":{"contents":[{"key":"aa","standard_code":"air_temp"}]}}]`,
+		`[{"params":{"contents":[{"key":"aa"}]}},{"params":{"contents":[{"key":"aa"}]}}]`} {
+		if err := validateSensorChange(nil, []byte(data), nil); apperr.KindOf(err) != apperr.KindInvalidArgument {
+			t.Fatal("invalid payload accepted", data, err)
+		}
+	}
+}
+
+func TestRecoverTHCPNObservationAfterPartialWrite(t *testing.T) {
+	f := newTHCPNConfigTestDevice(t)
+	ctx := t.Context()
+	source := f.reconcile(t, 7).DataSourceID
+	data := json.RawMessage(`[{"params":{"contents":[{"key":"key1","info":{"name":"温度","unit":"C"}}]}}]`)
+	pending := func(key, code string) {
+		t.Helper()
+		_, err := f.svc.BeginSourceOperation(ctx, source, &f.device, "config_update", "partial", map[string]any{
+			"expected_config_id": 7, "data": json.RawMessage(strings.Replace(string(data), "key1", key, 1)), "image": []any{}, "control": map[string]any{},
+			"observations": []standardmetric.Default{{Key: "key1", Details: standardmetric.Details{Code: code}}},
+		}, f.actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending("key1", "air_temp")
+	pending("other", "soil_temp")
+	version := f.saveSourceConfig(t, string(data))
+	saved := f.reconcile(t, version)
+	if len(saved.DataStreams) != 1 {
+		t.Fatal("lost stream", saved.DataStreams)
+	}
+	stream := saved.DataStreams[0].ID
+	f.reconcile(t, version)
+	var code string
+	var revision int
+	if err := f.svc.DB.QueryRow(ctx, `SELECT standard_code,revision FROM stream_observations WHERE stream_id=$1`, stream).Scan(&code, &revision); err != nil || code != "air_temp" || revision != 1 {
+		t.Fatal(code, revision, err)
+	}
+}
+
+func TestRegisterTemplateMerging(t *testing.T) {
+	db := testdb.Open(t, 0)
+	admin, ctx, svc := testdb.Admin(t, db), t.Context(), newTestService(db)
+	mk := func(address byte, key, code string) (platform.SensorTemplate, error) {
+		params := map[string]any{"command": "", "contents": []any{map[string]any{"key": key, "info": map[string]any{"name": "温度"}}}}
+		input := platform.SensorTemplateWriteInput{ActorID: admin, SensorType: "TH-01", Port: "485", Driver: "modbusrtu", PortNums: []int{1}, Params: params, Metrics: []map[string]any{{"key": key, "name": "温度", "standard_code": code}}}
+		input.Variants = SourceTemplateVariant(input)
+		input.Variants["thcpn"]["modbus_read"] = RegisterRead{address, 3, 0, 2}
+		return svc.CreateSensorTemplate(ctx, input)
+	}
+	if _, err := mk(1, "土壤温", "soil_temp"); err == nil {
+		t.Fatal("overlong key")
+	}
+	if _, err := mk(1, "t", "missing"); err == nil {
+		t.Fatal("unknown standard")
+	}
+	var items []platform.SensorTemplate
+	for i, code := range []string{"air_temp", "air_temp", "soil_temp"} {
+		x, err := mk(byte(i+1), "t", code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.Metrics[0].StandardCode != code || strings.Contains(string(platform.MustJSON(x.ConfigEntry)), "standard_code") {
+			t.Fatal(x)
+		}
+		items = append(items, x)
+	}
+	groups, err := svc.DuplicateTemplates(ctx)
+	if err != nil || len(groups) != 1 || len(groups[0]) != 2 || groups[0][1].Command != "020300000002C438" {
+		t.Fatal(groups, err)
+	}
+	group := groups[0]
+	in := []MergeSelection{{group[0].ID, group[0].UpdatedAt}, {group[1].ID, group[1].UpdatedAt}}
+	entry := audit.RecordInput{ActorType: audit.ActorSystemAdmin, ActorAdminID: &admin, Result: audit.ResultSuccess, Action: "sensor_template.merge", ResourceType: "sensor_template"}
+	stale := append([]MergeSelection(nil), in...)
+	stale[0].UpdatedAt = stale[0].UpdatedAt.Add(-1)
+	if err := svc.MergeTemplates(ctx, in[0].ID, stale, entry); apperr.KindOf(err) != apperr.KindConflict {
+		t.Fatal(err)
+	}
+	if err := svc.MergeTemplates(ctx, in[0].ID, in, entry); err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range items {
+		x, err := svc.GetSensorTemplate(ctx, v.ID)
+		if err != nil || (x.Status == "disabled") != (i == 1) || x.Params["command"] != v.Params["command"] {
+			t.Fatal(x, err)
+		}
+	}
+	if err := svc.MergeTemplates(ctx, in[0].ID, in, entry); apperr.KindOf(err) != apperr.KindConflict {
+		t.Fatal("replayed merge", err)
+	}
+}
+
+func TestTHCPNMetadataStaysLocalAndPreservesHistory(t *testing.T) {
+	f := newTHCPNConfigTestDevice(t)
+	ctx := t.Context()
+	depth := 20.0
+	in := platform.UpdateDeviceConfigInput{DeviceID: f.device, ActorUserID: f.actor, ExpectedConfigID: 7, DataJSON: []byte(`[{"params":{"contents":[{"key":"土壤温"}]}}]`), ImageJSON: []byte("[]"), ControlJSON: []byte("{}")}
+	if _, err := f.svc.UpdateDeviceConfig(ctx, in); apperr.KindOf(err) != apperr.KindInvalidArgument {
+		t.Fatal(err)
+	}
+	data := `[{"params":{"command":"010300000002C40B","contents":[{"key":"key1","info":{"name":"板后土壤水分","unit":"%"}}]}}]`
+	in.DataJSON = json.RawMessage(data)
+	in.Observations = []standardmetric.Default{{Key: "key1", Details: standardmetric.Details{Code: "soil_water", Position: "板后", Depth: &depth}}}
+	saved, err := f.svc.UpdateDeviceConfig(ctx, in)
+	if err != nil || len(saved.DataStreams) != 1 || len(saved.Bindings) != 1 {
+		t.Fatal(saved.Warnings, err)
+	}
+	var raw string
+	var id int64
+	if err := f.mysql.QueryRowContext(ctx, "SELECT id,data FROM device_config ORDER BY id DESC LIMIT 1").Scan(&id, &raw); err != nil || id != 8 || strings.Contains(raw, "soil_water") || strings.Contains(raw, "standard_code") || strings.Contains(raw, "depth_cm") {
+		t.Fatal(id, raw, err)
+	}
+	stream := saved.DataStreams[0].ID
+	var code string
+	var storedDepth float64
+	if err := f.svc.DB.QueryRow(ctx, `SELECT standard_code,depth_cm FROM stream_observations WHERE stream_id=$1`, stream).Scan(&code, &storedDepth); err != nil || code != "soil_water" || storedDepth != 20 {
+		t.Fatal(code, storedDepth, err)
+	}
+	f.reconcile(t, f.saveSourceConfig(t, `{"legacy_long_key":{"desc":"历史指标"}}`))
+	restored := f.reconcile(t, f.saveSourceConfig(t, data))
+	if len(restored.DataStreams) != 1 || restored.DataStreams[0].ID != stream || restored.Bindings[0].ID != saved.Bindings[0].ID {
+		t.Fatal("legacy stream identity lost")
+	}
+	var still uuid.UUID
+	if err := f.svc.DB.QueryRow(ctx, `SELECT stream_id FROM stream_observations WHERE standard_code='soil_water'`).Scan(&still); err != nil || still != stream {
+		t.Fatal(still, err)
+	}
+}

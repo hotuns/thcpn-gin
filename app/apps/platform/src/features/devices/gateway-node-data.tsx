@@ -73,16 +73,24 @@ export function GatewayNodeData({ gateway, workspaceId, purpose = "measurement" 
 
   const [view, setView] = useState<"chart" | "table">("chart");
   const availableNodes = mode === "node" ? nodes.filter((node) => node.key === selectedNode) : nodes;
+  // Previously shared links use code + NUL + unit. Resolve their original
+  // selection exactly, without using the legacy identity for new comparisons.
+  const legacyMetric = restoredSelection.current.mode === "compare"
+    ? restoredSelection.current.metrics?.find(k => k.includes("\u0000")) : undefined;
   const metrics = useMemo(() => {
-    const result = new Map<string, { key: string; name: string; unit: string; count: number }>();
+    const groups = new Map<string, { key: string; name: string; unit: string; nodes: Set<string> }>();
     for (const node of availableNodes) for (const stream of node.streams) {
-      const key = nodeMetricKey(stream);
-      const existing = result.get(key);
-      if (existing) existing.count++;
-      else result.set(key, { key, name: stream.name, unit: stream.unit ?? "", count: 1 });
+      const add = (key: string, name: string) => {
+        const group = groups.get(key) ?? { key, name, unit: stream.unit ?? "", nodes: new Set<string>() };
+        group.nodes.add(node.key);
+        groups.set(key, group);
+      };
+      const raw = nodeMetricKey(stream);
+      if (mode === "compare" && raw === legacyMetric) add(raw, stream.name + "（原 Key）");
+      add(mode === "compare" ? comparisonKey(stream) : raw, readingLabel(stream, mode === "compare"));
     }
-    return [...result.values()];
-  }, [availableNodes]);
+    return [...groups.values()].map(({nodes, ...group}) => ({ ...group, count: nodes.size }));
+  }, [availableNodes, mode, legacyMetric]);
   const signature = metrics.map((metric) => metric.key).join("\u0001");
   useEffect(() => {
     const restored = restoredSelection.current;
@@ -106,7 +114,8 @@ export function GatewayNodeData({ gateway, workspaceId, purpose = "measurement" 
     for (const node of nodes) {
       if (applied.mode === "node" && node.key !== applied.node) continue;
       for (const stream of node.streams) {
-        if (!applied.metrics.includes(nodeMetricKey(stream))) continue;
+        const raw = nodeMetricKey(stream);
+        if (!applied.metrics.includes(raw) && !(applied.mode === "compare" && applied.metrics.includes(comparisonKey(stream)))) continue;
         const deviceId = nodeDeviceId(node);
         const group = groups.get(deviceId) ?? { deviceId, streams: [] };
         group.streams.push({ node, id: stream.id });
@@ -133,9 +142,11 @@ export function GatewayNodeData({ gateway, workspaceId, purpose = "measurement" 
   };
   const series: TelemetrySeries[] = queries.flatMap((query, index) => (query.data?.series ?? []).map((item) => {
     const node = queryGroups[index].streams.find((stream) => stream.id === item.data_stream_id)?.node;
-    return { ...item, name: applied?.mode === "compare" ? `${comparisonNodeName(node)} · ${item.name}` : item.name };
+    const stream = node?.streams.find(x => x.id === item.data_stream_id);
+    const label = stream ? readingLabel(stream) : item.name;
+    return { ...item, name: applied?.mode === "compare" ? `${comparisonNodeName(node)} · ${label}` : label };
   }));
-  const streamOrder = new Map(nodes.flatMap((node) => node.streams.map((stream) => [stream.id, applied?.metrics.indexOf(nodeMetricKey(stream)) ?? 0] as const)));
+  const streamOrder = new Map(nodes.flatMap((node) => node.streams.map((stream) => [stream.id, applied?.metrics.findIndex(k => k === nodeMetricKey(stream) || (applied.mode === "compare" && k === comparisonKey(stream))) ?? 0] as const)));
   series.sort((a,b) => (streamOrder.get(a.data_stream_id) ?? 0) - (streamOrder.get(b.data_stream_id) ?? 0));
   const failures = queries.flatMap((query, index) => query.error ? [{ label: queryGroups[index].streams[0]?.node.name ?? "节点", error: query.error }] : []);
   const loading = queries.some((query) => query.isFetching);
@@ -226,3 +237,4 @@ export function GatewayNodeData({ gateway, workspaceId, purpose = "measurement" 
     </Panel>
   </div></div>;
 }
+import { comparisonKey, readingLabel } from "./stream-observation";

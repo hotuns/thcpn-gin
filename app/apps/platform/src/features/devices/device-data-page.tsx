@@ -216,6 +216,7 @@ export function DeviceDataPage({
     setDetailPages([]);
     setDetailLoadMoreError("");
   }, [appliedEndTime, appliedStartTime, appliedStreamIds]);
+  const labels = useMemo(() => new Map((streamsQuery.data?.items ?? []).map(stream => [stream.id, readingLabel(stream)])), [streamsQuery.data]);
   const detailSeries = useMemo(() => {
     const merged = new Map<string, TelemetrySeries>();
     const pages = [detailTelemetryQuery.data?.series ?? [], ...detailPages];
@@ -243,8 +244,8 @@ export function DeviceDataPage({
         });
       });
     });
-    return [...merged.values()];
-  }, [detailPages, detailTelemetryQuery.data]);
+    return [...merged.values()].map(x => ({ ...x, name: labels.get(x.data_stream_id) || x.name }));
+  }, [detailPages, detailTelemetryQuery.data, labels]);
   const points = useMemo(
     () =>
       detailSeries
@@ -539,7 +540,7 @@ export function DeviceDataPage({
               <>
                 {trendErrors.length > 0 && <StateView type="error" title={hasTrendPoints ? "部分指标加载失败" : "趋势加载失败"} description={trendErrors.join("；")} />}
                 {hasTrendPoints && telemetryQuery.data && <TelemetryCharts
-                  series={telemetryQuery.data.series.filter(series => series.points.length).sort(
+                  series={telemetryQuery.data.series.filter(series => series.points.length).map(x => ({ ...x, name: labels.get(x.data_stream_id) || x.name })).sort(
                     (left, right) =>
                       appliedStreamIds.indexOf(left.data_stream_id) -
                       appliedStreamIds.indexOf(right.data_stream_id),
@@ -641,3 +642,4 @@ export function DeviceDataPage({
     </>
   );
 }
+import { readingLabel } from "./stream-observation";
