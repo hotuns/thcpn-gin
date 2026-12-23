@@ -14,6 +14,7 @@ describe("admin edition", () => {
     expect(full.showBillingSettings).toBe(true);
     expect(full.allowedNavKeys.has("workspaces")).toBe(true);
     expect(full.allowedNavKeys.has("billing")).toBe(true);
+    expect(full.allowedNavKeys.has("standardMetrics")).toBe(true);
   });
 
   it("removes vendor-only and multi-tenant menus while keeping firmware and inspection in lite mode", () => {
@@ -33,6 +34,7 @@ describe("admin edition", () => {
     expect(lite.allowedNavKeys.has("sources")).toBe(true);
     expect(lite.allowedNavKeys.has("sensors")).toBe(true);
     expect(lite.allowedNavKeys.has("sensorsV2")).toBe(true);
+    expect(lite.allowedNavKeys.has("standardMetrics")).toBe(true);
 
     // Removed multi-tenant / vendor-only entries
     expect(lite.allowedNavKeys.has("workspaces")).toBe(false);

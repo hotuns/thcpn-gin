@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentRef, type FormEvent } from "react";
 import { AdminNavigation } from "./admin-navigation";
+import { adminMenu, type AdminMenuPage } from "./admin-menu";
 import { AdminDeviceListLayout } from "./admin-device-list-state";
 import { usePlatformBaseUrl } from "./deployment-address";
 import { useQuery } from "@tanstack/react-query";
@@ -19,33 +20,23 @@ import {
   Camera,
   CircleCheck,
   Cpu,
-  CreditCard,
   ChevronDown,
   ChevronRight,
   Database,
   ExternalLink,
-  FileText,
-  HardDriveUpload,
   Home,
   KeyRound,
-  MapPinned,
-  MonitorUp,
-  Megaphone,
   Languages,
   Network,
   RefreshCw,
   Server,
-  Settings,
   LogOut,
   Menu as MenuIcon,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Sun,
-  TableProperties,
   UserRound,
-	Workflow,
-	UsersRound,
 } from "lucide-react";
 import { Alert, Avatar, Breadcrumb, Dropdown, FloatButton, Input, Menu, Modal, Select, Space, Tooltip, type MenuProps } from "antd";
 import { Button, IconButton } from "@thcpn/admin-ui";
@@ -136,42 +127,15 @@ const AdminSettingsPage = lazy(() =>
 const AdminProcessingPlansPage = lazy(() => import("./admin-processing-plans").then((module) => ({ default: module.AdminProcessingPlansPage })));
 const SystemAdminsPage = lazy(() => import("./system-admins").then((module) => ({ default: module.SystemAdminsPage })));
 
-const adminNavGroups = [
-  { key: "operations", icon: Boxes },
-  { key: "configuration", icon: Database },
-  { key: "accounts", icon: UsersRound },
-  { key: "system", icon: Settings },
-] as const;
-const allAdminNav = [
-  { to: "/admin", key: "overview", icon: Home, group: "overview" },
-  { to: "/admin/devices", key: "devices", icon: Boxes, group: "operations" },
-  { to: "/admin/image-channels", key: "imageChannels", icon: Camera, group: "operations" },
-  { to: "/admin/device-inspection", key: "deviceInspection", icon: Activity, group: "operations" },
-  { to: "/admin/atlas", key: "atlas", icon: MonitorUp, group: "operations" },
-  { to: "/admin/device-map", key: "deviceMap", icon: MapPinned, group: "operations" },
-  { to: "/admin/exports", key: "exports", icon: FileText, group: "operations" },
-  { to: "/admin/firmware", key: "firmware", icon: HardDriveUpload, group: "operations" },
-  { to: "/admin/sources", key: "sources", icon: Database, group: "configuration" },
-  { to: "/admin/standard-metrics", key: "standardMetrics", icon: TableProperties, group: "configuration" },
-  { to: "/admin/sensors", key: "sensors", icon: Cpu, group: "configuration" },
-  { to: "/admin/sensors-v2", key: "sensorsV2", icon: Cpu, group: "configuration" },
-  { to: "/admin/products", key: "products", icon: Boxes, group: "configuration" },
-  { to: "/admin/metadata", key: "metadata", icon: TableProperties, group: "configuration" },
-  { to: "/admin/processing-plans", key: "processingPlans", icon: Workflow, group: "configuration" },
-  { to: "/admin/users", key: "users", icon: UserRound, group: "accounts" },
-  { to: "/admin/traffic", key: "traffic", icon: Activity, group: "accounts" },
-  { to: "/admin/workspaces", key: "workspaces", icon: Network, group: "accounts" },
-  { to: "/admin/demo-accounts", key: "demoAccounts", icon: MonitorUp, group: "accounts" },
-  { to: "/admin/announcements", key: "announcements", icon: Megaphone, group: "accounts" },
-  ...(!adminEdition.lite && billingEnabled
-    ? [{ to: "/admin/billing", key: "billing", icon: CreditCard, group: "accounts" } as const]
-    : []),
-  { to: "/admin/queues", key: "queues", icon: Activity, group: "system" },
-  { to: "/admin/logs", key: "logs", icon: FileText, group: "system" },
-  { to: "/admin/administrators", key: "administrators", icon: UsersRound, group: "system" },
-  { to: "/admin/settings", key: "settings", icon: Settings, group: "system" },
-] as const;
-const adminNav = allAdminNav.filter((item) => adminEdition.allowedNavKeys.has(item.key));
+const adminNavGroups = adminMenu.map(group => ({
+  ...group,
+  items: group.items.filter(item =>
+    adminEdition.allowedNavKeys.has(item.key) && (item.key !== "billing" || billingEnabled)),
+})).filter(group => group.items.length > 0);
+const adminNav = adminNavGroups.flatMap(group => group.items.map(item => ({
+  ...item, group: group.key, expandable: !!group.icon && group.items.length > 1,
+})));
+
 function AdminShell() {
   const platformUrl = usePlatformBaseUrl();
   const { locale, setLocale, t } = useLocale();
@@ -206,20 +170,17 @@ function AdminShell() {
     () => localStorage.getItem("thcpn:sidebar-collapsed") === "true",
   );
   const { admin: user, signOut } = useAdminAuth();
-  const selectedNav = adminNav.find((item) =>
-    item.to === "/admin"
-      ? location.pathname === "/admin"
-      : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
+  const pathname = location.pathname.replace(/\/+$/, "");
+  const selectedNav = adminNav.find(item =>
+    pathname === item.to || (item.to !== "/admin" && pathname.startsWith(`${item.to}/`)),
   );
   const selectedKey = selectedNav?.to ?? "";
-  const selectedGroup = selectedNav?.group;
-  const [openGroups, setOpenGroups] = useState<string[]>(() => [selectedGroup && selectedGroup !== "overview" ? selectedGroup : "operations"]);
+  const selectedGroup = selectedNav?.expandable ? selectedNav.group : undefined;
+  const [openGroup, setOpenGroup] = useState(selectedGroup);
   const quickJumpRef = useRef<ComponentRef<typeof Select> | null>(null);
   useEffect(() => {
-    if (selectedGroup && selectedGroup !== "overview") {
-      setOpenGroups(prev => (prev.includes(selectedGroup) ? prev : [...prev, selectedGroup]));
-    }
-  }, [selectedGroup]);
+    setOpenGroup(selectedGroup);
+  }, [selectedGroup, pathname]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
@@ -232,27 +193,30 @@ function AdminShell() {
   }, []);
   const quickJumpOptions = adminNav.map(item => {
     const label = t(`admin:navigation.${item.key}`);
-    const groupLabel = item.group === "overview" ? t("admin:title") : t(`admin:navigationGroups.${item.group}`);
+    const groupLabel = t(`admin:navigationGroups.${item.group}`);
     return {
       value: item.to,
       label: `${label} · ${groupLabel}`,
       searchText: `${label} ${groupLabel} ${item.key} ${item.to}`.toLowerCase(),
     };
   });
-  const isDetailRoute = Boolean(selectedNav && selectedNav.to !== "/admin" && location.pathname !== selectedNav.to);
-  const navigationItem = (item: typeof adminNav[number]) => ({ key: item.to, icon: <item.icon size={16} />, label: t(`admin:navigation.${item.key}`) });
-  const groupedItems: MenuProps["items"] = [
-    ...adminNav.filter(item => item.group === "overview").map(navigationItem),
-    { type: "divider" },
-    ...adminNavGroups
-      .map(group => ({
-        key: group.key,
-        icon: <group.icon size={17} />,
-        label: t(`admin:navigationGroups.${group.key}`),
-        children: adminNav.filter(item => item.group === group.key).map(navigationItem),
-      }))
-      .filter(group => group.children.length > 0),
-  ];
+  const isDetailRoute = Boolean(selectedNav && selectedNav.to !== "/admin" && pathname !== selectedNav.to);
+  const navigationItem = (item: AdminMenuPage) => ({
+    key: item.to, icon: <item.icon size={16} />, label: t(`admin:navigation.${item.key}`),
+  });
+  const groupedItems: NonNullable<MenuProps["items"]> = [];
+  for (const group of adminNavGroups) {
+    const children = group.items.map(navigationItem);
+    if (!group.icon) {
+      groupedItems.push({ key: group.key, type: "group", className: "admin-common-pages", children });
+    } else if (children.length === 1) {
+      groupedItems.push(...children);
+    } else {
+      groupedItems.push({
+        key: group.key, icon: <group.icon size={17} />, label: t(`admin:navigationGroups.${group.key}`), children,
+      });
+    }
+  }
   const accountItems: MenuProps["items"] = [
     { key: "identity", label: <div className="admin-account-identity"><strong>{user?.name ?? t("admin:administrator")}</strong><span>{user?.email ?? t("admin:administrator")}</span></div>, disabled: true },
     { type: "divider" },
@@ -318,8 +282,8 @@ function AdminShell() {
           mode="inline"
           items={groupedItems}
           selectedKeys={selectedKey ? [selectedKey] : []}
-          openKeys={openGroups}
-          onOpenChange={keys => setOpenGroups(keys)}
+          openKeys={openGroup ? [openGroup] : []}
+          onOpenChange={keys => setOpenGroup(keys.find(key => key !== openGroup))}
           onClick={({ key }) => {
             navigate(key);
             setMobileOpen(false);
@@ -352,7 +316,7 @@ function AdminShell() {
                 className="mobile-menu"
                 aria-expanded={mobileOpen}
                 aria-controls="admin-mobile-navigation"
-                onClick={() => setMobileOpen(true)}
+                onClick={() => { setOpenGroup(selectedGroup); setMobileOpen(true); }}
               >
                 <MenuIcon size={18} />
               </IconButton>
@@ -380,6 +344,7 @@ function AdminShell() {
               placeholder="快速跳转页面 (⌘K)"
               aria-label="快速跳转后台页面"
               style={{ width: 210 }}
+              popupMatchSelectWidth={320}
               options={quickJumpOptions}
               filterOption={(input, option) =>
                 String(option?.searchText ?? "").includes(input.trim().toLowerCase())
