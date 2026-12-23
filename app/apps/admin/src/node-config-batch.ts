@@ -45,5 +45,6 @@ export async function verifyNodeConfigTargets(deviceId:string,targets:number[], 
   const current = await api.admin.deviceNodes(deviceId);
   const installed = new Map(current.items.flatMap(node=>node.bound && node.target.kind === "gateway_node" ? [[node.target.node_index,node.node_sn] as const] : []));
   const missing = targets.filter(index=>!installed.has(index) || installed.get(index) !== bindings.get(index));
-  if (missing.length) throw new Error(`节点 ${missing.join("、")} 绑定关系已变化，请刷新后重新选择；本次未下发配置`);
+  if (missing.length) throw new Error(`节点 ${missing.join("、")} 绑定关系已变化，请刷新后重新选择`);
+  return current.items;
 }

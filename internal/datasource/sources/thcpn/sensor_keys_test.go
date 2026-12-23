@@ -9,6 +9,7 @@ import (
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/audit"
 	"thcpn-gin/internal/datasource/platform"
+	"thcpn-gin/internal/datastream"
 	"thcpn-gin/internal/standardmetric"
 	"thcpn-gin/internal/testdb"
 )
@@ -89,6 +90,62 @@ func TestRecoverTHCPNObservationAfterPartialWrite(t *testing.T) {
 	var revision int
 	if err := f.svc.DB.QueryRow(ctx, `SELECT standard_code,revision FROM stream_observations WHERE stream_id=$1`, stream).Scan(&code, &revision); err != nil || code != "air_temp" || revision != 1 {
 		t.Fatal(code, revision, err)
+	}
+}
+
+func TestSensorPositionsPreserveLegacyWireConfig(t *testing.T) {
+	f := newTHCPNConfigTestDevice(t)
+	ctx := t.Context()
+	old := `[{"params":{"contents":[{"key":"legacy_temp","info":{"name":"温度","unit":"°C"}}]}}]`
+	previous := f.reconcile(t, f.saveSourceConfig(t, old))
+	// Keep the old wire key (already longer than 8 bytes) and add a second measurement.
+	raw := strings.Replace(old, "}}]", `}},{"key":"sw","info":{"name":"水分","unit":"%"}}]`, 1)
+	depth := 20.0
+	input := platform.UpdateDeviceConfigInput{
+		DeviceID: f.device, ActorUserID: f.actor, ExpectedConfigID: previous.ConfigSnapshot.ExternalConfigID,
+		DataJSON: []byte(raw), ImageJSON: []byte("[]"), ControlJSON: []byte("{}"),
+		Observations: []standardmetric.Default{{Key: "sw", Details: standardmetric.Details{Code: "soil_water", Position: "板后", Depth: &depth}}},
+	}
+	saved, err := f.svc.UpdateDeviceConfig(ctx, input)
+	if err != nil || len(saved.DataStreams) != 2 || saved.WriteState == nil || saved.WriteState.Platform != "synced" {
+		t.Fatalf("unexpected config save: %+v %v", saved.WriteState, err)
+	}
+	streams := datastream.NewService(f.svc.DB)
+	first := previous.DataStreams[0]
+	temperature, err := streams.Get(ctx, first.ID)
+	if err != nil || temperature.Code != "legacy_temp" || temperature.Unit == nil {
+		t.Fatal(temperature, err)
+	}
+	// Editing only the temperature position must leave the new moisture default intact.
+	other := 10.0
+	change := datastream.FieldChange{ID: first.ID, Code: temperature.Code, Name: temperature.Name, Unit: *temperature.Unit,
+		Details: standardmetric.Details{Position: "板后", Depth: &other}}
+	entry := audit.RecordInput{ActorType: audit.ActorSystemAdmin, ActorAdminID: &f.actor, Action: "data_stream.observation", ResourceType: "data_stream", Result: audit.ResultSuccess}
+	if err := streams.SaveFields(ctx, []datastream.FieldChange{change}, entry); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t, saved.Config.ID)
+	for _, s := range saved.DataStreams {
+		observed, err := streams.Get(ctx, s.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := observed.Observation
+		if o == nil || o.Position != "板后" || o.Depth == nil {
+			t.Fatalf("missing observation for %s: %+v", s.Code, o)
+		}
+		if s.ID == first.ID {
+			if *o.Depth != 10 || o.Code != "" || o.Origin != "manual" {
+				t.Fatal("legacy position", o)
+			}
+		} else if s.Code != "sw" || *o.Depth != 20 || o.Code != "soil_water" {
+			t.Fatal("new position", o)
+		}
+	}
+	var count int
+	var same bool
+	if err := f.mysql.QueryRowContext(ctx, `SELECT COUNT(*), MAX(id)=? AND SUM(data=CAST(? AS JSON))=1 FROM device_config WHERE device_id=42`, saved.Config.ID, raw).Scan(&count, &same); err != nil || count != 3 || !same {
+		t.Fatalf("wire payload or version changed: %d, %v, %v", count, same, err)
 	}
 }
 

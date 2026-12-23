@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"reflect"
 	"sort"
@@ -15,6 +16,7 @@ import (
 	"thcpn-gin/internal/standardmetric"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 type loraWANV2MetricSemantic struct {
@@ -304,10 +306,14 @@ func (s *Service) describeLoRaWANV2NodeConfig(ctx context.Context, deviceID uuid
 	if configID > 0 {
 		err = s.DB.QueryRow(ctx, `SELECT upstream_config_id,template_instances,metrics_json,management_status FROM lorawan_v2_node_config_snapshots WHERE device_id=$1 AND node_index=$2 AND upstream_config_id=$3 AND content_hash=$4 ORDER BY created_at DESC LIMIT 1`, deviceID, nodeIndex, configID, hash).Scan(&upstreamID, &instancesRaw, &metricsRaw, &status)
 	}
-	if configID == 0 || err != nil {
+	if configID == 0 || errors.Is(err, pgx.ErrNoRows) {
 		err = s.DB.QueryRow(ctx, `SELECT upstream_config_id,template_instances,metrics_json,management_status FROM lorawan_v2_node_config_snapshots WHERE device_id=$1 AND node_index=$2 AND content_hash=$3 ORDER BY created_at DESC LIMIT 1`, deviceID, nodeIndex, hash).Scan(&upstreamID, &instancesRaw, &metricsRaw, &status)
 	}
-	if err != nil {
+	// A failed snapshot read must never cause a rematch against today's template.
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.Wrap(apperr.KindInternal, "read lorawan_v2 node configuration snapshot", err)
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
 		instances, metrics, matched := s.matchLoRaWANV2TemplateSequence(ctx, content)
 		if matched {
 			instancesRaw, _ = json.Marshal(instances)
@@ -337,66 +343,6 @@ func (s *Service) describeLoRaWANV2NodeConfig(ctx context.Context, deviceID uuid
 	return json.Marshal(item)
 }
 
-// refreshLoRaWANV2TemplateSemantics is deliberately called only by an explicit
-// configuration reconcile. Editing a template never mutates existing devices.
-func (s *Service) refreshLoRaWANV2TemplateSemantics(ctx context.Context, deviceID uuid.UUID) error {
-	rows, err := s.DB.Query(ctx, `SELECT DISTINCT ON (node_index) id,template_instances FROM lorawan_v2_node_config_snapshots WHERE device_id=$1 AND jsonb_array_length(template_instances)>0 ORDER BY node_index,created_at DESC`, deviceID)
-	if err != nil {
-		return apperr.Wrap(apperr.KindInternal, "list lorawan_v2 template snapshots", err)
-	}
-	type update struct {
-		id      uuid.UUID
-		metrics []loraWANV2MetricSemantic
-	}
-	type snapshot struct {
-		id        uuid.UUID
-		instances []map[string]any
-	}
-	snapshots := []snapshot{}
-	updates := []update{}
-	for rows.Next() {
-		var id uuid.UUID
-		var raw []byte
-		if err := rows.Scan(&id, &raw); err != nil {
-			return apperr.Wrap(apperr.KindInternal, "scan lorawan_v2 template snapshot", err)
-		}
-		var instances []map[string]any
-		if json.Unmarshal(raw, &instances) != nil {
-			continue
-		}
-		snapshots = append(snapshots, snapshot{id: id, instances: instances})
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return apperr.Wrap(apperr.KindInternal, "read lorawan_v2 template snapshots", err)
-	}
-	rows.Close()
-	for _, snapshot := range snapshots {
-		metrics := []loraWANV2MetricSemantic{}
-		valid := true
-		for _, instance := range snapshot.instances {
-			templateID := int64(numberValue(instance["template_id"]))
-			template, loadErr := s.GetSensorTemplate(ctx, templateID)
-			if loadErr != nil || template.Variants["lorawan_v2"] == nil {
-				valid = false
-				break
-			}
-			for _, metric := range template.Metrics {
-				metrics = append(metrics, loraWANV2MetricSemantic{StandardCode: metric.StandardCode, Key: metric.Key, Name: metric.Name, Type: metric.Type, Unit: metric.Unit})
-			}
-		}
-		if valid {
-			updates = append(updates, update{id: snapshot.id, metrics: metrics})
-		}
-	}
-	for _, item := range updates {
-		raw, _ := json.Marshal(item.metrics)
-		if _, err := s.DB.Exec(ctx, `UPDATE lorawan_v2_node_config_snapshots SET metrics_json=$2 WHERE id=$1`, item.id, raw); err != nil {
-			return apperr.Wrap(apperr.KindInternal, "refresh lorawan_v2 template snapshot", err)
-		}
-	}
-	return nil
-}
 func (s *Service) matchLoRaWANV2TemplateSequence(ctx context.Context, content []any) ([]map[string]any, []loraWANV2MetricSemantic, bool) {
 	rows, err := s.DB.Query(ctx, `SELECT t.id,t.sensor_type,t.metrics,v.config FROM sensor_template_variants v JOIN sensor_templates t ON t.id=v.template_id WHERE v.source_family='lorawan_v2' AND v.status='active' AND t.status='active' ORDER BY t.id`)
 	if err != nil {

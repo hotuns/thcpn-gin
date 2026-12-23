@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { PositionEditorProps } from "./sensor-positions";
 import { Alert, Form, Input, Select, Tabs } from "@thcpn/admin-ui";
 import type { JsonRecord, SensorTemplate } from "@thcpn/api";
 import { LoRaProtocolFields, attachMetricInfo, buildLoRaContent, collectMetricInfo, splitLoRaContent, type LoRaVisualItem } from "./lora-protocol-fields";
@@ -22,7 +23,8 @@ export function serializeNodeSensorDraft(items: LoRaVisualItem[]) {
   };
 }
 
-export function NodeSensorEditor({ contentJSON, metricsJSON, templates, onChange }: {
+export function NodeSensorEditor({ contentJSON, metricsJSON, templates, positions, onChange }: {
+  positions: PositionEditorProps;
   contentJSON: string; metricsJSON: string; templates: SensorTemplate[];
   onChange: (content: string, metrics: string) => void;
 }) {
@@ -74,7 +76,7 @@ export function NodeSensorEditor({ contentJSON, metricsJSON, templates, onChange
       }
       setMode(next);
     }} items={[
-      { key: "visual", label: "可视化编辑", children: <LoRaProtocolFields /> },
+      { key: "visual", label: "可视化编辑", children: <LoRaProtocolFields positions={positions} /> },
       { key: "json", label: "JSON 编辑", children: <>
         <Form.Item label="数据指标 JSON" extra="每项包含 key、name，可配置 type、unit、min、max。"><Input.TextArea className="mono" rows={12} spellCheck={false} value={metricsJSON} onChange={event => onChange(contentJSON, event.target.value)} /></Form.Item>
         <Form.Item label="LoRaWAN V2 原生配置" extra="ad / 485 / sdi / iic 协议数组。"><Input.TextArea className="mono" rows={12} spellCheck={false} value={contentJSON} onChange={event => onChange(event.target.value, metricsJSON)} /></Form.Item>

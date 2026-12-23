@@ -8,7 +8,8 @@ import { validateSensorWaitTime } from "./sensor-config-wait-time";
 import { useLocale } from "@thcpn/i18n";
 import { describeNodeTimeSchedule, parseNodeTimeSchedule } from "@thcpn/api";
 import { NodeSensorEditor, readNodeSensorDraft, serializeNodeSensorDraft } from './node-sensor-editor';
-import { sensorConfigTargets, submitNodeConfigBatch, type NodeConfigResult } from "./node-config-batch";
+import { sensorConfigTargets, submitNodeConfigBatch, verifyNodeConfigTargets, type NodeConfigResult } from "./node-config-batch";
+import { checkPositionKeys, savePositions, type PositionDraft } from "./sensor-positions";
 import { AdminNodeLocationEditor } from "./node-location-editor";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -103,10 +104,14 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
   const [sensorMetricsJSON, setSensorMetricsJSON] = useState("[]");
 
   const [sensorDirty, setSensorDirty] = useState(false);
+  const [positions, setPositions] = useState<{ node: number; sn?: string; drafts: PositionDraft[] }>();
+  const positionDrafts = positions?.node === node ? positions.drafts : [];
+  const currentNode = nodes.data?.items.find(item => item.bound && item.target.kind === "gateway_node" && item.target.node_index === node);
   const [sensorWaitTime,setSensorWaitTime]=useState<number|null>(0);
   const [loadedSensorConfig, setLoadedSensorConfig] = useState<{ node: number; key: string; content: string; metrics: string; waitTime: number } | null>(null);
   useEffect(() => {
     setLoadedSensorConfig(null);
+    setPositions(undefined);
     setSensorJSON("[]");
     setSensorMetricsJSON("[]");
     setSensorWaitTime(0);
@@ -208,7 +213,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
     nodes.error ?? gateways.error ?? sensors.error ?? latest.error;
   const [needsRecovery, setNeedsRecovery] = useState(false);
   useEffect(() => {
-    if (!latest.data || sensorDirty) return;
+    if (!latest.data || sensorDirty || (positionDrafts.length && loadedSensorConfig?.node === node)) return;
     const current = payload(latest.data);
     const content = Array.isArray(current.content) ? current.content : [];
     const metrics = Array.isArray(current.metrics) ? current.metrics : [];
@@ -223,7 +228,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
     setSensorWaitTime(waitTime);
 
     setSensorDirty(false);
-  }, [latest.data, loadedSensorConfig?.key, node, sensorDirty]);
+  }, [latest.data, loadedSensorConfig?.key, loadedSensorConfig?.node, node, sensorDirty, positionDrafts.length]);
   const canSaveSensor = !busy && latest.isSuccess && loadedSensorConfig?.node === node && configTargets.length > 0;
   const buildSensorRequest = () => {
     const content = parseArray(sensorJSON);
@@ -255,6 +260,34 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       setFeedback(
         `${detail.message}${detail.requestId ? ` · request id ${detail.requestId}` : ""}`,
       );
+    } finally {
+      setBusy("");
+    }
+  };
+  const persistPositions = async () => {
+    const current = await verifyNodeConfigTargets(deviceId, [node], bindings);
+    const target = current.find(x => x.bound && x.target.kind === "gateway_node" && x.target.node_index === node);
+    if (!target || target.node_sn !== positions?.sn) throw new Error("节点绑定已变化，请刷新后核对观测位置");
+    await savePositions(deviceId, positionDrafts, target.streams ?? []);
+    setPositions(undefined);
+    await Promise.all([
+      queryClient.invalidateQueries({queryKey: ["admin", "stream-observations"]}),
+      queryClient.invalidateQueries({queryKey: ["admin", "device", deviceId, "streams"]}),
+    ]);
+  };
+  const savePositionsOnly = async () => {
+    if (busy) return;
+    setBusy("sensor");
+    setFeedback("");
+    setConfigResults([]);
+    try {
+      await persistPositions();
+      await nodes.refetch();
+      setSensorDirty(false);
+      setFeedback(`已更新当前节点 ${positionDrafts.length} 项观测位置，未下发配置。`);
+    } catch (error) {
+      setFeedback("观测位置未保存。" + formatApiError(error).message);
+      await nodes.refetch();
     } finally {
       setBusy("");
     }
@@ -293,16 +326,33 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
             queryClient.invalidateQueries({queryKey: ["admin",deviceId,item.node,key]}))));
           return;
         }
+        if (positionDrafts.length) {
+          if (results.find(item => item.node === node)?.status === "synced") {
+            try {
+              await persistPositions();
+              setFeedback(value => value + "已保存当前节点的观测位置。");
+            } catch (error) {
+              setFeedback(value => value + "当前节点配置已保存，观测位置未保存。" + formatApiError(error).message + "。请核对后仅重试位置。");
+            }
+          } else {
+            setFeedback(value => value + "当前节点尚未同步，观测位置未保存。");
+          }
+        }
         for (const item of results) {
           if (item.source === "accepted") void queryClient.invalidateQueries({ queryKey: ["admin",deviceId,item.node,"sensor-configs"] });
           void queryClient.invalidateQueries({ queryKey: ["admin",deviceId,item.node,"sensor-config-latest"] });
         }
-        await Promise.all([
+        const [, latestResult] = await Promise.all([
           sensors.refetch(),
           latest.refetch(),
           nodes.refetch(),
         ]);
-        if (results.find(item => item.node === node)?.status !== "failed") setSensorDirty(false);
+        const currentStatus = results.find(item => item.node === node)?.status;
+        if (currentStatus !== "failed") {
+          // A failed metadata write can be retried without resubmitting the accepted protocol.
+          if (positionDrafts.length && currentStatus === "synced" && latestResult.isSuccess) setLoadedSensorConfig(null);
+          setSensorDirty(false);
+        }
         return;
       }
       const state = result.write_state as JsonRecord | undefined;
@@ -331,6 +381,22 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
   const confirmSensorSave = async () => {
     if (!canSaveSensor) return;
     try {
+      if (positionDrafts.length) {
+        if (!currentNode || positions?.sn !== currentNode.node_sn) throw new Error("节点绑定已变化，请刷新后核对观测位置");
+        const items = readNodeSensorDraft(sensorJSON, sensorMetricsJSON);
+        checkPositionKeys(positionDrafts, items.flatMap(item => (item.mappings ?? []).map(m => m.key ?? "")));
+        if (loadedSensorConfig?.waitTime === sensorWaitTime && loadedSensorConfig.content === canonicalJSON(parseArray(sensorJSON))
+          && loadedSensorConfig.metrics === canonicalJSON(parseArray(sensorMetricsJSON))) {
+          if (configTargets.length > 1) {
+            modal.confirm({
+              title: "仅保存当前节点的观测位置？",
+              content: "协议与指标未修改，本次不会向其他节点复制配置或位置。",
+              okText: "仅保存位置", cancelText: "取消", onOk: savePositionsOnly,
+            });
+          } else await savePositionsOnly();
+          return;
+        }
+      }
       await sensorForm.validateFields();
       const request = buildSensorRequest();
       const metricsOnly = request.mode === "metrics";
@@ -344,7 +410,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       }
       modal.confirm({
         title: multiple ? "确认同时应用到其他节点？" : `保存节点 ${node} 的传感器配置？`,
-        content: <div><p>{description}</p>{multiple ? <ul>{configTargets.map(index => <li key={index}>{sensorNodeOptions.find(item => item.value === index)?.label ?? `节点 ${index}`}</li>)}</ul> : null}</div>,
+        content: <div><p>{description}</p>{positionDrafts.length > 0 && <p>观测位置仅保存到当前节点，其他节点保留各自的位置。</p>}{multiple ? <ul>{configTargets.map(index => <li key={index}>{sensorNodeOptions.find(item => item.value === index)?.label ?? `节点 ${index}`}</li>)}</ul> : null}</div>,
         okText: multiple ? `应用到 ${configTargets.length} 个节点` : "确认保存",
         cancelText: "取消",
         autoFocusButton: "cancel",
@@ -490,7 +556,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                           label: nodeOptionLabel(item),
                         }))}
                       onChange={(next) => {
-                        if (sensorDirty || timeContent) {
+                        if (sensorDirty || positionDrafts.length || timeContent) {
                           modal.confirm({
                             title: "切换节点？",
                             content: "切换节点将清除未提交的编辑，是否继续？",
@@ -535,7 +601,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                                 </strong>
                               </div>
                               <div>
-                                <small>已配置传感器</small>
+                                <small>配置时使用的模板</small>
                                 <div className="lora-current-tags">
                                   {instances.length ? (
                                     instances.map((item, index) => (
@@ -546,7 +612,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                                       </Tag>
                                     ))
                                   ) : (
-                                    <em>未关联模板</em>
+                                    <em>无模板记录</em>
                                   )}
                                 </div>
                               </div>
@@ -575,7 +641,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                   <div className="lora-config-step"><span className="lora-config-step-number">2</span><div><strong>编辑配置草稿</strong><span>协议和指标在同一表单编辑；可选择将同一份配置应用到其他节点。</span></div></div>
                   <LoRaWANV2SensorConfigCopy key={`sensor-copy-${deviceId}-${node}`} deviceId={deviceId} node={node}
                     disabled={!canSaveSensor}
-                    onCopy={draft => { setSensorJSON(draft.content); setSensorMetricsJSON(draft.metrics); setSensorWaitTime(draft.waitTime); setSensorDirty(true); setConfigResults([]); }} />
+                    onCopy={draft => { setPositions(undefined); setSensorJSON(draft.content); setSensorMetricsJSON(draft.metrics); setSensorWaitTime(draft.waitTime); setSensorDirty(true); setConfigResults([]); }} />
                   <Form form={sensorForm} layout="vertical" disabled={!canSaveSensor} onValuesChange={(_, values) => {
                     const draft = serializeNodeSensorDraft(values.lora_items ?? []);
                     // The visual editor normalizes the protocol. Preserve its original JSON when only labels or other platform fields change.
@@ -584,11 +650,18 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                     setSensorMetricsJSON(draft.metrics);
                     setSensorDirty(true);
                   }}>
-                    <NodeSensorEditor key={node} contentJSON={sensorJSON} metricsJSON={sensorMetricsJSON} templates={loraTemplates} onChange={(content, metrics) => {setSensorJSON(content); setSensorMetricsJSON(metrics); setSensorDirty(true);}} />
+                    <NodeSensorEditor key={node} positions={{
+                      streams: currentNode?.streams ?? [], drafts: positionDrafts,
+                      onChange: drafts => setPositions({node, sn: positions?.drafts.length ? positions.sn : currentNode?.node_sn, drafts}),
+                    }} contentJSON={sensorJSON} metricsJSON={sensorMetricsJSON} templates={loraTemplates} onChange={(content, metrics) => {setSensorJSON(content); setSensorMetricsJSON(metrics); setSensorDirty(true);}} />
                     <Form.Item label="等待时间（wait_time）" required extra="单位：秒，范围 0–65535。只修改平台指标时，保留各节点原有等待时间。">
                       <InputNumber aria-label="等待时间（秒）" min={0} max={65535} precision={0} step={1} value={sensorWaitTime} onChange={value=>{setSensorWaitTime(value);setSensorDirty(true);}} addonAfter="秒" style={{width:240,maxWidth:"100%"}} />
                     </Form.Item>
                     <div className="lora-config-step"><span className="lora-config-step-number">3</span><div><strong>保存配置</strong><span>只有协议配置或等待时间变化才会下发。</span></div></div>
+                    {positionDrafts.length > 0 && <Space wrap>
+                      <span>当前节点有 {positionDrafts.length} 项观测位置待保存</span>
+                      <Button type="link" onClick={() => setPositions(undefined)}>撤销位置修改</Button>
+                    </Space>}
                     {targetPicker}
                     <Button type="primary" disabled={!canSaveSensor} loading={busy === "sensor"} onClick={() => void confirmSensorSave()}>保存配置</Button>
                   </Form>
@@ -612,7 +685,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                       options={sensorNodeOptions}
                       disabled={Boolean(busy)}
                       onChange={(next) => {
-                        if (sensorDirty || timeContent) {
+                        if (sensorDirty || positionDrafts.length || timeContent) {
                           modal.confirm({
                             title: "切换节点？",
                             content: "切换节点将清除未提交的编辑，是否继续？",

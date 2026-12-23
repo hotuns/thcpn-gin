@@ -29,7 +29,7 @@ export function StandardSelect({ value, onChange, onPick, placeholder = "选择�
 
 export function PositionFields({ prefix = [] }: { prefix?: (string | number)[] }) {
   return <Space wrap>
-    <Form.Item label="测量位置" name={[...prefix, "position"]}><Input placeholder="如板后" maxLength={100} /></Form.Item>
+    <Form.Item label="观测位置" name={[...prefix, "position"]}><Input placeholder="如板后" maxLength={100} /></Form.Item>
     <Form.Item label="深度 (cm)" name={[...prefix, "depth_cm"]}><InputNumber min={0} max={1000000} /></Form.Item>
     <Form.Item label="高度 (cm)" name={[...prefix, "height_cm"]}><InputNumber min={0} max={1000000} /></Form.Item>
   </Space>;

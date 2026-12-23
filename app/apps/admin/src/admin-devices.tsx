@@ -1,5 +1,7 @@
 import { isDerivedCapability as automatic } from "@thcpn/api";
 import { channelIdentity, saveChannelDrafts, type ChannelDraft } from "./channel-config";
+import { sensorMetrics } from "./thcpn-config-model";
+import { checkPositionKeys, savePositions, type PositionDraft } from "./sensor-positions";
 import { ImageChannels } from "./admin-image-channels";
 import { DeviceAbilities } from "./admin-image-types";
 import { AdminSIMUsage } from "./admin-sim-usage";
@@ -398,7 +400,7 @@ export function AdminDevicesPage() {
       setDetail(response);
       if (kind === "config") {
         const configuration = configFieldsFromDetail(response);
-        form.setFieldsValue({ ...configuration, platform_images: [], platform_observations: [], original_data: configuration.data_json });
+        form.setFieldsValue({ ...configuration, platform_images: [], platform_observations: [], platform_positions: [], original_data: configuration.data_json });
       }
     } catch (error) {
       showError(error);
@@ -452,38 +454,61 @@ export function AdminDevicesPage() {
           capabilities: [...(Array.isArray(selected?.capabilities)?selected.capabilities.filter(automatic):[]),...(fields.capabilities ?? [])],
         });
       if (mode === "config") {
-        const review = prepareDeviceConfigSave(String(selected?.source_family ?? ""), fields as DeviceConfigFields, (detail ?? {}) as JsonRecord);
-        if (selected?.source_family === "thcpn") {
-          const observations: JsonRecord[] = form.getFieldValue("platform_observations") ?? [];
-          if (observations.length) {
-            review.payload.observations = observations;
-            review.changes.push(`登记 ${observations.length} 条观测资料，仅平台生效`);
-          }
+        const thcpn = selected?.source_family === "thcpn";
+        // Advanced JSON fields may never have mounted while editing visually.
+        const config: DeviceConfigFields = thcpn ? form.getFieldsValue(true) : fields;
+        const drafts: ChannelDraft[] = thcpn ? form.getFieldValue("platform_images") ?? [] : [];
+        const positions: PositionDraft[] = thcpn ? form.getFieldValue("platform_positions") ?? [] : [];
+        const observations: JsonRecord[] = thcpn ? form.getFieldValue("platform_observations") ?? [] : [];
+        const native = thcpn ? parseDeviceConfig(config) : undefined;
+        const unchanged = native && JSON.stringify(native) === JSON.stringify(parseDeviceConfig(configFieldsFromDetail(detail as JsonRecord)));
+        const platformOnly = !!unchanged && (drafts.length > 0 || positions.length > 0);
+        const review: ConfigSaveReview = platformOnly && native
+          ? {payload: native, changes: [], warnings: [], destructive: false}
+          : prepareDeviceConfigSave(String(selected?.source_family ?? ""), config, (detail ?? {}) as JsonRecord);
+        if (positions.length) {
+          checkPositionKeys(positions, (review.payload.data_json as JsonRecord[]).flatMap(sensorMetrics).map(m => String(m.key)));
+          review.changes.push(`更新 ${positions.length} 项观测位置，仅平台生效`);
         }
-        const drafts:ChannelDraft[]=selected?.source_family==="thcpn" ? form.getFieldValue("platform_images")??[] : [];
+        if (observations.length && !platformOnly) {
+          review.payload.observations = observations;
+          if (observations.some(x => x.standard_code)) review.changes.push("登记新指标的标准关联，仅平台生效");
+        }
         const images=review.payload.image_json as JsonRecord[];
         if(drafts.some(d=>!images.some(i=>{const x=channelIdentity(i);return x.code===d.code&&x.name===d.name}))){
           form.setFieldValue("platform_images",drafts.filter(d=>images.some(i=>{const x=channelIdentity(i);return x.code===d.code&&x.name===d.name})));
           throw new Error("通道已删除或改名，已移除不再匹配的分类草稿，请核对后保存");
         }
-        const onlyTypes=drafts.length>0 && JSON.stringify(review.payload)===JSON.stringify(parseDeviceConfig(configFieldsFromDetail(detail as JsonRecord)));
         if(drafts.length) review.changes.push(`登记 ${drafts.length} 个通道的影像类型，仅平台生效`);
-        const confirmed = await confirmConfigSave(review,onlyTypes);
+        const confirmed = await confirmConfigSave(review,platformOnly);
         if (!confirmed) { setBusy(false); return; }
-        const response:JsonRecord = onlyTypes ? {device_id:id,write_state:{source:"unchanged"}} : await api.admin.updateDeviceConfig(id, review.payload);
+        const response:JsonRecord = platformOnly ? {device_id:id,write_state:{source:"unchanged"}} : await api.admin.updateDeviceConfig(id, review.payload);
         const synced=(response.write_state as JsonRecord|undefined)?.platform!=="failed";
+        let positionResult = "";
+        // Defaults for new keys go through the source write's recovery path. Existing rows require revision checks.
+        const updates = platformOnly ? positions : positions.filter(d => d.base);
+        if (updates.length) {
+          if (!synced) positionResult = "平台同步失败，原指标的位置未修改。恢复同步后请重新设置。";
+          else try {
+            await savePositions(id, updates);
+          } catch (error) {
+            const reason = formatApiError(error).message;
+            if (platformOnly) throw new Error("观测位置未保存。" + reason);
+            positionResult = "设备配置已保存，原指标的位置未修改。" + reason;
+          }
+        }
         let imageResult="";
         if(drafts.length){
           if(!synced) imageResult="同步失败，未登记影像类型，请恢复同步后在图片通道中设置";
           else try{
             await saveChannelDrafts(id,drafts);
           }catch(error){
-            if(onlyTypes)throw error;
-            imageResult="设备配置已保存，影像类型未保存。"+(error instanceof Error?error.message:"请在图片通道中重新设置");
+            if(platformOnly && !updates.length) throw error;
+            imageResult=(platformOnly ? "观测位置已保存，影像类型未保存。" : "设备配置已保存，影像类型未保存。")+(error instanceof Error?error.message:"请在图片通道中重新设置");
           }
         }
-        setConfigResult({deviceName:value(selected?.name,id), response:{...response,imageResult}});
-        await Promise.all([queryClient.invalidateQueries({queryKey:["admin","image-channels"]}),queryClient.invalidateQueries({queryKey:["admin","device",id]})]);
+        setConfigResult({deviceName:value(selected?.name,id), response:{...response,imageResult,positionResult}});
+        await Promise.all([queryClient.invalidateQueries({queryKey:["admin","stream-observations"]}),queryClient.invalidateQueries({queryKey:["admin","image-channels"]}),queryClient.invalidateQueries({queryKey:["admin","device",id]})]);
       }
       if (mode === "camera") await api.admin.createCamera(fields);
       if (mode === "create-device") {
@@ -868,17 +893,17 @@ type DetailQueryProps = {
   error: unknown;
 };
 
-function confirmConfigSave(review: ConfigSaveReview,onlyTypes=false) {
+function confirmConfigSave(review: ConfigSaveReview,platformOnly=false) {
   return new Promise<boolean>((resolve) => {
     let settled = false;
     const finish = (value: boolean) => { if (!settled) { settled = true; resolve(value); } };
     getAdminModal().confirm({
-      title: onlyTypes ? "仅保存平台影像类型？" : "保存设备配置？",
+      title: platformOnly ? "仅保存平台资料？" : "保存设备配置？",
       width: 560,
       okText: "确认保存",
       cancelText: "继续编辑",
       okButtonProps: { danger: review.destructive },
-      content: <div className="config-save-summary"><p>{review.changes.length ? review.changes.join("；") : "将核对当前源端配置"}</p>{review.warnings.length ? <Alert type="warning" showIcon title="配置提示" description={review.warnings.join("；")} /> : null}{!onlyTypes && <p>只有原生配置变化才会写入数据源。源端保存不代表设备已经应用。</p>}</div>,
+      content: <div className="config-save-summary"><p>{review.changes.length ? review.changes.join("；") : "将核对当前源端配置"}</p>{review.warnings.length ? <Alert type="warning" showIcon title="配置提示" description={review.warnings.join("；")} /> : null}{!platformOnly && <p>只有原生配置变化才会写入数据源。源端保存不代表设备已经应用。</p>}</div>,
       onOk: () => finish(true),
       onCancel: () => finish(false),
       afterClose: () => finish(false),
@@ -1391,7 +1416,7 @@ function DeviceForm({
           type="info"
           showIcon
           title="设备配置编辑"
-          description="保存会在对应数据源创建配置版本，并刷新平台配置；数据通道按来源规则同步。未知厂商字段会原样保留。"
+          description="仅修改观测位置或影像类型时只更新平台资料。原生配置变化才会提交至数据源。"
         />
         <ConfigCopyPicker key={deviceId} targetDeviceId={deviceId} configKind="设备完整配置"
           disabled={busy || !(Number(configVersion) > 0)}
@@ -1400,7 +1425,7 @@ function DeviceForm({
             const draft = copiedDeviceConfigFields(detail);
             return { draft, summary: `源端配置版本 ${String((detail.latest_config as JsonRecord).id)} · 数据、图片和控制配置`, preview: JSON.stringify({ data_json: JSON.parse(draft.data_json), image_json: JSON.parse(draft.image_json), control_json: JSON.parse(draft.control_json) }, null, 2) };
           }}
-          onCopy={draft => form.setFieldsValue(draft)} />
+          onCopy={draft => form.setFieldsValue({ ...draft, platform_positions: [], platform_observations: [], platform_images: [] })} />
         <DeviceConfigEditor sourceFamily={String(devices.find(device => device.id === deviceId)?.source_family ?? "")} deviceId={deviceId} form={form} />
       </>
     );
@@ -1677,6 +1702,7 @@ function ConfigApplyResult({
           </Button>
         </Space>
       </div>
+      {Boolean(response.positionResult) && <Alert type="warning" title={String(response.positionResult)}/>}
       {Boolean(response.imageResult) && <Alert type="warning" title={String(response.imageResult)}/>}
       {recoveryError && <div role="alert">{recoveryError}</div>}
       {!unchanged && <div className="sync-result-metrics">

@@ -12,9 +12,7 @@ func (s *Service) ReconcileConfig(ctx context.Context, id, actor uuid.UUID) (pla
 	if err != nil {
 		return platform.UpdateDeviceConfigResult{}, err
 	}
-	if err := s.refreshLoRaWANV2TemplateSemantics(ctx, id); err != nil {
-		return platform.UpdateDeviceConfigResult{}, err
-	}
+	// Reconcile the saved configuration. A template is only a preset at creation time.
 	if _, err := s.SyncLoRaWANV2Gateway(ctx, SyncLoRaWANV2GatewayInput{DataSourceID: ref.DataSourceID, GatewaySN: ref.GatewaySN, ActorUserID: actor}); err != nil {
 		return platform.UpdateDeviceConfigResult{}, err
 	}

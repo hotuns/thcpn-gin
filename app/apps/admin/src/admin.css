@@ -332,6 +332,16 @@
 .visual-config-toolbar > div > span, .visual-subsection-head > div > span { color: var(--muted); font-size: var(--font-size-caption); }
 .visual-config-section > .ant-empty { margin-top: 92px; }
 .sensor-metric-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.sensor-positions { min-width: 0; margin: 8px 0 16px; padding: 12px; border: 1px solid var(--soft-line); border-radius: 8px; }
+.sensor-positions-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.sensor-positions-scroll { overflow-x: auto; }
+.sensor-positions-grid { display: grid; grid-template-columns: minmax(140px, 1.5fr) minmax(130px, 2fr) repeat(2, minmax(100px, 1fr)); gap: 8px 12px; align-items: center; }
+.sensor-positions-row { display: contents; }
+.sensor-positions-row > span:first-child { overflow-wrap: anywhere; }
+.sensor-positions-grid > span { color: var(--muted); font-size: var(--font-size-caption); }
+.sensor-positions-grid .ant-input-number { width: 100%; min-width: 0; }
+.sensor-positions-bulk { grid-template-columns: 1.4fr 1fr 1fr; margin: 16px 0; }
+.sensor-positions-bulk > * { min-width: 0; }
 .sensor-metric-tags > span { margin-right: 3px; color: var(--muted); font-size: var(--font-size-caption); }
 .sensor-catalog-toolbar { display: grid; grid-template-columns: minmax(280px,1fr) 150px 170px; gap: 8px; margin-bottom: 12px; }
 .config-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }

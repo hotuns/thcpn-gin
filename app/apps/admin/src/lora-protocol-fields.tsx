@@ -2,6 +2,9 @@ import { Alert, Button, Form, Input, InputNumber, Select, Space } from '@thcpn/a
 import { ChevronUp, ChevronDown, Trash2, Plus } from 'lucide-react';
 import { CommandEditor } from "./sensor-address";
 import { StandardSelect } from "./standard-fields";
+import { SensorPositions, type PositionEditorProps } from "./sensor-positions";
+
+const reserved = new Set(["rssi", "snr", "battery", "sd_card_rate", "longitude", "latitude", "altitude"]);
 type JsonObject = Record<string, unknown>;
 export type LoRaVisualItem = {
   kind: "ad" | "485" | "sdi" | "iic";
@@ -125,7 +128,7 @@ export function buildLoRaContent(items: LoRaVisualItem[]): unknown[] {
 }
 
 
-export function LoRaProtocolFields({ template = false }: { template?: boolean }) { return (<Form.Item noStyle shouldUpdate>
+export function LoRaProtocolFields({ template = false, positions }: { template?: boolean; positions?: PositionEditorProps }) { return (<Form.Item noStyle shouldUpdate>
                                   {({ getFieldValue }) => {
                                     return (
                                       <Form.List name="lora_items">
@@ -318,6 +321,10 @@ export function LoRaProtocolFields({ template = false }: { template?: boolean })
                                                       </>
                                                     ) : null}
                                                   </div>
+                                                  {kind && !template && positions && <SensorPositions {...positions}
+                                                    metrics={((getFieldValue(["lora_items", field.name, "mappings"]) as LoRaVisualItem["mappings"]) ?? [])
+                                                      .map(m => ({key: m?.key ?? "", name: String(m?.info?.name ?? "")}))
+                                                      .filter(m => !reserved.has(m.key))} />}
                                                   {kind ? (
                                                     <Form.List
                                                       name={[
