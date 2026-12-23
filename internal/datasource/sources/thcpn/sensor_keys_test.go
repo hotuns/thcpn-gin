@@ -212,7 +212,7 @@ func TestTHCPNMetadataStaysLocalAndPreservesHistory(t *testing.T) {
 	if _, err := f.svc.UpdateDeviceConfig(ctx, in); apperr.KindOf(err) != apperr.KindInvalidArgument {
 		t.Fatal(err)
 	}
-	data := `[{"params":{"command":"010300000002C40B","contents":[{"key":"key1","info":{"name":"板后土壤水分","unit":"%"}}]}}]`
+	data := `[{"port":"485","sensor":"modbusrtu","port_num":3,"params":{"command":"010300000002C40B","wait_time":0,"contents":[{"key":"key1","info":{"name":"板后土壤水分","unit":"%"}}]}}]`
 	in.DataJSON = json.RawMessage(data)
 	in.Observations = []standardmetric.Default{{Key: "key1", Details: standardmetric.Details{Code: "soil_water", Position: "板后", Depth: &depth}}}
 	saved, err := f.svc.UpdateDeviceConfig(ctx, in)

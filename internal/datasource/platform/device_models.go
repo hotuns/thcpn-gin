@@ -31,19 +31,23 @@ type DeviceConfig struct {
 }
 type DeviceConfigDetail struct {
 	// Only the editor sees the metadata overlay. The source config and snapshot stay native.
-	EditableDataJSON json.RawMessage       `json:"editable_data_json,omitempty"`
-	MetadataRevision *int64                `json:"metadata_revision,omitempty"`
-	DeviceID         uuid.UUID             `json:"device_id"`
-	DataSourceID     uuid.UUID             `json:"data_source_id"`
-	ExternalDeviceID int64                 `json:"external_device_id"`
-	LatestConfig     DeviceConfig          `json:"latest_config"`
-	LatestSnapshot   *DeviceConfigSnapshot `json:"latest_snapshot,omitempty"`
+	EditableDataJSON  json.RawMessage       `json:"editable_data_json,omitempty"`
+	EditableImageJSON json.RawMessage       `json:"editable_image_json,omitempty"`
+	MetadataRevision  *int64                `json:"metadata_revision,omitempty"`
+	DeviceID          uuid.UUID             `json:"device_id"`
+	DataSourceID      uuid.UUID             `json:"data_source_id"`
+	ExternalDeviceID  int64                 `json:"external_device_id"`
+	LatestConfig      DeviceConfig          `json:"latest_config"`
+	LatestSnapshot    *DeviceConfigSnapshot `json:"latest_snapshot,omitempty"`
 }
 
 func (d DeviceConfigDetail) EditableConfig() DeviceConfig {
 	config := d.LatestConfig
 	if len(d.EditableDataJSON) > 0 {
 		config.DataJSON = d.EditableDataJSON
+	}
+	if len(d.EditableImageJSON) > 0 {
+		config.ImageJSON = d.EditableImageJSON
 	}
 	return config
 }

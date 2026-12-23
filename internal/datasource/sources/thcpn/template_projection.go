@@ -2,6 +2,9 @@ package thcpn
 
 import (
 	"maps"
+	"strings"
+
+	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/datasource/platform"
 )
 
@@ -30,18 +33,10 @@ func protocolParams(params map[string]any) map[string]any {
 }
 
 func ProjectTemplate(item platform.SensorTemplate, _ *string) map[string]any {
-	entry := map[string]any{"params": protocolParams(item.Params)}
-	if item.Port != "" {
-		entry["port"] = item.Port
+	return map[string]any{
+		"port": item.Port, "sensor": item.Driver, "port_num": item.PortNum,
+		"params": protocolParams(item.Params),
 	}
-	if item.Driver != "" {
-		entry["sensor"] = item.Driver
-	}
-	// Port zero is valid, but a params-only template also defaults to zero in storage.
-	if item.PortNum != 0 || item.Port != "" || item.Driver != "" {
-		entry["port_num"] = item.PortNum
-	}
-	return entry
 }
 
 // Preserve legacy labels when a client only supplied a partial metrics list.
@@ -86,7 +81,15 @@ func templateMetrics(input platform.SensorTemplateWriteInput) []map[string]any {
 }
 
 // Split after validation so old clients may keep sending combined contents.
-func SplitTemplate(input *platform.SensorTemplateWriteInput) {
+func SplitTemplate(input *platform.SensorTemplateWriteInput) error {
+	input.Port = strings.TrimSpace(input.Port)
+	input.Driver = strings.TrimSpace(input.Driver)
+	if input.Port == "" || input.Driver == "" || input.PortNum < 0 {
+		return apperr.New(apperr.KindInvalidArgument, "THCPN 模板须填写接口、驱动和非负端口编号")
+	}
+	if len(platform.MetricMapsFromParams(input.Params)) == 0 {
+		return apperr.New(apperr.KindInvalidArgument, "THCPN 模板须配置至少一个上报 Key")
+	}
 	if input.PortNums == nil {
 		input.PortNums = []int{}
 	}
@@ -95,9 +98,12 @@ func SplitTemplate(input *platform.SensorTemplateWriteInput) {
 	input.Variants = maps.Clone(input.Variants)
 	variant := maps.Clone(input.Variants[platform.SourceFamilyTHCPN])
 	if variant != nil {
+		variant["port"], variant["driver"] = input.Port, input.Driver
+		variant["port_num"], variant["port_nums"] = input.PortNum, input.PortNums
 		variant["params"] = input.Params
 		input.Variants[platform.SourceFamilyTHCPN] = variant
 	}
+	return nil
 }
 func SourceTemplateVariant(input platform.SensorTemplateWriteInput) map[string]map[string]any {
 	return map[string]map[string]any{"thcpn": {"port": input.Port, "port_num": input.PortNum, "port_nums": input.PortNums, "driver": input.Driver, "params": input.Params}}

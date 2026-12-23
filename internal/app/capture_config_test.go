@@ -132,12 +132,18 @@ func TestWorkspaceCaptureConfigEditsOnlyReviewedFields(t *testing.T) {
 	if !strings.Contains(read, `"value":"Air temperature"`) || !strings.Contains(read, `"metadata_revision":1`) || !strings.Contains(read, `"platform_only":true`) {
 		t.Fatalf("platform label missing after camera edit: %s", read)
 	}
-	const rename = `{"expected_version":8,"expected_metadata_revision":1,"risk_confirmed":true,"changes":[{"section":"sensor","item_id":"1","metric":1,"fields":{"name":"气温","unit":"°C"}}]}`
+	const rename = `{"expected_version":8,"expected_metadata_revision":1,"risk_confirmed":true,"changes":[{"section":"sensor","item_id":"1","metric":1,"fields":{"name":"气温","unit":"°C"}},{"section":"camera","item_id":"channel:1","fields":{"name":"近景相机"}}]}`
 	saved = request(owner, http.MethodPatch, path, rename, http.StatusOK)
 	if !strings.Contains(saved, `"source":"unchanged"`) || !strings.Contains(saved, `"platform":"synced"`) || !strings.Contains(saved, `"device":"not_sent"`) {
 		t.Fatal(saved)
 	}
 	request(owner, http.MethodPatch, path, rename, http.StatusConflict)
+	if read := request(owner, http.MethodGet, path, "", http.StatusOK); !strings.Contains(read, `"value":"近景相机"`) {
+		t.Fatal("workspace camera name is missing after reload")
+	}
+	if err := mysql.QueryRowContext(ctx, "SELECT image FROM device_config WHERE id=8").Scan(&image); err != nil || !strings.Contains(image, "Near camera") || strings.Contains(image, "近景相机") {
+		t.Fatal("workspace camera name altered the source", err)
+	}
 	if err := mysql.QueryRowContext(ctx, "SELECT MAX(id) FROM device_config").Scan(&id); err != nil || id != 8 {
 		t.Fatal("workspace label change created a device version", id, err)
 	}

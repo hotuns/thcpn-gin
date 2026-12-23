@@ -27,11 +27,14 @@ SET name=COALESCE(sqlc.arg(labels)::jsonb->ds.code->>'name',ds.name),
     updated_at=now()
 FROM device_source_refs r
 WHERE r.id=sqlc.arg(source_ref_id) AND r.status='active' AND ds.device_id=r.device_id
-  AND sqlc.arg(labels)::jsonb ? ds.code AND ds.type='telemetry' AND ds.status='active'
+  AND sqlc.arg(labels)::jsonb ? ds.code AND ds.type=sqlc.arg(labels)::jsonb->ds.code->>'type' AND ds.status='active'
   AND EXISTS (SELECT 1 FROM data_stream_bindings b
       WHERE b.data_stream_id=ds.id AND b.data_source_id=r.data_source_id
-        AND b.adapter_code=r.adapter_code AND b.payload_type='columns' AND b.status='active'
-        AND b.adapter_config_json->>'json_key'=ds.code
+        AND b.adapter_code=r.adapter_code AND b.status='active'
+        AND ((ds.type='telemetry' AND b.payload_type='columns'
+              AND b.adapter_config_json->>'json_key'=sqlc.arg(labels)::jsonb->ds.code->>'key')
+          OR (ds.type='image' AND b.payload_type='media'
+              AND b.adapter_config_json->>'image_key'=sqlc.arg(labels)::jsonb->ds.code->>'key'))
         AND b.adapter_config_json->>'external_device_id'=r.external_key)
 RETURNING ds.id, ds.device_id, ds.code, ds.name, ds.type, ds.unit, ds.status, ds.created_by,
           ds.created_at, ds.updated_at, ds.created_by_type, ds.purpose;

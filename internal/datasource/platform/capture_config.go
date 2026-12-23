@@ -128,11 +128,15 @@ func (spec CaptureConfigSpec) Project(config DeviceConfig) (CaptureConfig, error
 // The patch itself still validates every target and field against the live data.
 func (spec CaptureConfigSpec) PlatformOnly(changes []CaptureConfigChange) bool {
 	for _, change := range changes {
-		if change.Section != "sensor" {
-			return false
-		}
 		rules := spec.Sensors
-		if change.Metric > 0 {
+		if change.Section == "camera" {
+			rules = spec.Cameras
+			if strings.HasPrefix(change.ItemID, "legacy:") {
+				rules = spec.LegacyCameras
+			}
+		} else if change.Section != "sensor" {
+			return false
+		} else if change.Metric > 0 {
 			rules = spec.Metrics
 		} else if strings.HasPrefix(change.ItemID, "legacy:") {
 			rules = spec.LegacySensors

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Collapse } from "antd";
+import { AutoComplete, Collapse } from "antd";
 import { connectionLabel, protocolLabel, readV1TemplateJSON, splitTemplateFields, templateFields } from "./thcpn-template";
 import { CommandEditor, MergeTemplates, parseRead } from "./sensor-address";
 import { StandardSelect } from "./standard-fields";
@@ -65,6 +65,13 @@ const initialValues = {
 };
 
 type JsonObject = Record<string, unknown>;
+
+const driverPorts: Record<string, string> = {
+  modbusrtu: "485", ad: "ad", rain: "uart", sdi12: "sdi", "li-720": "sdi", sht40: "i2c",
+  gmp343: "c_485", vaisala: "c_485", pe609: "c_485",
+  zog_th: "c_485", zog_wspd: "c_485", zog_wdir: "c_485", zog_irr: "c_485", zog_rain: "c_485", zog_pre: "c_485",
+};
+const driverOptions = Object.entries(driverPorts).map(([value, bus]) => ({ value, label: `${value} · ${bus}` }));
 
 export function v1ToV2Content(item: Pick<SensorTemplate, "port" | "params"> & { port_num?: number; metrics?: SensorTemplate["metrics"] }): unknown[] {
   const params = item.params as JsonObject;
@@ -566,17 +573,10 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
             <Input.TextArea rows={2} />
           </Form.Item>
           <div className="admin-form-grid">
-            {!isV2 && <Form.Item name="driver" label="设备驱动">
-              <Select options={[
-                { value: "", label: "不指定（仅采集参数）" },
-                { value: "modbusrtu", label: "Modbus RTU" },
-                { value: "sdi12", label: "SDI-12" },
-                { value: "ad", label: "模拟量 AD" },
-                ...(driver && !["modbusrtu", "sdi12", "ad"].includes(driver) ? [{value: driver, label: driver}] : []),
-              ]} onChange={value => {
-                form.setFieldValue("port", value === "modbusrtu" ? "485" : value === "sdi12" ? "sdi" : value);
-                if (!value) form.setFieldsValue({ port_num: 0, port_nums: [] });
-              }} />
+            {!isV2 && <Form.Item name="driver" label="设备驱动" rules={[{ required: true, whitespace: true }]}>
+              <AutoComplete options={driverOptions} placeholder="选择或输入驱动" allowClear
+                filterOption={(q, item) => String(item?.label).toLowerCase().includes(q.toLowerCase())}
+                onSelect={value => form.setFieldValue("port", driverPorts[value])} />
             </Form.Item>}
             <Form.Item name="status" label="状态">
               <Select
@@ -588,8 +588,8 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
             </Form.Item>
           </div>
           {!isV2 && <div className="config-form-grid">
-            <Form.Item name="port" label="接口类型"><Input placeholder="不指定" /></Form.Item>
-            <Form.Item name="port_num" label="默认端口编号"><InputNumber disabled={!port && !driver && !form.getFieldValue("port_num")} precision={0} style={{ width: "100%" }} /></Form.Item>
+            <Form.Item name="port" label="接口类型" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
+            <Form.Item name="port_num" label="默认端口编号" rules={[{ required: true }]}><InputNumber min={0} precision={0} style={{ width: "100%" }} /></Form.Item>
           </div>}
           <div className="sensor-template-params">
             <Tabs
@@ -604,7 +604,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                     <>
                       {!isV2 && <div className="config-form-grid">
                         <Form.Item name="command" label="设备采集命令" style={{gridColumn:"1 / -1"}}>
-                          <CommandEditor modbus={(!driver || String(driver).toLowerCase() === "modbusrtu") && (!port || port === "485")} />
+                          <CommandEditor modbus={String(driver).toLowerCase() === "modbusrtu" && port === "485"} />
                         </Form.Item>
                         <Form.Item name="wait_time" label="等待时间">
                           <InputNumber min={0} style={{ width: "100%" }} />
@@ -695,7 +695,6 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                                 add({
                                   key: "",
                                   info: { name: "", unit: "" },
-                                  decode: "",
                                 })
                               }
                             >

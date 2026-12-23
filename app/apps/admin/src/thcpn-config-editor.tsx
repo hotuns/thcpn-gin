@@ -60,7 +60,14 @@ export function THCPNVisualConfigEditor({ deviceId, form }: { deviceId: string; 
       return Array.isArray(sensors) ? sensors.flatMap(sensorMetrics).map(m => String(m.key)) : [];
     } catch { return []; }
   }, [originalText]);
-  const errors = draft ? validateVisualConfig(draft, originalKeys) : [];
+  const originalImages = Form.useWatch("original_image", watchOptions);
+  const originalImageKeys = useMemo(() => {
+    try {
+      const images = JSON.parse(originalImages ?? "[]");
+      return Array.isArray(images) ? images.map(image => String(image.key)) : [];
+    } catch { return []; }
+  }, [originalImages]);
+  const errors = draft ? validateVisualConfig(draft, originalKeys, originalImageKeys) : [];
   const warnings = draft ? duplicateSensorWarnings(draft.sensors) : [];
 
   return <div className="visual-config-editor">
@@ -143,7 +150,7 @@ function SensorList({ deviceId, draft, updateDraft }: { deviceId: string; draft:
       { title: "操作", width: 190, fixed: "right", render: (_, __, index) => <Space size={2}><Button type="text" icon={<Pencil size={13} />} onClick={() => setEditing({ index, entry: draft.sensors[index], defaults: pending() })}>编辑</Button><Button type="text" icon={<Copy size={13} />} aria-label="复制传感器" disabled={!canAdd} onClick={() => addInstance(draft.sensors[index], [], index + 1)} /><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} aria-label="上移传感器" onClick={() => move(index, -1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === draft.sensors.length - 1} aria-label="下移传感器" onClick={() => move(index, 1)} /><Button type="text" danger icon={<Trash2 size={13} />} aria-label="删除传感器" onClick={() => { const next = cloneConfigValue(draft); next.sensors.splice(index, 1); const remaining = new Set(next.sensors.flatMap(sensorMetrics).map(m => m.key)); form.setFieldValue("platform_observations", pending().filter(x => remaining.has(x.key))); form.setFieldValue("platform_positions", positions().filter(x => remaining.has(x.key))); updateDraft(next); }} /></Space> },
     ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置数据传感器" />}
     <SensorCatalogModal deviceId={deviceId} open={catalogOpen} onClose={() => setCatalogOpen(false)} onAdd={addInstance} />
-    {editing && <SensorEditorModal value={editing.entry} defaults={editing.defaults} historical={historical} streams={streams.isError ? undefined : streams.data?.items} positions={editing.insert ? [] : positions()} open onClose={() => setEditing(undefined)} onSave={saveInstance} />}
+    {editing && <SensorEditorModal adding={!!editing.insert} value={editing.entry} defaults={editing.defaults} historical={historical} streams={streams.isError ? undefined : streams.data?.items} positions={editing.insert ? [] : positions()} open onClose={() => setEditing(undefined)} onSave={saveInstance} />}
   </div>;
 }
 
@@ -172,7 +179,8 @@ const parameterFields = ["command", "wait_time", "contents"];
 const pickFields = (data: JsonRecord, keys: string[]): JsonRecord =>
   Object.fromEntries(keys.filter(key => key in data).map(key => [key, data[key]]));
 
-function SensorEditorModal({ value, open, defaults, historical, streams, positions, onClose, onSave }: {
+function SensorEditorModal({ adding, value, open, defaults, historical, streams, positions, onClose, onSave }: {
+  adding: boolean;
   value: JsonRecord; open: boolean; defaults: PendingObservation[]; historical: Map<string, ObservationDetails | undefined>;
   streams?: DataStream[]; positions: PositionDraft[];
   onClose: () => void; onSave: (value: JsonRecord, defaults: PendingObservation[], changes: PositionDraft[]) => void;
@@ -183,7 +191,7 @@ function SensorEditorModal({ value, open, defaults, historical, streams, positio
   const contents = Form.useWatch(["params", "contents"], { form, preserve: true }) as JsonRecord[] | undefined;
   const driver = Form.useWatch("sensor", { form, preserve: true });
   const port = Form.useWatch("port", { form, preserve: true });
-  const modbus = (!driver || String(driver).toLowerCase() === "modbusrtu") && (!port || String(port) === "485");
+  const modbus = String(driver).toLowerCase() === "modbusrtu" && String(port) === "485";
   const portNums = Form.useWatch("port_nums", { form, preserve: true });
   const portNum = Form.useWatch("port_num", { form, preserve: true });
   const [topExtras, setTopExtras] = useState<JsonRecord>({});
@@ -230,9 +238,9 @@ function SensorEditorModal({ value, open, defaults, historical, streams, positio
       </div>
       <div className="visual-subsection-head"><strong>设备采集协议</strong></div>
       <div className="config-form-grid config-form-grid-3">
-        <Form.Item name="port" label="接口类型"><Input placeholder="未指定" /></Form.Item>
-        <Form.Item name="sensor" label="驱动"><Input placeholder="未指定" /></Form.Item>
-        <Form.Item name="port_num" label="端口编号">{Array.isArray(portNums) && portNums.length ? <Select showSearch options={portNumberOptions(portNums, portNum)} /> : <InputNumber placeholder="未指定" precision={0} style={{ width: "100%" }} />}</Form.Item>
+        <Form.Item name="port" label="接口类型" rules={[{ required: adding, whitespace: true }]}><Input /></Form.Item>
+        <Form.Item name="sensor" label="驱动" rules={[{ required: adding, whitespace: true }]}><Input /></Form.Item>
+        <Form.Item name="port_num" label="端口编号" rules={[{ required: adding }]}>{Array.isArray(portNums) && portNums.length ? <Select showSearch options={portNumberOptions(portNums, portNum)} /> : <InputNumber min={0} precision={0} style={{ width: "100%" }} />}</Form.Item>
       </div>
       <Form.Item name={["params", "command"]} label="协议命令"><CommandEditor modbus={modbus} /></Form.Item>
       <Form.Item name={["params", "wait_time"]} label="等待时间"><InputNumber min={0} /></Form.Item>
@@ -250,7 +258,7 @@ function SensorEditorModal({ value, open, defaults, historical, streams, positio
           }} />
         </Form.Item>}
         <Form.Item name={[field.name, "info", "name"]} label="平台名称"><Input placeholder={String(contents?.[index]?.key ?? "")} /></Form.Item>
-        <Form.Item name={[field.name, "info", "unit"]} label="平台单位"><Input /></Form.Item></div><Space orientation="vertical" size={0}><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} onClick={() => move(index, index - 1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} /><Button type="text" danger icon={<Trash2 size={13} />} onClick={() => remove(index)} /></Space></div>)}<Button block type="dashed" icon={<Plus size={14} />} onClick={() => add({ key: "", decode: "" })}>添加指标</Button></div>}</Form.List>
+        <Form.Item name={[field.name, "info", "unit"]} label="平台单位"><Input /></Form.Item></div><Space orientation="vertical" size={0}><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} onClick={() => move(index, index - 1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} /><Button type="text" danger icon={<Trash2 size={13} />} onClick={() => remove(index)} /></Space></div>)}<Button block type="dashed" icon={<Plus size={14} />} onClick={() => add({ key: "" })}>添加指标</Button></div>}</Form.List>
       <Collapse ghost items={[{ key: "advanced", label: "高级设置", forceRender: true, children: <>
         <Form.Item name="sensor_type" label="设备适配类型"><Input /></Form.Item>
       <TypedKeyValueEditor title="参数扩展字段" value={paramExtras} reservedKeys={parameterFields} onChange={next => { setParamExtras(next); setFieldsEdited(true); }} />
@@ -265,9 +273,24 @@ function ImageList({ deviceId, form, draft, updateDraft }: { deviceId:string;for
   const drafts:ChannelDraft[]=Form.useWatch("platform_images",{form,preserve:true})??[];
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
-  const current = creating ? {} : editingIndex === null ? null : draft.images[editingIndex];
-  const save = (image: JsonRecord) => { const next = cloneConfigValue(draft); if (creating) next.images.push(image); else if (editingIndex !== null) next.images[editingIndex] = image; updateDraft(next); setCreating(false); setEditingIndex(null); };
-  return <div className="visual-config-section"><div className="visual-config-toolbar"><div><strong>图片通道</strong><span>配置图片 key、名称和物理端口</span></div><Button type="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>添加通道</Button></div>
+  const current = creating ? { port: "http" } : editingIndex === null ? null : draft.images[editingIndex];
+  const save = (image: JsonRecord) => {
+    const next = cloneConfigValue(draft);
+    if (creating) next.images.push(image);
+    else if (editingIndex !== null) {
+      const old = channelIdentity(next.images[editingIndex]);
+      const { code, name } = channelIdentity(image);
+      if (old.code === code && old.name !== name) {
+        form.setFieldValue("platform_images", drafts.map(d =>
+          d.code === code && d.name === old.name ? { ...d, name } : d));
+      }
+      next.images[editingIndex] = image;
+    }
+    updateDraft(next);
+    setCreating(false);
+    setEditingIndex(null);
+  };
+  return <div className="visual-config-section"><div className="visual-config-toolbar"><div><strong>图片通道</strong></div><Button type="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>添加通道</Button></div>
     {draft.images.length ? <Table rowKey={(item) => String(draft.images.indexOf(item))} size="small" pagination={false} dataSource={draft.images} columns={[
       { title: "Key", dataIndex: "key", width: 130 }, { title: "名称", render: (_, item) => <div><strong>{text(item.name, text(item.key))}</strong><div className="cell-sub">{text(item.desc, "无说明")}</div></div> }, { title: "端口", width: 160, render: (_, item) => `${text(item.port)} / ${text(item.port_num)}` }, { title: "类型", dataIndex: "sensorType", width: 130 },
       {title:"平台影像类型",width:180,render:(_,image)=>{
@@ -285,25 +308,47 @@ function ImageList({ deviceId, form, draft, updateDraft }: { deviceId:string;for
   </div>;
 }
 
+const imageFields = ["key", "name", "desc", "port", "port_num", "port_nums", "sensorType"];
+
 function ImageEditorModal({ value, open, onClose, onSave }: { value: JsonRecord | null; open: boolean; onClose: () => void; onSave: (value: JsonRecord) => void }) {
   const [form] = Form.useForm<JsonRecord>();
   const portNums = Form.useWatch("port_nums", { form, preserve: true });
   const portNum = Form.useWatch("port_num", form);
   const [extras, setExtras] = useState<JsonRecord>({});
   const initialize = () => {
-    const initial = cloneConfigValue(value ?? { port: "http", port_nums: [] });
-    setExtras(omitKeys(initial, ["key", "name", "desc", "port", "port_num", "port_nums", "sensorType"]));
+    const initial = cloneConfigValue(value ?? { port: "http" });
+    setExtras(omitKeys(initial, imageFields));
     form.resetFields();
     form.setFieldsValue(initial);
   };
   const save = async () => {
     await form.validateFields();
     const fields = form.getFieldsValue(true) as JsonRecord;
-    const ports = Array.isArray(fields.port_nums) ? fields.port_nums.map(normalizeNumberValue) : [];
-    onSave({ ...extras, ...fields, port_nums: ports });
+    onSave({ ...pickFields(fields, imageFields), ...extras });
   };
-  return <Modal title={value && Object.keys(value).length ? `编辑图片通道 · ${text(value.key)}` : "添加图片通道"} open={open} onCancel={onClose} destroyOnHidden okText="保存通道" onOk={() => void save()} afterOpenChange={(opened) => opened && initialize()}>
-    <Form form={form} layout="vertical" preserve><div className="config-form-grid"><Form.Item name="key" label="数据 Key" rules={[{ required: true }]}><Input placeholder="例如 key1" /></Form.Item><Form.Item name="name" label="显示名称" rules={[{ required: true }]}><Input /></Form.Item></div><Form.Item name="desc" label="说明"><Input /></Form.Item><div className="config-form-grid config-form-grid-3"><Form.Item name="port" label="端口" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="port_num" label="端口编号" extra={Array.isArray(portNums) && portNums.length ? "候选值来自模板 port_nums" : undefined} rules={[{ required: true }]}>{Array.isArray(portNums) && portNums.length ? <Select showSearch options={portNumberOptions(portNums, portNum)} /> : <InputNumber precision={0} style={{ width: "100%" }} />}</Form.Item><Form.Item name="sensorType" label="相机类型"><Input /></Form.Item></div><TypedKeyValueEditor title="图片通道扩展字段" value={extras} reservedKeys={["key", "name", "desc", "port", "port_num", "port_nums", "sensorType"]} onChange={setExtras} /><Alert type="info" showIcon title="高级 JSON 可继续维护完整原文。" /></Form>
+  return <Modal title={value?.key ? `编辑图片通道 · ${text(value.key)}` : "添加图片通道"} open={open} onCancel={onClose} destroyOnHidden okText="保存通道" onOk={() => void save()} afterOpenChange={(opened) => opened && initialize()}>
+    <Form form={form} layout="vertical" preserve>
+      <div className="config-form-grid config-form-grid-3">
+        <Form.Item name="key" label="图片 Key" rules={[{ required: true, whitespace: true }, {
+          validator: async (_, key: string) => {
+            if (key && key.trim() !== key) throw new Error("Key 不能带首尾空格");
+            if (key && key !== value?.key && new TextEncoder().encode(key).length > 8) throw new Error("Key 最多 8 字节");
+          },
+        }]}><Input placeholder="例如 key1" /></Form.Item>
+        <Form.Item name="port" label="接口类型" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
+        <Form.Item name="port_num" label="端口编号" rules={[{ required: true }]}>
+          {Array.isArray(portNums) && portNums.length
+            ? <Select showSearch options={portNumberOptions(portNums, portNum)} />
+            : <InputNumber min={0} precision={0} style={{ width: "100%" }} />}
+        </Form.Item>
+      </div>
+      <div className="config-form-grid config-form-grid-3">
+        <Form.Item name="name" label="平台名称"><Input placeholder="默认显示图片 Key" /></Form.Item>
+        <Form.Item name="sensorType" label="相机型号"><Input /></Form.Item>
+        <Form.Item name="desc" label="说明"><Input /></Form.Item>
+      </div>
+      <TypedKeyValueEditor title="图片通道扩展字段" value={extras} reservedKeys={imageFields} onChange={setExtras} />
+    </Form>
   </Modal>;
 }
 

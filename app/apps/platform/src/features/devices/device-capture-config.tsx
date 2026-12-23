@@ -123,7 +123,7 @@ function CaptureTargetEditor({ target, gatewayId, workspaceId, onDirty }: {
       if (result.write_state.platform === "failed") {
         setNotice({ kind: "warning", text: result.warnings?.find(item => item.code === "platform_sync_failed")?.message ?? "配置已保存，平台同步尚未完成。", recover: true });
       } else if (result.write_state.source === "unchanged") {
-        setNotice({ kind: "success", text: result.write_state.platform === "synced" ? "平台指标已更新，未下发设备配置。" : "配置内容没有变化，未下发。" });
+        setNotice({ kind: "success", text: result.write_state.platform === "synced" ? "平台资料已更新，未下发设备配置。" : "配置内容没有变化，未下发。" });
       } else {
         setNotice({ kind: "success", text: `源端已接受配置${result.version ? `（版本 ${result.version}）` : ""}。设备是否生效尚未确认。` });
       }
@@ -309,7 +309,7 @@ function CaptureConfirmation({ review, targetLabel, busy, onApply, onClose, onRe
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="device-capture-dialog" aria-busy={busy} onPointerDownOutside={event => event.preventDefault()} onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onCloseAutoFocus={event => { event.preventDefault(); onReturnFocus(); }}>
       <DialogHeader>
-        <DialogTitle>{step === 1 ? "核对采集配置（1 / 2）" : review.platformOnly ? "确认平台指标（2 / 2）" : "确认设备失控风险（2 / 2）"}</DialogTitle>
+        <DialogTitle>{step === 1 ? "核对采集配置（1 / 2）" : review.platformOnly ? "确认平台资料（2 / 2）" : "确认设备失控风险（2 / 2）"}</DialogTitle>
         <DialogDescription>{targetLabel}{review.nodeSN ? ` · 节点 SN ${review.nodeSN}` : ""}{review.version ? ` · 当前版本 ${review.version}` : " · 首次配置"}</DialogDescription>
       </DialogHeader>
       {step === 1 ? <>
@@ -317,8 +317,8 @@ function CaptureConfirmation({ review, targetLabel, busy, onApply, onClose, onRe
         <DialogFooter><Button variant="secondary" onClick={onClose}>返回编辑</Button><Button onClick={() => setStep(2)}>继续确认</Button></DialogFooter>
       </> : <>
         <Alert variant="destructive">
-          <AlertTitle>{review.platformOnly ? "本次仅保存平台指标" : "配置错误可能导致设备失控"}</AlertTitle>
-          <AlertDescription>{review.platformOnly ? "本次仅更新平台指标，不下发设备配置。指标填错可能影响数据显示。" : "设备应用后，传感器可能停止采集、相机可能停止拍摄，也可能无法远程恢复，需要到现场处理。"}</AlertDescription>
+          <AlertTitle>{review.platformOnly ? "本次仅保存平台资料" : "配置错误可能导致设备失控"}</AlertTitle>
+          <AlertDescription>{review.platformOnly ? "本次修改只影响平台显示，不下发设备配置。" : "设备应用后，传感器可能停止采集、相机可能停止拍摄，也可能无法远程恢复，需要到现场处理。"}</AlertDescription>
         </Alert>
         <div className="device-capture-risk"><Checkbox id={checkboxId} ref={riskCheckbox} checked={accepted} disabled={busy} onCheckedChange={value => setAccepted(value === true)} /><label htmlFor={checkboxId}>我已核对设备和改动，了解上述风险。</label></div>
         <DialogFooter><Button variant="secondary" disabled={busy} onClick={() => { setAccepted(false); setStep(1); }}>返回核对</Button><Button variant="danger" disabled={!accepted || busy} onClick={() => void onApply()}>{busy ? "正在保存…" : "确认保存配置"}</Button></DialogFooter>

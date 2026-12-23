@@ -400,7 +400,7 @@ export function AdminDevicesPage() {
       setDetail(response);
       if (kind === "config") {
         const configuration = configFieldsFromDetail(response);
-        form.setFieldsValue({ ...configuration, platform_images: [], platform_observations: [], platform_positions: [], original_data: configuration.data_json });
+        form.setFieldsValue({ ...configuration, platform_images: [], platform_observations: [], platform_positions: [], original_data: configuration.data_json, original_image: configuration.image_json });
       }
     } catch (error) {
       showError(error);
@@ -494,7 +494,7 @@ export function AdminDevicesPage() {
           } catch (error) {
             const reason = formatApiError(error).message;
             if (platformOnly) throw new Error("观测位置未保存。" + reason);
-            positionResult = (review.payload.platform_only ? "平台指标已保存，原指标的位置未修改。" : "设备配置已保存，原指标的位置未修改。") + reason;
+            positionResult = (review.payload.platform_only ? "平台资料已保存，原指标的位置未修改。" : "设备配置已保存，原指标的位置未修改。") + reason;
           }
         }
         let imageResult="";
@@ -504,7 +504,7 @@ export function AdminDevicesPage() {
             await saveChannelDrafts(id,drafts);
           }catch(error){
             if(platformOnly && !updates.length) throw error;
-            imageResult=(platformOnly ? "观测位置已保存，影像类型未保存。" : review.payload.platform_only ? "平台指标已保存，影像类型未保存。" : "设备配置已保存，影像类型未保存。")+(error instanceof Error?error.message:"请在图片通道中重新设置");
+            imageResult=(platformOnly ? "观测位置已保存，影像类型未保存。" : review.payload.platform_only ? "平台资料已保存，影像类型未保存。" : "设备配置已保存，影像类型未保存。")+(error instanceof Error?error.message:"请在图片通道中重新设置");
           }
         }
         setConfigResult({deviceName:value(selected?.name,id), response:{...response,imageResult,positionResult}});
@@ -604,7 +604,7 @@ export function AdminDevicesPage() {
         const formatted = formatApiError(error);
         if (mode === "config" && formatted.status === 409) {
           setConfigConflict(true);
-          setFeedback(formatted.message || "设备配置或平台指标已变化，请重新加载。");
+          setFeedback(formatted.message || "设备配置或平台资料已变化，请重新加载。");
         } else showError(error);
       }
     } finally {
@@ -697,12 +697,12 @@ export function AdminDevicesPage() {
       {firmwareDevice ? <DeviceFirmwareDialog key={String(firmwareDevice.id)} deviceId={String(firmwareDevice.id)} deviceName={value(firmwareDevice.name)} assetNo={value(firmwareDevice.asset_no)} onClose={() => setFirmwareDevice(null)} /> : null}
       {configResult ? <ConfigApplyResult result={configResult} onClose={() => setConfigResult(null)} /> : null}
       <Drawer title={drawerTitle(mode, selected)} open={Boolean(mode)} onClose={close} size={mode === "config" ? 1180 : 620} footer={<Space orientation="vertical" style={{ width: "100%" }}>{feedback && <Alert role="alert" type="error" showIcon title={feedback} />}{mode === "attributes" ? <Button onClick={close}>关闭</Button> : <Space><Button onClick={close}>取消</Button><Button type="primary" danger={mode === "config"} loading={busy} onClick={() => void (mode === "create-device" && createdSourceDevice?.sync_error ? retryCreatedSourceDevice() : submit())}>{mode === "create-device" && createdSourceDevice?.sync_error ? (createdSourceDevice.source_kind === "lorawan_v2" ? "重试默认配置" : "重试同步") : mode === "create-device" ? "创建设备" : "保存"}</Button></Space>}</Space>}>
-        {mode === "config" && configConflict ? <Alert className="config-conflict-alert" type="warning" showIcon title="配置未保存，已保留当前草稿" description="可先复制草稿，再重新加载设备配置和平台指标。" action={<Space orientation="vertical"><Button size="small" onClick={() => void navigator.clipboard.writeText(JSON.stringify(parseDeviceConfig(form.getFieldsValue(true) as DeviceConfigFields), null, 2))}>复制草稿</Button><Button size="small" type="primary" onClick={() => { setConfigConflict(false); void loadDetail("config", selected); }}>重新加载</Button></Space>} /> : null}
+        {mode === "config" && configConflict ? <Alert className="config-conflict-alert" type="warning" showIcon title="配置未保存，已保留当前草稿" description="可先复制草稿，再重新加载设备配置和平台资料。" action={<Space orientation="vertical"><Button size="small" onClick={() => void navigator.clipboard.writeText(JSON.stringify(parseDeviceConfig(form.getFieldsValue(true) as DeviceConfigFields), null, 2))}>复制草稿</Button><Button size="small" type="primary" onClick={() => { setConfigConflict(false); void loadDetail("config", selected); }}>重新加载</Button></Space>} /> : null}
         <Form form={form} layout="vertical" disabled={busy || Boolean(createdSourceDevice?.sync_error)}>{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>
         {mode === "create-device" && createdSourceDevice?.sync_error ? <Alert type="warning" showIcon title={createdSourceDevice.source_kind === "lorawan_v2" ? "网关已创建，默认配置写入失败" : "源库设备已创建，但平台同步失败"} description={<div>SN {value(createdSourceDevice.sn)}<br />{value(createdSourceDevice.sync_error)}</div>} /> : null}
         <StructuredDetail mode={mode} detail={detail} busy={busy} onRemove={(childId) => selected && void removeChild(value(selected.id, ""), childId)} />
         {mode === "config" && detail ? <ConfigContext detail={detail as JsonRecord} /> : null}
-        <div className="drawer-note"><Settings2 size={15} />{mode === "config" ? "保存会写入当前设备的数据源，并按来源规则刷新平台配置。提交前请确认配置内容。" : mode === "create-device" ? "设备会先在对应数据源创建，再登记为平台设备；LoRa V2 网关会自动生成采集标识。" : "所有操作都作用于标题中显示的当前设备；完成后设备列表会自动刷新。"}</div>
+        <div className="drawer-note"><Settings2 size={15} />{mode === "config" ? "仅设备采集协议或采集计划发生变化时才会写入数据源。" : mode === "create-device" ? "设备会先在对应数据源创建，再登记为平台设备；LoRa V2 网关会自动生成采集标识。" : "所有操作都作用于标题中显示的当前设备；完成后设备列表会自动刷新。"}</div>
       </Drawer>
     </>
   );
@@ -1416,7 +1416,7 @@ function DeviceForm({
           type="info"
           showIcon
           title="设备配置编辑"
-          description="仅修改观测位置或影像类型时只更新平台资料。原生配置变化才会提交至数据源。"
+          description="仅修改指标资料、相机名称、说明、型号、观测位置或影像类型时，不生成新设备配置。"
         />
         <ConfigCopyPicker key={deviceId} targetDeviceId={deviceId} configKind="设备完整配置"
           disabled={busy || !(Number(configVersion) > 0)}

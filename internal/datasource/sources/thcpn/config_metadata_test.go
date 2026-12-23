@@ -248,7 +248,7 @@ func TestTHCPNTemplateSplitsProtocolAndPlatformMetrics(t *testing.T) {
 	params := map[string]any{"wait_time": 0, "command": nil, "contents": []any{
 		map[string]any{"key": "bat2", "decode": "5.0,0.0,3.61", "info": map[string]any{"name": "电池电压", "unit": "V", "index": 0}, "extension": "keep"},
 	}}
-	in := platform.SensorTemplateWriteInput{ActorID: testdb.Admin(t, db), SensorType: "电压采集", Params: params}
+	in := platform.SensorTemplateWriteInput{ActorID: testdb.Admin(t, db), SensorType: "电压采集", Port: "ad", Driver: "ad", PortNum: 5, Params: params}
 	in.Variants = SourceTemplateVariant(in)
 	item, err := svc.CreateSensorTemplate(ctx, in)
 	if err != nil {
@@ -257,7 +257,7 @@ func TestTHCPNTemplateSplitsProtocolAndPlatformMetrics(t *testing.T) {
 	if len(item.Metrics) != 1 || item.Metrics[0].Name != "电池电压" || item.Metrics[0].Unit != "V" || item.Metrics[0].Decode != "5.0,0.0,3.61" {
 		t.Fatalf("missing template fields: %+v", item)
 	}
-	wire := []byte(`{"params":{"command":null,"wait_time":0,"contents":[{"key":"bat2","decode":"5.0,0.0,3.61","extension":"keep"}]}}`)
+	wire := []byte(`{"port":"ad","sensor":"ad","port_num":5,"params":{"command":null,"wait_time":0,"contents":[{"key":"bat2","decode":"5.0,0.0,3.61","extension":"keep"}]}}`)
 	if !platform.JsonSemanticallyEqual(platform.MustJSON(item.ConfigEntry), wire) {
 		t.Fatalf("wire contains platform info: %s", platform.MustJSON(item.ConfigEntry))
 	}
@@ -278,9 +278,11 @@ func TestTHCPNTemplateSplitsProtocolAndPlatformMetrics(t *testing.T) {
 
 func TestTHCPNTemplateLegacyFlatLabels(t *testing.T) {
 	params := map[string]any{"contents": []any{map[string]any{"key": "a", "name": "温度", "unit": "℃", "vendor": "x", "decode": "01"}}}
-	in := platform.SensorTemplateWriteInput{Params: params, Metrics: []map[string]any{{"key": "a", "name": "气温"}}}
+	in := platform.SensorTemplateWriteInput{Port: "485", Driver: "modbusrtu", Params: params, Metrics: []map[string]any{{"key": "a", "name": "气温"}}}
 	in.Variants = SourceTemplateVariant(in)
-	SplitTemplate(&in)
+	if err := SplitTemplate(&in); err != nil {
+		t.Fatal(err)
+	}
 	if !platform.JsonSemanticallyEqual(platform.MustJSON(in.Params), []byte(`{"contents":[{"key":"a","decode":"01","vendor":"x"}]}`)) {
 		t.Fatal(in.Params)
 	}
@@ -311,14 +313,14 @@ func TestTHCPNSplitMetadataPreservesExtensions(t *testing.T) {
 func TestTHCPNCopyLegacySensorKeepsOldWireOnly(t *testing.T) {
 	f := newTHCPNConfigTestDevice(t)
 	ctx := t.Context()
-	old := `{"id":51,"created_at":"2022-01-02","sensorType":"土温仪","port":"485","sensor":"modbusrtu","params":{"command":"010300000002C40B","wait_time":0,"contents":[{"key":"tmp1","decode":"a","info":{"name":"土温","unit":"C","max":55}}]}}`
+	old := `{"id":51,"created_at":"2022-01-02","sensorType":"土温仪","port":"485","sensor":"modbusrtu","port_num":0,"params":{"command":"010300000002C40B","wait_time":0,"contents":[{"key":"tmp1","decode":"a","info":{"name":"土温","unit":"C","max":55}}]}}`
 	version := f.saveSourceConfig(t, "["+old+"]")
 	first := f.reconcile(t, version)
 	clone := strings.NewReplacer("tmp1", "tmp2", "010300000002C40B", "020300000002C438").Replace(old)
 	in := platform.UpdateDeviceConfigInput{DeviceID: f.device, ActorUserID: f.actor, ExpectedConfigID: version,
 		ExpectedMetadataRevision: f.detailForEdit(t).MetadataRevision, DataJSON: []byte("[" + old + "," + clone + "]"), ImageJSON: []byte("[]"), ControlJSON: []byte("{}")}
 	result, err := f.svc.UpdateDeviceConfig(ctx, in)
-	expected := "[" + old + `,{"port":"485","sensor":"modbusrtu","params":{"command":"020300000002C438","wait_time":0,"contents":[{"key":"tmp2","decode":"a"}]}}]`
+	expected := "[" + old + `,{"port":"485","sensor":"modbusrtu","port_num":0,"params":{"command":"020300000002C438","wait_time":0,"contents":[{"key":"tmp2","decode":"a"}]}}]`
 	if err != nil || !platform.JsonSemanticallyEqual(result.Config.DataJSON, []byte(expected)) || len(result.DataStreams) != 2 ||
 		result.DataStreams[0].ID != first.DataStreams[0].ID || result.DataStreams[1].Name != "土温" {
 		t.Fatalf("copied template fields leaked or original changed: %s %v", result.Config.DataJSON, err)

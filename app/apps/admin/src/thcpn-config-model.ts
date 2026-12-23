@@ -24,9 +24,10 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export function configDraftFromDetail(detail: JsonRecord): THCPNConfigDraft {
   const latest = (detail.latest_config ?? {}) as JsonRecord;
   const data = detail.editable_data_json ?? latest.data_json;
+  const images = detail.editable_image_json ?? latest.image_json;
   return {
     sensors: Array.isArray(data) ? clone(data as JsonRecord[]) : [],
-    images: Array.isArray(latest.image_json) ? clone(latest.image_json as JsonRecord[]) : [],
+    images: Array.isArray(images) ? clone(images as JsonRecord[]) : [],
     control: latest.control_json && typeof latest.control_json === "object" && !Array.isArray(latest.control_json)
       ? clone(latest.control_json as JsonRecord)
       : {},
@@ -81,8 +82,9 @@ export function duplicateSensorWarnings(sensors: JsonRecord[]): string[] {
   return warnings;
 }
 
-export function validateVisualConfig(draft: THCPNConfigDraft, originalKeys: string[] = []): string[] {
+export function validateVisualConfig(draft: THCPNConfigDraft, originalKeys: string[] = [], originalImageKeys: string[] = []): string[] {
   const legacy = new Set(originalKeys);
+  const legacyImages = new Set(originalImageKeys);
   const errors: string[] = [];
   const imageKeys = new Set<string>();
   draft.sensors.forEach((sensor, index) => {
@@ -97,8 +99,9 @@ export function validateVisualConfig(draft: THCPNConfigDraft, originalKeys: stri
     });
   });
   draft.images.forEach((image, index) => {
-    const key = String(image.key ?? "").trim();
-    if (!key) errors.push(`图片通道 ${index + 1} 缺少 key`);
+    const key = String(image.key ?? "");
+    if (!key || key !== key.trim()) errors.push(`图片通道 ${index + 1} 的 Key 不能为空或带首尾空格`);
+    else if (!legacyImages.has(key) && new TextEncoder().encode(key).length > 8) errors.push(`图片通道 ${index + 1} 的 Key “${key}”超过 8 字节`);
     else if (imageKeys.has(key)) errors.push(`图片通道 key “${key}”重复`);
     else imageKeys.add(key);
   });
@@ -166,7 +169,7 @@ function connectionChanges(before: THCPNConfigDraft, after: THCPNConfigDraft) {
 }
 
 function imageSignature(image: JsonRecord) {
-  return [image.key, image.sensorType, image.port, image.port_num].map((item) => String(item ?? "")).join("|");
+  return String(image.key ?? "");
 }
 
 function multisetChanges(before: string[], after: string[]) {
@@ -190,6 +193,9 @@ export function cloneConfigValue<T>(value: T): T {
 // protocol change when the operator confirms a platform-only review.
 function protocolView(draft: THCPNConfigDraft) {
   const copy = clone(draft);
+  for (const channel of copy.images) {
+    for (const field of ["name", "desc", "sensorType", "port_nums"]) delete channel[field];
+  }
   for (const sensor of copy.sensors) {
     for (const field of ["id", "created_at", "sensorType", "description", "desc", "sensor_type", "port_nums"]) delete sensor[field];
     for (const metric of sensorMetrics(sensor)) {
@@ -208,7 +214,7 @@ export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: Jso
   const payload = parseDeviceConfig(fields);
   const after = parseAdvancedConfig({ data: fields.data_json, image: fields.image_json, control: fields.control_json }, fields.expected_config_id);
   const before = configDraftFromDetail(original);
-  const validation = validateVisualConfig(after, before.sensors.flatMap(sensorMetrics).map(m => String(m.key)));
+  const validation = validateVisualConfig(after, before.sensors.flatMap(sensorMetrics).map(m => String(m.key)), before.images.map(image => String(image.key)));
   if (validation.length) throw new Error(validation.join("；"));
   const countKeys = (sensors: JsonRecord[]) => {
     const counts = new Map<string, number>();
@@ -226,7 +232,7 @@ export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: Jso
   if (protocolView(before) === protocolView(after)) {
     payload.platform_only = true;
     return { payload, warnings: [], destructive: false, changes: [
-      JSON.stringify(before.sensors) === JSON.stringify(after.sensors) ? "设备采集协议未修改" : "仅更新平台指标资料，设备采集协议不变",
+      JSON.stringify(before) === JSON.stringify(after) ? "设备采集协议未修改" : "仅更新平台资料，设备采集协议不变",
     ] };
   }
   const summary = configChangeSummary(before, after);
@@ -238,6 +244,7 @@ export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: Jso
     summary.metricsChanged ? (summary.metricsBefore !== summary.metricsAfter ? `指标 ${summary.metricsBefore} → ${summary.metricsAfter}` : "指标定义已修改") : "",
     summary.imagesAdded ? `新增 ${summary.imagesAdded} 个图片通道` : "",
     summary.imagesRemoved ? `删除 ${summary.imagesRemoved} 个图片通道` : "",
+    !summary.imagesAdded && !summary.imagesRemoved && JSON.stringify(before.images) !== JSON.stringify(after.images) ? "图片通道已修改" : "",
     summary.controlChanged ? "控制策略已修改" : "",
     !connections.length && !summary.metricsChanged && JSON.stringify(before.sensors) !== JSON.stringify(after.sensors) ? "传感器配置已修改" : "",
   ].filter(Boolean) };

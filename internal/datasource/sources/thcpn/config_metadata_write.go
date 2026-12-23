@@ -18,7 +18,7 @@ import (
 // A presentation-only change must never run the source sync upsert: that would
 // also change binding status, snapshots and unrelated stream assignments.
 func (s *Service) updatePlatformMetrics(ctx context.Context, input platform.UpdateDeviceConfigInput, source uuid.UUID,
-	native thcpnExternalConfig, meta configMetadata, changed []string, audit platform.ConfigAudit) (platform.UpdateDeviceConfigResult, error) {
+	native thcpnExternalConfig, meta configMetadata, changed, cameras []string, audit platform.ConfigAudit) (platform.UpdateDeviceConfigResult, error) {
 	result := platform.UnchangedDeviceConfigResult(input.DeviceID, source, thcpnDeviceConfigFromExternal(native), audit)
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -26,29 +26,38 @@ func (s *Service) updatePlatformMetrics(ctx context.Context, input platform.Upda
 	}
 	defer tx.Rollback(context.Background())
 	q := s.Queries.WithTx(tx)
-	if len(changed) > 0 {
+	if len(changed)+len(cameras) > 0 {
 		if err := meta.save(ctx, q); err != nil {
 			return result, err
 		}
 		// Resolve fallbacks with the same rules as a later full source sync.
-		projected, err := meta.project(native.Data)
+		specs, err := meta.streamSpecs(native, "standalone")
 		if err != nil {
 			return result, err
 		}
-		specs, err := buildTHCPNTelemetryStreamSpecs(native.DeviceID, "", projected, map[string]int{})
-		if err != nil {
-			return result, err
-		}
-		labels := make(map[string]map[string]string, len(changed))
+		// Code can be suffixed when a camera and a metric share a key.
+		// Resolve against the same ordered stream specs as full reconciliation.
+		targets := make(map[[2]string]bool, len(changed)+len(cameras))
 		for _, key := range changed {
-			labels[key] = map[string]string{}
+			targets[[2]string{"telemetry", key}] = true
 		}
+		for _, key := range cameras {
+			targets[[2]string{"image", key}] = true
+		}
+		labels := make(map[string]map[string]string, len(targets))
 		for _, spec := range specs {
-			row, ok := labels[spec.JSONKey]
-			if !ok || spec.Type != "telemetry" {
+			if !targets[[2]string{spec.Type, spec.JSONKey}] {
 				continue
 			}
+			row := map[string]string{"type": spec.Type, "key": spec.JSONKey}
+			labels[spec.Code] = row
 			fields := meta.Fields[spec.JSONKey]
+			if spec.Type == "image" {
+				if fields.Camera["name"] != nil || fields.Camera["desc"] != nil {
+					row["name"] = spec.Name
+				}
+				continue
+			}
 			if fields.Info["name"] != nil || fields.Sensor["desc"] != nil {
 				row["name"] = spec.Name
 			}
@@ -60,8 +69,8 @@ func (s *Service) updatePlatformMetrics(ctx context.Context, input platform.Upda
 		if err != nil {
 			return result, platform.MapWriteError(err, "save THCPN stream labels")
 		}
-		if len(rows) != len(changed) {
-			return result, apperr.New(apperr.KindConflict, "指标与当前数据流不匹配，请先同步平台配置后重试")
+		if len(labels) != len(targets) || len(rows) != len(targets) {
+			return result, apperr.New(apperr.KindConflict, "指标或图片通道与当前数据流不匹配，请先同步平台配置后重试")
 		}
 		for _, row := range rows {
 			result.DataStreams = append(result.DataStreams, platform.SyncedDataStreamFromSQL(row))

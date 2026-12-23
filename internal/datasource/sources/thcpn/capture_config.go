@@ -16,8 +16,8 @@ func CaptureConfigSpec() platform.CaptureConfigSpec {
 			{Key: "min", Path: "info.min", Kind: "number", Hidden: true}, {Key: "max", Path: "info.max", Kind: "number", Hidden: true},
 		},
 		Cameras: []platform.CaptureFieldRule{
-			{Key: "name", Path: "name", Kind: "text"}, {Key: "description", Path: "desc", Kind: "text"},
-			{Key: "model", Path: "sensorType", Kind: "text"}, {Key: "port", Path: "port", Kind: "text"},
+			{Key: "name", Path: "name", Kind: "text", PlatformOnly: true}, {Key: "description", Path: "desc", Kind: "text", PlatformOnly: true},
+			{Key: "model", Path: "sensorType", Kind: "text", PlatformOnly: true}, {Key: "port", Path: "port", Kind: "text"},
 			{Key: "channel", Path: "port_num", Kind: "integer"},
 		},
 		LegacySensors: []platform.CaptureFieldRule{{Key: "name", Path: "desc", Kind: "text", PlatformOnly: true}, {Key: "unit", Path: "unit", Kind: "text", PlatformOnly: true}},

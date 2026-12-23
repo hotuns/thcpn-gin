@@ -56,7 +56,10 @@ FROM sensors WHERE deleted_at IS NULL ORDER BY sensor_type, id`)
 		originalJSON, _ := json.Marshal(params)
 		input := platform.SensorTemplateWriteInput{Port: platform.NullableString(port), PortNum: portNum.Int64, Driver: platform.NullableString(driver), PortNums: portNums, Params: params}
 		input.Variants = SourceTemplateVariant(input)
-		SplitTemplate(&input)
+		if !portNum.Valid || SplitTemplate(&input) != nil {
+			result.Invalid++
+			continue
+		}
 		paramsJSON, _ := json.Marshal(input.Params)
 		metricsJSON, _ := json.Marshal(input.Metrics)
 		var insertedID int64

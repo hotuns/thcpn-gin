@@ -326,7 +326,9 @@ func (s *Service) prepareTemplate(ctx context.Context, input *SensorTemplateWrit
 	}
 	for family := range input.Variants {
 		if normalize := s.TemplateNormalizers[family]; normalize != nil {
-			normalize(input)
+			if err := normalize(input); err != nil {
+				return err
+			}
 		}
 	}
 	codes := []string{}
@@ -434,6 +436,10 @@ func SensorMetricsFromParams(params map[string]any) []SensorMetric {
 	return SensorMetricsFromMaps(maps)
 }
 func MetricMapsFromParams(params map[string]any) []map[string]any {
+	// Direct callers can supply typed metric slices, while JSON decodes to []any.
+	if entries, ok := params["contents"].([]map[string]any); ok {
+		return entries
+	}
 	contents, _ := params["contents"].([]any)
 	result := make([]map[string]any, 0, len(contents))
 	for _, raw := range contents {

@@ -502,12 +502,19 @@ func (s *Service) GetDeviceConfig(ctx context.Context, deviceID uuid.UUID) (plat
 	if err != nil {
 		return platform.DeviceConfigDetail{}, err
 	}
-	var editorData json.RawMessage
-	if len(meta.Fields) > 0 {
-		editorData, err = meta.project(latestConfig.Data)
-		if err != nil {
-			return platform.DeviceConfigDetail{}, err
-		}
+	editorData, err := meta.project(latestConfig.Data)
+	if err != nil {
+		return platform.DeviceConfigDetail{}, err
+	}
+	if bytes.Equal(editorData, latestConfig.Data) {
+		editorData = nil
+	}
+	editorImages, err := meta.projectImages(latestConfig.Image)
+	if err != nil {
+		return platform.DeviceConfigDetail{}, err
+	}
+	if bytes.Equal(editorImages, latestConfig.Image) {
+		editorImages = nil
 	}
 	var latestSnapshot *platform.DeviceConfigSnapshot
 	if snapshot, err := s.Queries.GetLatestDeviceConfigSnapshotByDevice(ctx, deviceID); err == nil {
@@ -518,7 +525,7 @@ func (s *Service) GetDeviceConfig(ctx context.Context, deviceID uuid.UUID) (plat
 	}
 
 	return platform.DeviceConfigDetail{
-		EditableDataJSON: editorData, MetadataRevision: &meta.Revision,
+		EditableDataJSON: editorData, EditableImageJSON: editorImages, MetadataRevision: &meta.Revision,
 		DeviceID:         deviceID,
 		DataSourceID:     ref.DataSourceID,
 		ExternalDeviceID: ref.ExternalDeviceID,
@@ -596,15 +603,20 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 	if err != nil {
 		return response, err
 	}
+	imageJSON, cameras, err := meta.splitImages(previous.Image, imageJSON, input.ExpectedMetadataRevision != nil && len(input.ImageJSON) > 0)
+	if err != nil {
+		return response, err
+	}
+	hasMetadata := len(changed)+len(cameras) > 0
 	auditSummary := platform.SummarizeConfigChange(previous.ID, previous.Data, previous.Image, previous.Control, dataJSON, imageJSON, controlJSON)
 	nativeChanged := len(auditSummary.ChangedSections) > 0
 	if nativeChanged && input.PlatformOnly {
 		return response, apperr.New(apperr.KindConflict, "采集协议发生变化，未写入设备配置，请重新核对")
 	}
-	if len(changed) > 0 {
+	if hasMetadata {
 		auditSummary.ChangedSections = append(auditSummary.ChangedSections, "platform_metrics")
 	}
-	if !nativeChanged && len(changed) == 0 && len(input.Observations) == 0 {
+	if !nativeChanged && !hasMetadata && len(input.Observations) == 0 {
 		return platform.UnchangedDeviceConfigResult(input.DeviceID, source.ID, thcpnDeviceConfigFromExternal(previous), auditSummary), nil
 	}
 	operationRequest := map[string]any{"expected_config_id": input.ExpectedConfigID, "data": dataJSON, "image": imageJSON, "control": controlJSON}
@@ -622,15 +634,12 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 		operationRequest = map[string]any{"expected_config_id": input.ExpectedConfigID, "sections": auditSummary.ChangedSections}
 	}
 	if !nativeChanged {
-		return s.updatePlatformMetrics(ctx, input, source.ID, previous, meta, changed, auditSummary)
+		return s.updatePlatformMetrics(ctx, input, source.ID, previous, meta, changed, cameras, auditSummary)
 	}
-	if len(changed) > 0 {
+	if hasMetadata {
 		// A bad display field must fail before committing a firmware change.
-		projected, err := meta.project(dataJSON)
-		if err != nil {
-			return response, err
-		}
-		if _, err := buildTHCPNTelemetryStreamSpecs(ref.ExternalDeviceID, "", projected, map[string]int{}); err != nil {
+		pending := thcpnExternalConfig{DeviceID: ref.ExternalDeviceID, Data: dataJSON, Image: imageJSON}
+		if _, err := meta.streamSpecs(pending, "standalone"); err != nil {
 			return response, apperr.New(apperr.KindInvalidArgument, "传感器指标格式无效，请核对后再保存")
 		}
 		operationRequest["platform_metrics"] = meta
@@ -687,7 +696,7 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 		}
 	}()
 	q := s.Queries.WithTx(pgTx)
-	if len(changed) > 0 {
+	if hasMetadata {
 		if err = meta.save(ctx, q); err != nil {
 			return response, err
 		}
@@ -852,11 +861,7 @@ func applyTHCPNConfigToPlatform(
 	if err != nil {
 		return appliedTHCPNConfig{}, err
 	}
-	editorData, err := meta.project(externalConfig.Data)
-	if err != nil {
-		return appliedTHCPNConfig{}, err
-	}
-	streamSpecs, err := buildTHCPNStreamSpecsForDevice(externalDeviceID, device.DeviceType, editorData, externalConfig.Image)
+	streamSpecs, err := meta.streamSpecs(externalConfig, device.DeviceType)
 	if err != nil {
 		return appliedTHCPNConfig{}, err
 	}

@@ -14,7 +14,7 @@ export function configFieldsFromDetail(detail: JsonRecord): DeviceConfigFields {
   const latest = (detail.latest_config ?? {}) as JsonRecord;
   return {
     data_json: pretty(detail.editable_data_json ?? latest.data_json, []),
-    image_json: pretty(latest.image_json, []),
+    image_json: pretty(detail.editable_image_json ?? latest.image_json, []),
     control_json: pretty(latest.control_json, {}),
     expected_config_id: Number(latest.id ?? 0),
   };

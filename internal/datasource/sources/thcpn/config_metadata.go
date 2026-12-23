@@ -22,6 +22,7 @@ import (
 type metricFields struct {
 	Info   map[string]any `json:"info,omitempty"`
 	Sensor map[string]any `json:"sensor,omitempty"`
+	Camera map[string]any `json:"camera,omitempty"`
 }
 type configMetadata struct {
 	RefID    uuid.UUID               `json:"ref_id"`
@@ -69,7 +70,6 @@ func (m configMetadata) save(ctx context.Context, q *sqlc.Queries) error {
 // Keep any unrecognized firmware extensions in the source document. Do not
 // synthesize missing fields or normalize a null command to an empty string.
 var sensorLabels = []string{"sensorType", "description", "desc", "sensor_type", "port_nums"}
-var sensorConnection = []string{"port", "sensor", "port_num"}
 var metricLabels = []string{"name", "unit", "type", "index", "min", "max"}
 
 type editorMetric struct {
@@ -151,6 +151,10 @@ func (e editorMetric) apply(fields metricFields) {
 }
 
 func (m configMetadata) project(raw json.RawMessage) (json.RawMessage, error) {
+	raw, err := canonicalSensors(raw)
+	if err != nil {
+		return nil, err
+	}
 	if len(m.Fields) == 0 {
 		return raw, nil
 	}
@@ -211,16 +215,24 @@ func splitLabels(next, source, saved map[string]any, names []string, versioned b
 }
 
 func (m configMetadata) split(previous, incoming json.RawMessage, versioned bool) (json.RawMessage, []string, error) {
+	original := previous
+	previous, err := canonicalSensors(previous)
+	if err != nil {
+		return nil, nil, err
+	}
+	incoming, err = canonicalSensors(incoming)
+	if err != nil {
+		return nil, nil, err
+	}
 	effective := previous
 	if versioned {
-		var err error
 		effective, err = m.project(previous)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
 	if platform.JsonSemanticallyEqual(effective, incoming) {
-		return previous, nil, nil
+		return original, nil, nil
 	}
 	_, old, err := readMetrics(previous)
 	if err != nil {
@@ -229,6 +241,16 @@ func (m configMetadata) split(previous, incoming json.RawMessage, versioned bool
 	doc, items, err := readMetrics(incoming)
 	if err != nil {
 		return nil, nil, err
+	}
+	if sensors, ok := doc.([]any); ok {
+		for _, value := range sensors {
+			sensor, _ := value.(map[string]any)
+			params, _ := sensor["params"].(map[string]any)
+			contents, _ := params["contents"].([]any)
+			if len(contents) == 0 {
+				return nil, nil, apperr.New(apperr.KindInvalidArgument, "每个传感器须配置至少一个上报 Key")
+			}
+		}
 	}
 
 	// Pick the original sensor by wire key, even if the first field was
@@ -267,7 +289,7 @@ func (m configMetadata) split(previous, incoming json.RawMessage, versioned bool
 		}
 		seen[e.key]++
 		saved := m.Fields[e.key]
-		fields := metricFields{}
+		fields := metricFields{Camera: saved.Camera}
 		nextInfo := e.info()
 		if nextInfo == nil {
 			nextInfo = map[string]any{}
@@ -295,14 +317,8 @@ func (m configMetadata) split(previous, incoming json.RawMessage, versioned bool
 			labels, done := sensorFields[e.sensorIndex]
 			if !done {
 				header := headers[e.sensorIndex]
-				// A params-only client must not disconnect an existing sensor.
-				// An explicit value (including port 0) is a protocol edit.
-				for _, field := range sensorConnection {
-					if original, ok := header.sensor[field]; ok {
-						if _, supplied := e.sensor[field]; !supplied {
-							e.sensor[field] = original
-						}
-					}
+				if err := checkConnection(e.sensor, header.sensor, true); err != nil {
+					return nil, nil, err
 				}
 				// Old template projections copied their database ID and creation
 				// time into the sensor. Retain them in place, never copy them.
@@ -330,5 +346,8 @@ func (m configMetadata) split(previous, incoming json.RawMessage, versioned bool
 		}
 	}
 	native, err := json.Marshal(doc)
+	if err == nil && platform.JsonSemanticallyEqual(previous, native) {
+		return original, changed, nil
+	}
 	return native, changed, err
 }
