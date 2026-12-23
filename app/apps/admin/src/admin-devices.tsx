@@ -480,7 +480,7 @@ export function AdminDevicesPage() {
           throw new Error("通道已删除或改名，已移除不再匹配的分类草稿，请核对后保存");
         }
         if(drafts.length) review.changes.push(`登记 ${drafts.length} 个通道的影像类型，仅平台生效`);
-        const confirmed = await confirmConfigSave(review,platformOnly);
+        const confirmed = await confirmConfigSave(review, platformOnly || review.payload.platform_only === true);
         if (!confirmed) { setBusy(false); return; }
         const response:JsonRecord = platformOnly ? {device_id:id,write_state:{source:"unchanged"}} : await api.admin.updateDeviceConfig(id, review.payload);
         const synced=(response.write_state as JsonRecord|undefined)?.platform!=="failed";
@@ -494,7 +494,7 @@ export function AdminDevicesPage() {
           } catch (error) {
             const reason = formatApiError(error).message;
             if (platformOnly) throw new Error("观测位置未保存。" + reason);
-            positionResult = "设备配置已保存，原指标的位置未修改。" + reason;
+            positionResult = (review.payload.platform_only ? "平台指标已保存，原指标的位置未修改。" : "设备配置已保存，原指标的位置未修改。") + reason;
           }
         }
         let imageResult="";
@@ -504,7 +504,7 @@ export function AdminDevicesPage() {
             await saveChannelDrafts(id,drafts);
           }catch(error){
             if(platformOnly && !updates.length) throw error;
-            imageResult=(platformOnly ? "观测位置已保存，影像类型未保存。" : "设备配置已保存，影像类型未保存。")+(error instanceof Error?error.message:"请在图片通道中重新设置");
+            imageResult=(platformOnly ? "观测位置已保存，影像类型未保存。" : review.payload.platform_only ? "平台指标已保存，影像类型未保存。" : "设备配置已保存，影像类型未保存。")+(error instanceof Error?error.message:"请在图片通道中重新设置");
           }
         }
         setConfigResult({deviceName:value(selected?.name,id), response:{...response,imageResult,positionResult}});
@@ -604,7 +604,7 @@ export function AdminDevicesPage() {
         const formatted = formatApiError(error);
         if (mode === "config" && formatted.status === 409) {
           setConfigConflict(true);
-          setFeedback("源数据库配置已被其他操作更新。当前草稿已保留，请复制草稿后重新加载最新配置。");
+          setFeedback(formatted.message || "设备配置或平台指标已变化，请重新加载。");
         } else showError(error);
       }
     } finally {
@@ -697,7 +697,7 @@ export function AdminDevicesPage() {
       {firmwareDevice ? <DeviceFirmwareDialog key={String(firmwareDevice.id)} deviceId={String(firmwareDevice.id)} deviceName={value(firmwareDevice.name)} assetNo={value(firmwareDevice.asset_no)} onClose={() => setFirmwareDevice(null)} /> : null}
       {configResult ? <ConfigApplyResult result={configResult} onClose={() => setConfigResult(null)} /> : null}
       <Drawer title={drawerTitle(mode, selected)} open={Boolean(mode)} onClose={close} size={mode === "config" ? 1180 : 620} footer={<Space orientation="vertical" style={{ width: "100%" }}>{feedback && <Alert role="alert" type="error" showIcon title={feedback} />}{mode === "attributes" ? <Button onClick={close}>关闭</Button> : <Space><Button onClick={close}>取消</Button><Button type="primary" danger={mode === "config"} loading={busy} onClick={() => void (mode === "create-device" && createdSourceDevice?.sync_error ? retryCreatedSourceDevice() : submit())}>{mode === "create-device" && createdSourceDevice?.sync_error ? (createdSourceDevice.source_kind === "lorawan_v2" ? "重试默认配置" : "重试同步") : mode === "create-device" ? "创建设备" : "保存"}</Button></Space>}</Space>}>
-        {mode === "config" && configConflict ? <Alert className="config-conflict-alert" type="warning" showIcon title="源配置已变化，当前草稿尚未保存" description="复制草稿后重新加载最新配置；系统不会强制覆盖其他操作写入的版本。" action={<Space orientation="vertical"><Button size="small" onClick={() => void navigator.clipboard.writeText(JSON.stringify(parseDeviceConfig(form.getFieldsValue() as DeviceConfigFields), null, 2))}>复制草稿</Button><Button size="small" type="primary" onClick={() => { setConfigConflict(false); void loadDetail("config", selected); }}>重新加载</Button></Space>} /> : null}
+        {mode === "config" && configConflict ? <Alert className="config-conflict-alert" type="warning" showIcon title="配置未保存，已保留当前草稿" description="可先复制草稿，再重新加载设备配置和平台指标。" action={<Space orientation="vertical"><Button size="small" onClick={() => void navigator.clipboard.writeText(JSON.stringify(parseDeviceConfig(form.getFieldsValue(true) as DeviceConfigFields), null, 2))}>复制草稿</Button><Button size="small" type="primary" onClick={() => { setConfigConflict(false); void loadDetail("config", selected); }}>重新加载</Button></Space>} /> : null}
         <Form form={form} layout="vertical" disabled={busy || Boolean(createdSourceDevice?.sync_error)}>{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>
         {mode === "create-device" && createdSourceDevice?.sync_error ? <Alert type="warning" showIcon title={createdSourceDevice.source_kind === "lorawan_v2" ? "网关已创建，默认配置写入失败" : "源库设备已创建，但平台同步失败"} description={<div>SN {value(createdSourceDevice.sn)}<br />{value(createdSourceDevice.sync_error)}</div>} /> : null}
         <StructuredDetail mode={mode} detail={detail} busy={busy} onRemove={(childId) => selected && void removeChild(value(selected.id, ""), childId)} />
@@ -1689,7 +1689,7 @@ function ConfigApplyResult({
           <h2 className="panel-title">配置应用结果 · {result.deviceName}</h2>
           <div className="panel-kicker">
             外部配置版本 {value(config.version, value(config.id))}{" "}
-            {unchanged ? "原生配置无变化，未创建新版本" : `${needsRecovery ? "源端已接受，平台同步失败" : "已同步至平台"}；设备是否应用尚未确认`}
+            {unchanged ? (writeState?.platform === "synced" ? "平台资料已更新，未创建设备配置" : "原生配置无变化，未创建新版本") : `${needsRecovery ? "源端已接受，平台同步失败" : "已同步至平台"}；设备是否应用尚未确认`}
           </div>
         </div>
         <Space>

@@ -1315,6 +1315,14 @@ type SystemSettingsHistory struct {
 	AfterPublicBaseUrl  *string            `json:"after_public_base_url"`
 }
 
+type ThcpnConfigMetadatum struct {
+	SourceRefID uuid.UUID `json:"source_ref_id"`
+	Revision    int64     `json:"revision"`
+	// Platform-only overrides indexed by the original THCPN telemetry key.
+	Fields    []byte             `json:"fields"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 // 平台普通用户主表，保存身份、联系方式、账号状态和认证版本，不保存密码正文。
 type User struct {
 	ID              uuid.UUID          `json:"id"`

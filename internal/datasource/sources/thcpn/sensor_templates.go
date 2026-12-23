@@ -53,8 +53,12 @@ FROM sensors WHERE deleted_at IS NULL ORDER BY sensor_type, id`)
 			continue
 		}
 		portNumsJSON, _ := json.Marshal(portNums)
-		paramsJSON, _ := json.Marshal(params)
-		metricsJSON, _ := json.Marshal(platform.MetricMapsFromParams(params))
+		originalJSON, _ := json.Marshal(params)
+		input := platform.SensorTemplateWriteInput{Port: platform.NullableString(port), PortNum: portNum.Int64, Driver: platform.NullableString(driver), PortNums: portNums, Params: params}
+		input.Variants = SourceTemplateVariant(input)
+		SplitTemplate(&input)
+		paramsJSON, _ := json.Marshal(input.Params)
+		metricsJSON, _ := json.Marshal(input.Metrics)
 		var insertedID int64
 		insertErr := s.DB.QueryRow(ctx, `INSERT INTO sensor_templates
 (sensor_type, description, port, port_num, driver, port_nums, params, metrics, status, created_by, updated_by)
@@ -62,17 +66,15 @@ SELECT $1, NULLIF($2, ''), NULLIF($3, ''), $4, NULLIF($5, ''), $6, $7, $8, 'acti
 WHERE NOT EXISTS (
   SELECT 1 FROM sensor_templates
   WHERE sensor_type = $1 AND port IS NOT DISTINCT FROM NULLIF($3, '')
-    AND driver IS NOT DISTINCT FROM NULLIF($5, '') AND params = $7::jsonb
+    AND driver IS NOT DISTINCT FROM NULLIF($5, '') AND (params = $10::jsonb OR (params = $7::jsonb AND metrics = $8::jsonb))
     AND EXISTS (SELECT 1 FROM sensor_template_variants v WHERE v.template_id=sensor_templates.id AND v.source_family='thcpn')
-) RETURNING id`, strings.TrimSpace(sensorType), platform.NullableString(description), platform.NullableString(port), portNum.Int64, platform.NullableString(driver), string(portNumsJSON), string(paramsJSON), string(metricsJSON), platform.NullableUUID(actorID)).Scan(&insertedID)
+) RETURNING id`, strings.TrimSpace(sensorType), platform.NullableString(description), platform.NullableString(port), portNum.Int64, platform.NullableString(driver), string(portNumsJSON), string(paramsJSON), string(metricsJSON), platform.NullableUUID(actorID), string(originalJSON)).Scan(&insertedID)
 		if insertErr != nil && !errors.Is(insertErr, pgx.ErrNoRows) {
 			return result, apperr.Wrap(apperr.KindInternal, "import sensor template", insertErr)
 		}
 		if errors.Is(insertErr, pgx.ErrNoRows) {
 			result.Skipped++
 		} else {
-			input := platform.SensorTemplateWriteInput{Port: platform.NullableString(port), PortNum: portNum.Int64, Driver: platform.NullableString(driver), PortNums: portNums, Params: params}
-			input.Variants = SourceTemplateVariant(input)
 			if err := platform.UpsertSensorTemplateVariants(ctx, s.DB, insertedID, input); err != nil {
 				return result, err
 			}

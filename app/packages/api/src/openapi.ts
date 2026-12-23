@@ -4230,8 +4230,8 @@ export interface paths {
         get: operations["adminGetDeviceConfig"];
         put?: never;
         /**
-         * Save and apply a new device source config
-         * @description Requires a valid administrator bearer token. Saves a new configuration version through the registered source capability and applies its platform projection. Source acceptance, platform synchronization and device application are separate states; partial success must be reconciled without repeating the source write.
+         * Save device configuration and platform metric settings
+         * @description Requires a valid administrator bearer token. THCPN label-only edits update platform metadata without a new source version. Submit the edited data with expected_config_id and expected_metadata_revision. Only actual source changes create a version. Reconcile partial success without repeating the source write.
          */
         post: operations["adminUpdateDeviceConfig"];
         delete?: never;
@@ -5435,7 +5435,7 @@ export interface paths {
         head?: never;
         /**
          * Update sensor or camera settings after confirmation
-         * @description Requires device.configure on the selected device. Applies only editable fields against the version reviewed by the user. Unspecified settings and the capture schedule are preserved.
+         * @description Requires device.configure on the selected device. Applies only editable fields against the version and optional metadata revision reviewed by the user. Editing only platform_only fields leaves the device configuration unchanged. Unspecified settings and the capture schedule are preserved.
          */
         patch: operations["updateDeviceCaptureConfig"];
         trace?: never;
@@ -11192,7 +11192,16 @@ export interface components {
             created_at?: components["schemas"]["Timestamp"];
             updated_at?: components["schemas"]["Timestamp"];
         };
+        /** @description latest_config and snapshot retain the source configuration. Use editable_data_json when present and return metadata_revision as expected_metadata_revision. */
         DeviceConfigDetail: {
+            /** @description THCPN data with platform sensor labels, metric names and units applied. Legacy dictionary layouts are preserved. */
+            editable_data_json?: {
+                [key: string]: unknown;
+            }[] | {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            metadata_revision?: number;
             device_id: components["schemas"]["UUID"];
             data_source_id: components["schemas"]["UUID"];
             /** Format: int64 */
@@ -11243,7 +11252,7 @@ export interface components {
             created_at?: components["schemas"]["Timestamp"];
             updated_at?: components["schemas"]["Timestamp"];
         };
-        /** @description One immutable source family per template. metrics[].standard_code is optional platform metadata and is excluded from native params. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (address, function 3 or 4, register, count) generates the native request with CRC. */
+        /** @description One immutable source family per template. THCPN V1 stores command, wait_time and contents (key, decode) in params. Send platform labels and units in metrics[].info, and optionally metrics[].standard_code. Older combined templates remain readable. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (address, function 3 or 4, register, count) generates the native request with CRC. */
         SensorTemplateRequest: {
             sensor_type: string;
             description?: string;
@@ -11388,6 +11397,8 @@ export interface components {
             expected_config_id: number;
         };
         DeviceCaptureField: {
+            /** @description Edits to this field apply only to platform metadata. */
+            platform_only?: boolean;
             key: string;
             /** @enum {string} */
             kind: "text" | "integer" | "number";
@@ -11405,12 +11416,16 @@ export interface components {
         };
         DeviceCaptureConfig: {
             /** Format: int64 */
+            metadata_revision?: number;
+            /** Format: int64 */
             version: number;
             sensors: components["schemas"]["DeviceCaptureItem"][];
             cameras: components["schemas"]["DeviceCaptureItem"][];
             has_cameras: boolean;
         };
         UpdateDeviceCaptureConfig: {
+            /** Format: int64 */
+            expected_metadata_revision?: number;
             /** Format: int64 */
             expected_version: number;
             /** @enum {boolean} */
@@ -11457,6 +11472,13 @@ export interface components {
             warnings?: components["schemas"]["QueryWarning"][];
         };
         UpdateDeviceConfigRequest: {
+            /**
+             * Format: int64
+             * @description THCPN platform revision read with the configuration. A stale revision results in a conflict.
+             */
+            expected_metadata_revision?: number;
+            /** @description THCPN safety guard. Reject any change requiring a new source configuration. */
+            platform_only?: boolean;
             /** @description THCPN only. Optional defaults keyed by unique telemetry field, stored on platform without sending to device. */
             observations?: (components["schemas"]["ObservationDetails"] & {
                 /** @description At most 8 UTF-8 bytes */

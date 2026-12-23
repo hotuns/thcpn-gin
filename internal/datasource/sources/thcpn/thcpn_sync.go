@@ -498,6 +498,17 @@ func (s *Service) GetDeviceConfig(ctx context.Context, deviceID uuid.UUID) (plat
 	if err != nil {
 		return platform.DeviceConfigDetail{}, err
 	}
+	meta, err := loadMetadata(ctx, s.Queries, source.ID, deviceID, ref.ExternalDeviceID)
+	if err != nil {
+		return platform.DeviceConfigDetail{}, err
+	}
+	var editorData json.RawMessage
+	if len(meta.Fields) > 0 {
+		editorData, err = meta.project(latestConfig.Data)
+		if err != nil {
+			return platform.DeviceConfigDetail{}, err
+		}
+	}
 	var latestSnapshot *platform.DeviceConfigSnapshot
 	if snapshot, err := s.Queries.GetLatestDeviceConfigSnapshotByDevice(ctx, deviceID); err == nil {
 		converted := platform.DeviceConfigSnapshotFromSQL(snapshot)
@@ -507,6 +518,7 @@ func (s *Service) GetDeviceConfig(ctx context.Context, deviceID uuid.UUID) (plat
 	}
 
 	return platform.DeviceConfigDetail{
+		EditableDataJSON: editorData, MetadataRevision: &meta.Revision,
 		DeviceID:         deviceID,
 		DataSourceID:     ref.DataSourceID,
 		ExternalDeviceID: ref.ExternalDeviceID,
@@ -570,13 +582,30 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 		return platform.UpdateDeviceConfigResult{}, apperr.New(apperr.KindConflict, "device config has changed; reload and try again")
 	}
 	dataJSON, imageJSON, controlJSON = platform.PreserveConfigSections(thcpnDeviceConfigFromExternal(previous), dataJSON, imageJSON, controlJSON)
-	auditSummary := platform.SummarizeConfigChange(previous.ID, previous.Data, previous.Image, previous.Control, dataJSON, imageJSON, controlJSON)
-	if len(auditSummary.ChangedSections) == 0 {
-		return platform.UnchangedDeviceConfigResult(input.DeviceID, source.ID, thcpnDeviceConfigFromExternal(previous), auditSummary), nil
+	meta, err := loadMetadata(ctx, s.Queries, source.ID, input.DeviceID, ref.ExternalDeviceID)
+	if err != nil {
+		return response, err
 	}
-
+	if input.ExpectedMetadataRevision != nil && *input.ExpectedMetadataRevision != meta.Revision {
+		return response, metadataConflict()
+	}
 	if err := validateSensorChange(previous.Data, dataJSON, input.Observations); err != nil {
 		return response, err
+	}
+	dataJSON, changed, err := meta.split(previous.Data, dataJSON, input.ExpectedMetadataRevision != nil && len(input.DataJSON) > 0)
+	if err != nil {
+		return response, err
+	}
+	auditSummary := platform.SummarizeConfigChange(previous.ID, previous.Data, previous.Image, previous.Control, dataJSON, imageJSON, controlJSON)
+	nativeChanged := len(auditSummary.ChangedSections) > 0
+	if nativeChanged && input.PlatformOnly {
+		return response, apperr.New(apperr.KindConflict, "采集协议发生变化，未写入设备配置，请重新核对")
+	}
+	if len(changed) > 0 {
+		auditSummary.ChangedSections = append(auditSummary.ChangedSections, "platform_metrics")
+	}
+	if !nativeChanged && len(changed) == 0 && len(input.Observations) == 0 {
+		return platform.UnchangedDeviceConfigResult(input.DeviceID, source.ID, thcpnDeviceConfigFromExternal(previous), auditSummary), nil
 	}
 	operationRequest := map[string]any{"expected_config_id": input.ExpectedConfigID, "data": dataJSON, "image": imageJSON, "control": controlJSON}
 	if len(input.Observations) > 0 {
@@ -591,6 +620,21 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 	}
 	if input.CapturePatch {
 		operationRequest = map[string]any{"expected_config_id": input.ExpectedConfigID, "sections": auditSummary.ChangedSections}
+	}
+	if !nativeChanged {
+		return s.updatePlatformMetrics(ctx, input, source.ID, previous, meta, changed, auditSummary)
+	}
+	if len(changed) > 0 {
+		// A bad display field must fail before committing a firmware change.
+		projected, err := meta.project(dataJSON)
+		if err != nil {
+			return response, err
+		}
+		if _, err := buildTHCPNTelemetryStreamSpecs(ref.ExternalDeviceID, "", projected, map[string]int{}); err != nil {
+			return response, apperr.New(apperr.KindInvalidArgument, "传感器指标格式无效，请核对后再保存")
+		}
+		operationRequest["platform_metrics"] = meta
+		operationRequest["config_fingerprint"] = configFingerprint(dataJSON, imageJSON, controlJSON)
 	}
 	operationID, err := s.BeginSourceOperation(ctx, source.ID, &input.DeviceID, "config_update", "running", operationRequest, input.ActorUserID)
 	if err != nil {
@@ -643,6 +687,11 @@ func (s *Service) UpdateDeviceConfig(ctx context.Context, input platform.UpdateD
 		}
 	}()
 	q := s.Queries.WithTx(pgTx)
+	if len(changed) > 0 {
+		if err = meta.save(ctx, q); err != nil {
+			return response, err
+		}
+	}
 	applied, err := applyTHCPNConfigToPlatform(ctx, q, source.ID, input.DeviceID, ref.ExternalDeviceID, inserted, input.ActorUserID, true)
 	if err == nil {
 		err = applyDefaults(ctx, pgTx, applied.Streams, input.Observations)
@@ -799,7 +848,15 @@ func applyTHCPNConfigToPlatform(
 	if err != nil {
 		return appliedTHCPNConfig{}, platform.MapNotFoundOrInternal(err, "device not found")
 	}
-	streamSpecs, err := buildTHCPNStreamSpecsForDevice(externalDeviceID, device.DeviceType, externalConfig.Data, externalConfig.Image)
+	meta, err := loadMetadata(ctx, q, dataSourceID, deviceID, externalDeviceID)
+	if err != nil {
+		return appliedTHCPNConfig{}, err
+	}
+	editorData, err := meta.project(externalConfig.Data)
+	if err != nil {
+		return appliedTHCPNConfig{}, err
+	}
+	streamSpecs, err := buildTHCPNStreamSpecsForDevice(externalDeviceID, device.DeviceType, editorData, externalConfig.Image)
 	if err != nil {
 		return appliedTHCPNConfig{}, err
 	}

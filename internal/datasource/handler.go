@@ -124,11 +124,13 @@ type retrySourceDeviceSyncRequest struct {
 	SourceDeviceID int64  `json:"source_device_id"`
 }
 type updateDeviceConfigRequest struct {
-	Observations     []standardmetric.Default `json:"observations"`
-	DataJSON         json.RawMessage          `json:"data_json"`
-	ImageJSON        json.RawMessage          `json:"image_json"`
-	ControlJSON      json.RawMessage          `json:"control_json"`
-	ExpectedConfigID int64                    `json:"expected_config_id" binding:"required,min=1"`
+	PlatformOnly             bool                     `json:"platform_only"`
+	ExpectedMetadataRevision *int64                   `json:"expected_metadata_revision" binding:"omitempty,min=0"`
+	Observations             []standardmetric.Default `json:"observations"`
+	DataJSON                 json.RawMessage          `json:"data_json"`
+	ImageJSON                json.RawMessage          `json:"image_json"`
+	ControlJSON              json.RawMessage          `json:"control_json"`
+	ExpectedConfigID         int64                    `json:"expected_config_id" binding:"required,min=1"`
 }
 type updateSamplingProfileRequest struct {
 	Mode              string `json:"mode"`
@@ -998,6 +1000,7 @@ func (h *Handler) AdminUpdateDeviceConfig(c *gin.Context) {
 		return
 	}
 	result, err := h.service.UpdateDeviceConfig(c.Request.Context(), platform.UpdateDeviceConfigInput{
+		ExpectedMetadataRevision: req.ExpectedMetadataRevision, PlatformOnly: req.PlatformOnly,
 		DeviceID: deviceID, DataJSON: req.DataJSON, ImageJSON: req.ImageJSON, ControlJSON: req.ControlJSON, Observations: req.Observations,
 		ExpectedConfigID: req.ExpectedConfigID, ActorUserID: actor.UserID,
 	})

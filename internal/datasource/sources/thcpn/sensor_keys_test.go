@@ -138,13 +138,15 @@ func TestSensorPositionsPreserveLegacyWireConfig(t *testing.T) {
 			if *o.Depth != 10 || o.Code != "" || o.Origin != "manual" {
 				t.Fatal("legacy position", o)
 			}
-		} else if s.Code != "sw" || *o.Depth != 20 || o.Code != "soil_water" {
+		} else if s.Code != "sw" || s.Name != "水分" || s.Unit == nil || *s.Unit != "%" || *o.Depth != 20 || o.Code != "soil_water" {
 			t.Fatal("new position", o)
 		}
 	}
 	var count int
 	var same bool
-	if err := f.mysql.QueryRowContext(ctx, `SELECT COUNT(*), MAX(id)=? AND SUM(data=CAST(? AS JSON))=1 FROM device_config WHERE device_id=42`, saved.Config.ID, raw).Scan(&count, &same); err != nil || count != 3 || !same {
+	// Preserve the exact legacy entry; a newly added metric only carries its native fields.
+	wire := strings.Replace(old, "}}]", `}},{"key":"sw"}]`, 1)
+	if err := f.mysql.QueryRowContext(ctx, `SELECT COUNT(*), MAX(id)=? AND SUM(data=CAST(? AS JSON))=1 FROM device_config WHERE device_id=42`, saved.Config.ID, wire).Scan(&count, &same); err != nil || count != 3 || !same {
 		t.Fatalf("wire payload or version changed: %d, %v, %v", count, same, err)
 	}
 }

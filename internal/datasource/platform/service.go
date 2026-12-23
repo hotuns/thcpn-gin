@@ -39,6 +39,7 @@ type Service struct {
 	Catalog              *Catalog
 	Runtime              *Runtime
 	TemplateValidators   map[string]TemplateValidator
+	TemplateNormalizers  map[string]func(*SensorTemplateWriteInput)
 	TemplateProjectors   map[string]TemplateProjector
 	SensorTargetResolver func(context.Context, uuid.UUID) (string, *string, error)
 

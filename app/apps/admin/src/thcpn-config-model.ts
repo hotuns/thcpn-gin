@@ -23,8 +23,9 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 export function configDraftFromDetail(detail: JsonRecord): THCPNConfigDraft {
   const latest = (detail.latest_config ?? {}) as JsonRecord;
+  const data = detail.editable_data_json ?? latest.data_json;
   return {
-    sensors: Array.isArray(latest.data_json) ? clone(latest.data_json as JsonRecord[]) : [],
+    sensors: Array.isArray(data) ? clone(data as JsonRecord[]) : [],
     images: Array.isArray(latest.image_json) ? clone(latest.image_json as JsonRecord[]) : [],
     control: latest.control_json && typeof latest.control_json === "object" && !Array.isArray(latest.control_json)
       ? clone(latest.control_json as JsonRecord)
@@ -85,8 +86,6 @@ export function validateVisualConfig(draft: THCPNConfigDraft, originalKeys: stri
   const errors: string[] = [];
   const imageKeys = new Set<string>();
   draft.sensors.forEach((sensor, index) => {
-    if (!String(sensor.sensorType ?? "").trim()) errors.push(`传感器 ${index + 1} 缺少型号`);
-    if (!String(sensor.port ?? "").trim()) errors.push(`传感器 ${index + 1} 缺少端口`);
     const metrics = sensorMetrics(sensor);
     const keys = new Set<string>();
     metrics.forEach((metric, metricIndex) => {
@@ -174,6 +173,22 @@ export function cloneConfigValue<T>(value: T): T {
   return clone(value);
 }
 
+// Preview only. The server restores legacy values and rejects an unexpected
+// protocol change when the operator confirms a platform-only review.
+function protocolView(draft: THCPNConfigDraft) {
+  const copy = clone(draft);
+  for (const sensor of copy.sensors) {
+    for (const field of ["id", "created_at", "sensorType", "description", "desc", "sensor_type", "sensor", "port", "port_num", "port_nums"]) delete sensor[field];
+    for (const metric of sensorMetrics(sensor)) {
+      const info = metric.info as JsonRecord | undefined;
+      if (!info || typeof info !== "object" || Array.isArray(info)) continue;
+      for (const field of ["name", "unit", "type", "index", "min", "max"]) delete info[field];
+      if (!Object.keys(info).length) delete metric.info;
+    }
+  }
+  return JSON.stringify(copy);
+}
+
 export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: JsonRecord): ConfigSaveReview {
   const payload = parseDeviceConfig(fields);
   const after = parseAdvancedConfig({ data: fields.data_json, image: fields.image_json, control: fields.control_json }, fields.expected_config_id);
@@ -192,6 +207,13 @@ export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: Jso
   for (const [key, count] of countKeys(after.sensors)) {
     if (count > 1 && count > (oldKeys.get(key) ?? 0)) throw new Error("同一设备的上报 Key 重复：" + key);
   }
+  if (original.metadata_revision != null) payload.expected_metadata_revision = original.metadata_revision;
+  if (protocolView(before) === protocolView(after)) {
+    payload.platform_only = true;
+    return { payload, warnings: [], destructive: false, changes: [
+      JSON.stringify(before.sensors) === JSON.stringify(after.sensors) ? "设备采集协议未修改" : "仅更新平台指标资料，设备采集协议不变",
+    ] };
+  }
   const summary = configChangeSummary(before, after);
   return { payload, warnings: duplicateSensorWarnings(after.sensors), destructive: summary.sensorsRemoved > 0 || summary.imagesRemoved > 0, changes: [
     summary.sensorsAdded ? `新增 ${summary.sensorsAdded} 个传感器` : "",
@@ -200,5 +222,6 @@ export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: Jso
     summary.imagesAdded ? `新增 ${summary.imagesAdded} 个图片通道` : "",
     summary.imagesRemoved ? `删除 ${summary.imagesRemoved} 个图片通道` : "",
     summary.controlChanged ? "控制策略已修改" : "",
+    !summary.metricsChanged && JSON.stringify(before.sensors) !== JSON.stringify(after.sensors) ? "传感器配置已修改" : "",
   ].filter(Boolean) };
 }

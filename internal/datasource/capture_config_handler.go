@@ -19,9 +19,10 @@ import (
 )
 
 type updateCaptureConfigRequest struct {
-	ExpectedVersion int64                          `json:"expected_version"`
-	RiskConfirmed   bool                           `json:"risk_confirmed"`
-	Changes         []platform.CaptureConfigChange `json:"changes"`
+	ExpectedMetadataRevision *int64                         `json:"expected_metadata_revision"`
+	ExpectedVersion          int64                          `json:"expected_version"`
+	RiskConfirmed            bool                           `json:"risk_confirmed"`
+	Changes                  []platform.CaptureConfigChange `json:"changes"`
 }
 
 type captureConfigSaveResult struct {
@@ -77,7 +78,7 @@ func (h *Handler) UpdateCaptureConfig(c *gin.Context) {
 		h.writeCaptureConfigResult(c, item, actor, "device.config.capture.update", "", captureConfigSaveResult{}, err)
 		return
 	}
-	result, err := h.service.UpdateCaptureConfig(c.Request.Context(), item.ID, actor.UserID, request.ExpectedVersion, request.Changes)
+	result, err := h.service.UpdateCaptureConfig(c.Request.Context(), item.ID, actor.UserID, request.ExpectedVersion, request.Changes, request.ExpectedMetadataRevision)
 	info := fmt.Sprintf("old_version=%d; sections=%s", request.ExpectedVersion, strings.Join(result.Audit.ChangedSections, ","))
 	h.writeCaptureConfigResult(c, item, actor, "device.config.capture.update", info, captureConfigSaveResult{Version: result.Config.ID, WriteState: result.WriteState, Warnings: result.Warnings}, err)
 }

@@ -36,7 +36,7 @@ func TestStandardMigrationAndMappings(t *testing.T) {
 		return v
 	}
 	before := read()
-	testdb.ApplyAfter(t, db, 79)
+	testdb.ApplyRange(t, db, 79, 80)
 	testdb.Apply(t, db, "../../migrations/000080_standard_metrics.down.sql")
 	testdb.ApplyAfter(t, db, 79)
 	if before != read() {

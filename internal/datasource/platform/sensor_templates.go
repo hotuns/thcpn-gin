@@ -148,7 +148,7 @@ FROM sensor_templates WHERE id = $1`, id))
 	return item, nil
 }
 func (s *Service) CreateSensorTemplate(ctx context.Context, input SensorTemplateWriteInput) (SensorTemplate, error) {
-	if err := s.validateTemplate(ctx, input); err != nil {
+	if err := s.prepareTemplate(ctx, &input); err != nil {
 		return SensorTemplate{}, err
 	}
 	portNums, _ := json.Marshal(input.PortNums)
@@ -181,7 +181,7 @@ RETURNING id`, strings.TrimSpace(input.SensorType), strings.TrimSpace(input.Desc
 	return s.GetSensorTemplate(ctx, id)
 }
 func (s *Service) UpdateSensorTemplate(ctx context.Context, id int64, input SensorTemplateWriteInput) (SensorTemplate, error) {
-	if err := s.validateTemplate(ctx, input); err != nil {
+	if err := s.prepareTemplate(ctx, &input); err != nil {
 		return SensorTemplate{}, err
 	}
 	portNums, _ := json.Marshal(input.PortNums)
@@ -320,9 +320,14 @@ func scanPlatformSensorTemplate(scanner sensorTemplateScanner) (SensorTemplate, 
 	item.ConfigEntry = map[string]any{}
 	return item, nil
 }
-func (s *Service) validateTemplate(ctx context.Context, input SensorTemplateWriteInput) error {
-	if err := ValidateSensorTemplateWrite(input, s.TemplateValidators); err != nil {
+func (s *Service) prepareTemplate(ctx context.Context, input *SensorTemplateWriteInput) error {
+	if err := ValidateSensorTemplateWrite(*input, s.TemplateValidators); err != nil {
 		return err
+	}
+	for family := range input.Variants {
+		if normalize := s.TemplateNormalizers[family]; normalize != nil {
+			normalize(input)
+		}
 	}
 	codes := []string{}
 	metrics := input.Metrics
@@ -522,6 +527,16 @@ func StringValue(value any) string {
 func (s *Service) projectSensorTemplate(item *SensorTemplate, deviceType *string) {
 	for family := range item.Variants {
 		if project := s.TemplateProjectors[family]; project != nil {
+			// Keep decode readable for existing clients even after it moved to params.
+			rules := map[string]string{}
+			for _, field := range MetricMapsFromParams(item.Params) {
+				rules[StringValue(field["key"])] = StringValue(field["decode"])
+			}
+			for i := range item.Metrics {
+				if decode, ok := rules[item.Metrics[i].Key]; ok {
+					item.Metrics[i].Decode = decode
+				}
+			}
 			item.ConfigEntry = project(*item, deviceType)
 			return
 		}

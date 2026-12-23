@@ -42,7 +42,7 @@ export function CommandEditor({ value, onChange, modbus = true }: {
       <label>起始寄存器 <InputNumber min={0} precision={0} max={65536-read.count} value={read.register} onChange={n => n != null && update({register: n})} /></label>
       <label>读取数量 <InputNumber min={1} precision={0} max={Math.min(125,65536-read.register)} value={read.count} onChange={n => n != null && update({count: n})} /></label>
     </Space>}
-    <Input className="code-input" aria-label="原始请求命令" value={value} onChange={e => onChange?.(e.target.value)} />
+    <Input className="code-input" aria-label="原始请求命令" value={value ?? ""} onChange={e => onChange?.(e.target.value)} />
     {modbus && !value && <Button size="small" onClick={() => onChange?.(makeRead({ address: 1, function: 3, register: 0, count: 1 }))}>生成 Modbus 读寄存器命令</Button>}
   </Space>;
 }

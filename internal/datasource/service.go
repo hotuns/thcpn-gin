@@ -28,6 +28,7 @@ func NewService(db *pgxpool.Pool, stores ...objectstore.Store) *Service {
 	s := &Service{Service: p, THCPN: thcpn.New(p), Carbon: carbon.New(p), LoRaWAN: lorawanv2.New(p)}
 	s.registerModules()
 	p.TemplateValidators = templateValidators()
+	p.TemplateNormalizers = map[string]func(*platform.SensorTemplateWriteInput){platform.SourceFamilyTHCPN: thcpn.SplitTemplate}
 	p.TemplateProjectors = map[string]platform.TemplateProjector{platform.SourceFamilyTHCPN: thcpn.ProjectTemplate}
 	p.SensorTargetResolver = func(ctx context.Context, id uuid.UUID) (string, *string, error) {
 		module, err := s.moduleForDevice(ctx, id)

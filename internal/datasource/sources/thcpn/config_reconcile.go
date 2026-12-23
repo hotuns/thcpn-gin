@@ -36,6 +36,9 @@ func (s *Service) ReconcileConfig(ctx context.Context, deviceID, actorID uuid.UU
 		return platform.UpdateDeviceConfigResult{}, err
 	}
 	defer tx.Rollback(context.Background())
+	if err := recoverMetadata(ctx, s.Queries.WithTx(tx), source.ID, deviceID, config); err != nil {
+		return platform.UpdateDeviceConfigResult{}, err
+	}
 	applied, err := applyTHCPNConfigToPlatform(ctx, s.Queries.WithTx(tx), source.ID, deviceID, ref.ExternalDeviceID, config, actorID, true)
 	if err != nil {
 		return platform.UpdateDeviceConfigResult{}, err

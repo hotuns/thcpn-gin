@@ -361,6 +361,12 @@
 .metric-editor-fields { display: grid; grid-template-columns: repeat(4,minmax(90px,1fr)); gap: 0 8px; }
 .metric-editor-fields .ant-form-item { margin-bottom: 8px; }
 .metric-editor-fields .ant-form-item-label { padding-bottom: 3px; }
+@media (min-width: 681px) {
+  .metric-editor-fields .v1-standard { grid-column: span 2; }
+}
+@media (min-width: 901px) {
+  .metric-editor-fields .v1-decode { grid-column: span 3; }
+}
 .sensor-template-params { margin-top: 8px; }
 .sensor-template-params > .visual-subsection-head { padding: 12px 0 8px; border-top: 1px solid var(--soft-line); }
 .sensor-template-params > .ant-tabs > .ant-tabs-content-holder { min-height: 360px; }

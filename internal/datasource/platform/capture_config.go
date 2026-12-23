@@ -11,10 +11,11 @@ import (
 )
 
 type CaptureConfig struct {
-	Version    int64         `json:"version"`
-	Sensors    []CaptureItem `json:"sensors"`
-	Cameras    []CaptureItem `json:"cameras"`
-	HasCameras bool          `json:"has_cameras"`
+	MetadataRevision *int64        `json:"metadata_revision,omitempty"`
+	Version          int64         `json:"version"`
+	Sensors          []CaptureItem `json:"sensors"`
+	Cameras          []CaptureItem `json:"cameras"`
+	HasCameras       bool          `json:"has_cameras"`
 }
 
 type CaptureItem struct {
@@ -31,9 +32,10 @@ type CaptureMetric struct {
 }
 
 type CaptureField struct {
-	Key   string `json:"key"`
-	Kind  string `json:"kind"`
-	Value string `json:"value"`
+	PlatformOnly bool   `json:"platform_only,omitempty"`
+	Key          string `json:"key"`
+	Kind         string `json:"kind"`
+	Value        string `json:"value"`
 }
 
 type CaptureConfigChange struct {
@@ -44,7 +46,11 @@ type CaptureConfigChange struct {
 }
 
 // The adapter owns this allowlist. Native paths and unlisted values never go to the workspace client.
-type CaptureFieldRule struct{ Key, Path, Kind string }
+type CaptureFieldRule struct {
+	Key, Path, Kind string
+	PlatformOnly    bool
+	Hidden          bool // Accept legacy patches without presenting obsolete fields to new clients.
+}
 
 type CaptureConfigSpec struct {
 	Sensors, Metrics, Cameras    []CaptureFieldRule
@@ -116,6 +122,35 @@ func (spec CaptureConfigSpec) Project(config DeviceConfig) (CaptureConfig, error
 		}
 	}
 	return result, nil
+}
+
+// Limit the source writer to what the workspace form presented for review.
+// The patch itself still validates every target and field against the live data.
+func (spec CaptureConfigSpec) PlatformOnly(changes []CaptureConfigChange) bool {
+	for _, change := range changes {
+		if change.Section != "sensor" {
+			return false
+		}
+		rules := spec.Sensors
+		if change.Metric > 0 {
+			rules = spec.Metrics
+		} else if strings.HasPrefix(change.ItemID, "legacy:") {
+			rules = spec.LegacySensors
+		}
+		for key := range change.Fields {
+			platformOnly := false
+			for _, rule := range rules {
+				if rule.Key == key {
+					platformOnly = rule.PlatformOnly
+					break
+				}
+			}
+			if !platformOnly {
+				return false
+			}
+		}
+	}
+	return len(changes) > 0
 }
 
 // Patch returns only the changed sections; the source writer preserves everything else at the locked version.
@@ -233,6 +268,9 @@ func captureValue(object map[string]any, path string) any {
 func captureFields(object map[string]any, rules []CaptureFieldRule) []CaptureField {
 	fields := make([]CaptureField, 0, len(rules))
 	for _, rule := range rules {
+		if rule.Hidden {
+			continue
+		}
 		var text string
 		switch value := captureValue(object, rule.Path).(type) {
 		case nil:
@@ -243,7 +281,7 @@ func captureFields(object map[string]any, rules []CaptureFieldRule) []CaptureFie
 		default:
 			continue
 		}
-		fields = append(fields, CaptureField{Key: rule.Key, Kind: rule.Kind, Value: text})
+		fields = append(fields, CaptureField{Key: rule.Key, Kind: rule.Kind, Value: text, PlatformOnly: rule.PlatformOnly})
 	}
 	return fields
 }

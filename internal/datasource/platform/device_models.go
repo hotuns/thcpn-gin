@@ -30,21 +30,35 @@ type DeviceConfig struct {
 	UpdatedAt   *time.Time      `json:"updated_at,omitempty"`
 }
 type DeviceConfigDetail struct {
+	// Only the editor sees the metadata overlay. The source config and snapshot stay native.
+	EditableDataJSON json.RawMessage       `json:"editable_data_json,omitempty"`
+	MetadataRevision *int64                `json:"metadata_revision,omitempty"`
 	DeviceID         uuid.UUID             `json:"device_id"`
 	DataSourceID     uuid.UUID             `json:"data_source_id"`
 	ExternalDeviceID int64                 `json:"external_device_id"`
 	LatestConfig     DeviceConfig          `json:"latest_config"`
 	LatestSnapshot   *DeviceConfigSnapshot `json:"latest_snapshot,omitempty"`
 }
+
+func (d DeviceConfigDetail) EditableConfig() DeviceConfig {
+	config := d.LatestConfig
+	if len(d.EditableDataJSON) > 0 {
+		config.DataJSON = d.EditableDataJSON
+	}
+	return config
+}
+
 type UpdateDeviceConfigInput struct {
-	Observations     []standardmetric.Default
-	DeviceID         uuid.UUID
-	DataJSON         json.RawMessage
-	ImageJSON        json.RawMessage
-	ControlJSON      json.RawMessage
-	ActorUserID      uuid.UUID
-	ExpectedConfigID int64
-	CapturePatch     bool // Preserve unspecified native sections, including the capture schedule.
+	PlatformOnly             bool // Refuse a write when a platform-only review would change the device.
+	ExpectedMetadataRevision *int64
+	Observations             []standardmetric.Default
+	DeviceID                 uuid.UUID
+	DataJSON                 json.RawMessage
+	ImageJSON                json.RawMessage
+	ControlJSON              json.RawMessage
+	ActorUserID              uuid.UUID
+	ExpectedConfigID         int64
+	CapturePatch             bool // Preserve unspecified native sections, including the capture schedule.
 }
 type UpdateDeviceConfigResult struct {
 	WriteState          *ConfigWriteState    `json:"write_state,omitempty"`
@@ -191,7 +205,7 @@ func NormalizeConfigArrayJSON(raw json.RawMessage, field string) (json.RawMessag
 	if len(raw) == 0 {
 		return nil, apperr.New(apperr.KindInvalidArgument, field+" is required")
 	}
-	var value []any
+	var value []json.RawMessage
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return nil, apperr.New(apperr.KindInvalidArgument, "invalid "+field)
 	}
@@ -205,7 +219,7 @@ func NormalizeConfigObjectJSON(raw json.RawMessage, field string) (json.RawMessa
 	if len(raw) == 0 {
 		return nil, apperr.New(apperr.KindInvalidArgument, field+" is required")
 	}
-	var value map[string]any
+	var value map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return nil, apperr.New(apperr.KindInvalidArgument, "invalid "+field)
 	}

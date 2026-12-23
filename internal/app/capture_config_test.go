@@ -122,11 +122,28 @@ func TestWorkspaceCaptureConfigEditsOnlyReviewedFields(t *testing.T) {
 	if err := mysql.QueryRowContext(ctx, `SELECT id,data,image,control FROM device_config WHERE device_id=42 ORDER BY id DESC LIMIT 1`).Scan(&id, &data, &image, &control); err != nil {
 		t.Fatal(err)
 	}
-	if id != 8 || !strings.Contains(data, "Air temperature") || !strings.Contains(data, "keep-sensor") || !strings.Contains(image, "fixture-private-value") || !strings.Contains(image, `"port_num": 2`) || !platform.JsonSemanticallyEqual([]byte(control), []byte(schedule)) {
+	if id != 8 || !platform.JsonSemanticallyEqual([]byte(data), []byte(sensors)) || !strings.Contains(image, "fixture-private-value") || !strings.Contains(image, `"port_num": 2`) || !platform.JsonSemanticallyEqual([]byte(control), []byte(schedule)) {
 		t.Fatalf("unexpected source change: version=%d data=%s image=%s control=%s", id, data, image, control)
 	}
 	if after := request(owner, http.MethodPatch, path, strings.Replace(change, `"expected_version":7`, `"expected_version":8`, 1), http.StatusOK); !strings.Contains(after, `"source":"unchanged"`) {
 		t.Fatalf("equivalent capture settings wrote the source: %s", after)
+	}
+	read = request(owner, http.MethodGet, path, "", http.StatusOK)
+	if !strings.Contains(read, `"value":"Air temperature"`) || !strings.Contains(read, `"metadata_revision":1`) || !strings.Contains(read, `"platform_only":true`) {
+		t.Fatalf("platform label missing after camera edit: %s", read)
+	}
+	const rename = `{"expected_version":8,"expected_metadata_revision":1,"risk_confirmed":true,"changes":[{"section":"sensor","item_id":"1","metric":1,"fields":{"name":"气温","unit":"°C"}}]}`
+	saved = request(owner, http.MethodPatch, path, rename, http.StatusOK)
+	if !strings.Contains(saved, `"source":"unchanged"`) || !strings.Contains(saved, `"platform":"synced"`) || !strings.Contains(saved, `"device":"not_sent"`) {
+		t.Fatal(saved)
+	}
+	request(owner, http.MethodPatch, path, rename, http.StatusConflict)
+	if err := mysql.QueryRowContext(ctx, "SELECT MAX(id) FROM device_config").Scan(&id); err != nil || id != 8 {
+		t.Fatal("workspace label change created a device version", id, err)
+	}
+	var name, unit string
+	if err := db.QueryRow(ctx, "SELECT name, unit FROM data_streams WHERE device_id=$1 AND code='temp'", deviceID).Scan(&name, &unit); err != nil || name != "气温" || unit != "°C" {
+		t.Fatal("stream label", name, unit, err)
 	}
 	var operations int
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM source_operations WHERE device_id=$1 AND actor_id=$2 AND NOT (request::text LIKE '%fixture-private%')`, deviceID, owner).Scan(&operations); err != nil || operations != 1 {

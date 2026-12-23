@@ -195,12 +195,20 @@ function DeviceFieldsDraft({ config, targetId, disabled, onDirty, onReview }: Dr
       groups.set(key, change);
     }
     const lines = pending.map(edit => ({ label: edit.label, before: edit.field.value, after: edit.value }));
-    onReview({ version: config.version, lines, save: () => api.devices.updateCaptureConfig(targetId, { expected_version: config.version, risk_confirmed: true, changes: [...groups.values()] }) });
+    onReview({
+      version: config.version, lines, platformOnly: pending.every(edit => edit.field.platform_only),
+      save: () => api.devices.updateCaptureConfig(targetId, {
+        expected_version: config.version, expected_metadata_revision: config.metadata_revision,
+        risk_confirmed: true, changes: [...groups.values()],
+      }),
+    });
   };
   const fields = (item: DeviceCaptureField[], target: Omit<Change, "fields">, caption: string) => <div className="device-capture-fields">
     {item.map(field => {
       const key = editKey(target, field.key);
-      const label = fieldLabels[field.key] ?? field.key;
+      const label = field.platform_only && field.key === "name" ? "平台名称"
+        : field.platform_only && field.key === "unit" ? "平台单位"
+        : fieldLabels[field.key] ?? field.key;
       return <label className="field" key={field.key}><span className="field-label">{label}</span>
         <Input className={field.key === "command" || field.key === "decode" ? "device-capture-mono" : undefined} type={field.kind === "text" ? "text" : "number"} step={field.kind === "number" ? "any" : 1} min={field.kind === "integer" ? 0 : undefined} disabled={disabled} value={edits[key]?.value ?? field.value} onChange={event => {
           const value = event.target.value;
@@ -301,7 +309,7 @@ function CaptureConfirmation({ review, targetLabel, busy, onApply, onClose, onRe
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="device-capture-dialog" aria-busy={busy} onPointerDownOutside={event => event.preventDefault()} onEscapeKeyDown={event => { if (busy) event.preventDefault(); }} onCloseAutoFocus={event => { event.preventDefault(); onReturnFocus(); }}>
       <DialogHeader>
-        <DialogTitle>{step === 1 ? "核对采集配置（1 / 2）" : "确认设备失控风险（2 / 2）"}</DialogTitle>
+        <DialogTitle>{step === 1 ? "核对采集配置（1 / 2）" : review.platformOnly ? "确认平台指标（2 / 2）" : "确认设备失控风险（2 / 2）"}</DialogTitle>
         <DialogDescription>{targetLabel}{review.nodeSN ? ` · 节点 SN ${review.nodeSN}` : ""}{review.version ? ` · 当前版本 ${review.version}` : " · 首次配置"}</DialogDescription>
       </DialogHeader>
       {step === 1 ? <>

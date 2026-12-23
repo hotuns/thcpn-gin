@@ -115,6 +115,7 @@ type Querier interface {
 	GetSite(ctx context.Context, id uuid.UUID) (Site, error)
 	GetSiteForUpdate(ctx context.Context, id uuid.UUID) (Site, error)
 	GetSystemRoleByCode(ctx context.Context, code string) (Role, error)
+	GetTHCPNConfigMetadata(ctx context.Context, arg GetTHCPNConfigMetadataParams) (GetTHCPNConfigMetadataRow, error)
 	// Raw inspections and whole-device statistics do not have a stream binding.
 	GetTHCPNObservationTarget(ctx context.Context, deviceID uuid.UUID) (GetTHCPNObservationTargetRow, error)
 	GetUser(ctx context.Context, id uuid.UUID) (User, error)
@@ -185,6 +186,7 @@ type Querier interface {
 	MarkExportJobRunning(ctx context.Context, id uuid.UUID) (ExportJob, error)
 	MarkExportJobSuccess(ctx context.Context, arg MarkExportJobSuccessParams) (ExportJob, error)
 	MarkMissingDeviceRelationsRemoved(ctx context.Context, arg MarkMissingDeviceRelationsRemovedParams) ([]DeviceRelation, error)
+	PendingTHCPNMetadata(ctx context.Context, arg PendingTHCPNMetadataParams) ([]byte, error)
 	PromoteFirstDeviceProfileImageCover(ctx context.Context, deviceID uuid.UUID) error
 	RemoveUnusedDeviceInstallation(ctx context.Context, deviceID uuid.UUID) error
 	RemoveUnusedGatewayDetails(ctx context.Context, deviceID uuid.UUID) error
@@ -196,6 +198,7 @@ type Querier interface {
 	RevokeRefreshSessionByHash(ctx context.Context, refreshTokenHash string) error
 	RevokeRefreshSessionForUser(ctx context.Context, arg RevokeRefreshSessionForUserParams) (int64, error)
 	RotateRefreshSession(ctx context.Context, arg RotateRefreshSessionParams) (AuthRefreshSession, error)
+	SaveTHCPNConfigMetadata(ctx context.Context, arg SaveTHCPNConfigMetadataParams) (int64, error)
 	SetDataStreamPurpose(ctx context.Context, arg SetDataStreamPurposeParams) (DataStream, error)
 	SetDeviceProfileImageOrder(ctx context.Context, arg SetDeviceProfileImageOrderParams) error
 	SetDeviceProfileLocation(ctx context.Context, arg SetDeviceProfileLocationParams) (DeviceProfile, error)
@@ -215,6 +218,7 @@ type Querier interface {
 	// Existing THCPN node names belong to the platform and must survive source sync.
 	UpdateSyncedDevice(ctx context.Context, arg UpdateSyncedDeviceParams) (Device, error)
 	UpdateSystemRoleName(ctx context.Context, arg UpdateSystemRoleNameParams) (Role, error)
+	UpdateTHCPNMetricLabels(ctx context.Context, arg UpdateTHCPNMetricLabelsParams) ([]DataStream, error)
 	UpdateUserCredentialFailure(ctx context.Context, arg UpdateUserCredentialFailureParams) (UserCredential, error)
 	UpdateUserEmailVerified(ctx context.Context, arg UpdateUserEmailVerifiedParams) (User, error)
 	UpdateUserLastLogin(ctx context.Context, id uuid.UUID) (User, error)

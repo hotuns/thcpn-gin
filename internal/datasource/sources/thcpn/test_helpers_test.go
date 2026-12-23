@@ -11,6 +11,7 @@ func newTestService(db *pgxpool.Pool) *Service {
 	p := platform.NewService(db)
 	p.TemplateProjectors = map[string]platform.TemplateProjector{"thcpn": ProjectTemplate}
 	p.TemplateValidators = map[string]platform.TemplateValidator{"thcpn": ValidateTemplate}
+	p.TemplateNormalizers = map[string]func(*platform.SensorTemplateWriteInput){"thcpn": SplitTemplate}
 	p.Catalog.Families["thcpn"] = "mysql"
 	p.Catalog.Adapters[platform.AdapterTHCPNLegacy] = BindingDefinition()
 	return New(p)
