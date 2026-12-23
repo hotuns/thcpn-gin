@@ -25,11 +25,22 @@ export function templateDraft(item: JsonRecord) {
   const params = (entry.params ?? item.params ?? {}) as JsonRecord;
   const contents = templateFields(params, (item.metrics ?? []) as JsonRecord[])
     .map(({ standard_code, ...field }) => field);
+  const port = entry.port ?? item.port;
+  const sensor = entry.sensor ?? item.driver;
+  const portNum = entry.port_num ?? (port || sensor || item.port_num ? item.port_num : undefined);
   return {
-    sensorType: item.sensor_type, description: item.description, sensor: item.driver,
-    port: item.port, port_num: item.port_num, port_nums: item.port_nums,
+    sensorType: item.sensor_type, description: item.description, port_nums: item.port_nums,
+    port: port || undefined, sensor: sensor || undefined, port_num: portNum,
     params: { ...params, contents },
   };
+}
+
+export function connectionLabel(item: JsonRecord) {
+  const port = String(item.port ?? "").toUpperCase();
+  const driver = item.sensor || item.driver;
+  const number = item.port_num;
+  if (!port && !driver && (number == null || (number === 0 && item.config_entry != null))) return "";
+  return [port || driver, number != null && `端口 ${number}`].filter(Boolean).join(" · ");
 }
 
 export function splitTemplateFields(entries: JsonRecord[]) {

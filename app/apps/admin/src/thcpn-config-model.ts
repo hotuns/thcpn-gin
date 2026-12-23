@@ -148,8 +148,21 @@ export function configChangeSummary(before: THCPNConfigDraft, after: THCPNConfig
 }
 
 function sensorSignature(sensor: JsonRecord) {
+  const keys = sensorMetrics(sensor).map(metric => String(metric.key ?? "")).sort();
+  if (keys.length) return JSON.stringify(keys);
   const params = (sensor.params ?? {}) as JsonRecord;
   return [sensor.sensorType, sensor.sensor, sensor.port, sensor.port_num, params.command].map((item) => String(item ?? "")).join("|");
+}
+
+function connectionChanges(before: THCPNConfigDraft, after: THCPNConfigDraft) {
+  const old = new Map(before.sensors.map(sensor => [sensorSignature(sensor), sensor]));
+  return after.sensors.flatMap(sensor => {
+    const prior = old.get(sensorSignature(sensor));
+    if (!prior) return [];
+    const label = sensor.sensorType || sensorMetrics(sensor)[0]?.key || "传感器";
+    return [["port", "接口"], ["sensor", "驱动"], ["port_num", "端口编号"]].flatMap(([field, name]) =>
+      prior[field] === sensor[field] ? [] : [`${label} · ${name} ${prior[field] ?? "未设置"} → ${sensor[field] ?? "未设置"}`]);
+  });
 }
 
 function imageSignature(image: JsonRecord) {
@@ -178,7 +191,7 @@ export function cloneConfigValue<T>(value: T): T {
 function protocolView(draft: THCPNConfigDraft) {
   const copy = clone(draft);
   for (const sensor of copy.sensors) {
-    for (const field of ["id", "created_at", "sensorType", "description", "desc", "sensor_type", "sensor", "port", "port_num", "port_nums"]) delete sensor[field];
+    for (const field of ["id", "created_at", "sensorType", "description", "desc", "sensor_type", "port_nums"]) delete sensor[field];
     for (const metric of sensorMetrics(sensor)) {
       const info = metric.info as JsonRecord | undefined;
       if (!info || typeof info !== "object" || Array.isArray(info)) continue;
@@ -186,7 +199,9 @@ function protocolView(draft: THCPNConfigDraft) {
       if (!Object.keys(info).length) delete metric.info;
     }
   }
-  return JSON.stringify(copy);
+  // The visual editor can reorder object properties. Only array order is significant.
+  return JSON.stringify(copy, (_, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 }
 
 export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: JsonRecord): ConfigSaveReview {
@@ -215,13 +230,15 @@ export function prepareTHCPNConfigSave(fields: DeviceConfigFields, original: Jso
     ] };
   }
   const summary = configChangeSummary(before, after);
+  const connections = connectionChanges(before, after);
   return { payload, warnings: duplicateSensorWarnings(after.sensors), destructive: summary.sensorsRemoved > 0 || summary.imagesRemoved > 0, changes: [
+    ...connections,
     summary.sensorsAdded ? `新增 ${summary.sensorsAdded} 个传感器` : "",
     summary.sensorsRemoved ? `删除 ${summary.sensorsRemoved} 个传感器` : "",
     summary.metricsChanged ? (summary.metricsBefore !== summary.metricsAfter ? `指标 ${summary.metricsBefore} → ${summary.metricsAfter}` : "指标定义已修改") : "",
     summary.imagesAdded ? `新增 ${summary.imagesAdded} 个图片通道` : "",
     summary.imagesRemoved ? `删除 ${summary.imagesRemoved} 个图片通道` : "",
     summary.controlChanged ? "控制策略已修改" : "",
-    !summary.metricsChanged && JSON.stringify(before.sensors) !== JSON.stringify(after.sensors) ? "传感器配置已修改" : "",
+    !connections.length && !summary.metricsChanged && JSON.stringify(before.sensors) !== JSON.stringify(after.sensors) ? "传感器配置已修改" : "",
   ].filter(Boolean) };
 }

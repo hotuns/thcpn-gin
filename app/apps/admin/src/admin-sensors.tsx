@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Collapse } from "antd";
-import { protocolLabel, readV1TemplateJSON, splitTemplateFields, templateFields } from "./thcpn-template";
+import { connectionLabel, protocolLabel, readV1TemplateJSON, splitTemplateFields, templateFields } from "./thcpn-template";
 import { CommandEditor, MergeTemplates, parseRead } from "./sensor-address";
 import { StandardSelect } from "./standard-fields";
 import { keyValidator, allocateKey } from "./sensor-key";
@@ -54,7 +54,7 @@ const initialValues = {
   driver: "modbusrtu",
   port_nums: [],
   status: "active",
-  command: "",
+  command: undefined,
   wait_time: 60,
   metrics: [],
   metrics_json: "[]",
@@ -207,7 +207,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
       } else {
         params = {
           ...paramExtras,
-          command: values.command || null,
+          command: values.command,
           wait_time: values.wait_time ?? 0,
           contents: isV2 ? collectMetricInfo(values.lora_items ?? []) : values.metrics ?? [],
         };
@@ -291,7 +291,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
       const values = form.getFieldsValue(true);
       const params = {
         ...paramExtras,
-        ...(!isV2 ? { command: values.command || null, wait_time: values.wait_time ?? 0 } : {}),
+        ...(!isV2 ? { command: values.command, wait_time: values.wait_time ?? 0 } : {}),
         contents: isV2 ? collectMetricInfo(values.lora_items ?? []) : values.metrics ?? [],
       };
       if (isV2) form.setFieldValue("lora_content_json", JSON.stringify(buildLoRaContent(values.lora_items ?? []), null, 2));
@@ -465,7 +465,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
               },
               ...(version === "v1" ? [{
                 title: "采集协议", width: 160,
-                render: (_: unknown, item: SensorTemplate) => protocolLabel(item),
+                render: (_: unknown, item: SensorTemplate) => <div>{protocolLabel(item)}<div className="cell-sub">{connectionLabel(item)}</div></div>,
               }] : []),
               {
                 title: "指标",
@@ -566,13 +566,17 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
             <Input.TextArea rows={2} />
           </Form.Item>
           <div className="admin-form-grid">
-            {!isV2 && <Form.Item name="driver" label="协议类型">
-              <Select allowClear placeholder="自定义命令" options={[
+            {!isV2 && <Form.Item name="driver" label="设备驱动">
+              <Select options={[
+                { value: "", label: "不指定（仅采集参数）" },
                 { value: "modbusrtu", label: "Modbus RTU" },
                 { value: "sdi12", label: "SDI-12" },
                 { value: "ad", label: "模拟量 AD" },
                 ...(driver && !["modbusrtu", "sdi12", "ad"].includes(driver) ? [{value: driver, label: driver}] : []),
-              ]} onChange={value => form.setFieldValue("port", value === "modbusrtu" ? "485" : value === "sdi12" ? "sdi" : value ?? "")} />
+              ]} onChange={value => {
+                form.setFieldValue("port", value === "modbusrtu" ? "485" : value === "sdi12" ? "sdi" : value);
+                if (!value) form.setFieldsValue({ port_num: 0, port_nums: [] });
+              }} />
             </Form.Item>}
             <Form.Item name="status" label="状态">
               <Select
@@ -583,6 +587,10 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
               />
             </Form.Item>
           </div>
+          {!isV2 && <div className="config-form-grid">
+            <Form.Item name="port" label="接口类型"><Input placeholder="不指定" /></Form.Item>
+            <Form.Item name="port_num" label="默认端口编号"><InputNumber disabled={!port && !driver && !form.getFieldValue("port_num")} precision={0} style={{ width: "100%" }} /></Form.Item>
+          </div>}
           <div className="sensor-template-params">
             <Tabs
               destroyOnHidden={!isV2}
@@ -596,7 +604,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                     <>
                       {!isV2 && <div className="config-form-grid">
                         <Form.Item name="command" label="设备采集命令" style={{gridColumn:"1 / -1"}}>
-                          <CommandEditor modbus={String(driver).toLowerCase() === "modbusrtu" && port === "485"} />
+                          <CommandEditor modbus={(!driver || String(driver).toLowerCase() === "modbusrtu") && (!port || port === "485")} />
                         </Form.Item>
                         <Form.Item name="wait_time" label="等待时间">
                           <InputNumber min={0} style={{ width: "100%" }} />
@@ -698,8 +706,6 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                       </Form.List>
                       <Collapse ghost items={[{key:"advanced",label:"高级设置",forceRender:true,children:
                         <div className="config-form-grid">
-                          <Form.Item name="port" label="接口类型"><Input /></Form.Item>
-                          <Form.Item name="port_num" label="默认端口编号"><InputNumber precision={0} /></Form.Item>
                           <Form.Item name="port_nums" label="可选端口编号" style={{gridColumn:"1 / -1"}}>
                             <Select mode="tags" tokenSeparators={[",", " "]} />
                           </Form.Item>

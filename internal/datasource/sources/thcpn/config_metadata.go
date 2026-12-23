@@ -68,7 +68,8 @@ func (m configMetadata) save(ctx context.Context, q *sqlc.Queries) error {
 
 // Keep any unrecognized firmware extensions in the source document. Do not
 // synthesize missing fields or normalize a null command to an empty string.
-var sensorLabels = []string{"sensorType", "description", "desc", "sensor_type", "port", "port_num", "port_nums", "sensor"}
+var sensorLabels = []string{"sensorType", "description", "desc", "sensor_type", "port_nums"}
+var sensorConnection = []string{"port", "sensor", "port_num"}
 var metricLabels = []string{"name", "unit", "type", "index", "min", "max"}
 
 type editorMetric struct {
@@ -132,7 +133,13 @@ func (e editorMetric) apply(fields metricFields) {
 		}
 		return
 	}
-	maps.Copy(e.sensor, fields.Sensor)
+	// Only project display fields. The source is authoritative for the bus,
+	// driver and port even if an older override contains one of those keys.
+	for _, k := range sensorLabels {
+		if value, ok := fields.Sensor[k]; ok {
+			e.sensor[k] = value
+		}
+	}
 	if len(fields.Info) > 0 {
 		info := e.info()
 		if info == nil {
@@ -288,6 +295,15 @@ func (m configMetadata) split(previous, incoming json.RawMessage, versioned bool
 			labels, done := sensorFields[e.sensorIndex]
 			if !done {
 				header := headers[e.sensorIndex]
+				// A params-only client must not disconnect an existing sensor.
+				// An explicit value (including port 0) is a protocol edit.
+				for _, field := range sensorConnection {
+					if original, ok := header.sensor[field]; ok {
+						if _, supplied := e.sensor[field]; !supplied {
+							e.sensor[field] = original
+						}
+					}
+				}
 				// Old template projections copied their database ID and creation
 				// time into the sensor. Retain them in place, never copy them.
 				for _, field := range []string{"id", "created_at"} {

@@ -6,8 +6,8 @@ func CaptureConfigSpec() platform.CaptureConfigSpec {
 	return platform.CaptureConfigSpec{
 		Sensors: []platform.CaptureFieldRule{
 			{Key: "model", Path: "sensorType", Kind: "text", PlatformOnly: true}, {Key: "description", Path: "description", Kind: "text", PlatformOnly: true},
-			{Key: "driver", Path: "sensor", Kind: "text", Hidden: true}, {Key: "port", Path: "port", Kind: "text", Hidden: true},
-			{Key: "channel", Path: "port_num", Kind: "integer", Hidden: true}, {Key: "command", Path: "params.command", Kind: "text"},
+			{Key: "driver", Path: "sensor", Kind: "text"}, {Key: "port", Path: "port", Kind: "text"},
+			{Key: "channel", Path: "port_num", Kind: "integer"}, {Key: "command", Path: "params.command", Kind: "text"},
 			{Key: "wait_time", Path: "params.wait_time", Kind: "integer"},
 		},
 		Metrics: []platform.CaptureFieldRule{

@@ -102,6 +102,83 @@ func TestTHCPNConfigMetadataNoDeviceWrite(t *testing.T) {
 	}
 }
 
+func TestTHCPNMultiPortMetadataAndChannel(t *testing.T) {
+	const data = `[
+		{"port":"485","params":{"command":"ff030001000341d5","contents":[{"key":"t","decode":"0,0.01,40,>2u"},{"key":"h","decode":"1,0.01,0,>2u"},{"key":"s","decode":"2,0.01,0,>2u"}],"wait_time":10},"sensor":"modbusrtu","port_num":3},
+		{"port":"485","params":{"command":"010300000008440c","contents":[{"key":"stemp","decode":"0,0.1,0,>2i"},{"key":"shumi","decode":"1,0.1,0,>2u"},{"key":"sal","decode":"2,1,0,>2u"},{"key":"cond","decode":"3,1,0,>2u"},{"key":"N","decode":"4,1,0,>2u"},{"key":"P","decode":"5,1,0,>2u"},{"key":"K","decode":"6,1,0,>2u"},{"key":"ph","decode":"7,0.01,0,>2u"}],"wait_time":0},"sensor":"modbusrtu","port_num":2},
+		{"port":"ad","params":{"contents":[{"key":"bat","decode":"5.0,0.0,6"}],"wait_time":0},"sensor":"ad","port_num":5}
+	]`
+	const image = `[{"key":"key1","port":"http","port_num":4},{"key":"key2","port":"http","port_num":510},{"key":"key3","port":"http","port_num":511},{"key":"key4","port":"http","port_num":610},{"key":"key5","port":"http","port_num":630},{"key":"key6","port":"http","port_num":710},{"key":"key7","port":"http","port_num":730},{"key":"key8","port":"http","port_num":810},{"key":"key9","port":"http","port_num":830}]`
+	const control = `{"misc_invl":"15 0,12","img_upload_invl":"10 8,10,14,16","data_upload_invl":"0,30 *","img_capture_invl":"10 8,10,14,16","data_capture_invl":"0,30 *"}`
+	f := newTHCPNConfigTestDevice(t)
+	ctx := t.Context()
+	id := f.saveSourceConfig(t, data)
+	if _, err := f.mysql.ExecContext(ctx, "UPDATE device_config SET image=?,control=? WHERE id=?", image, control, id); err != nil {
+		t.Fatal(err)
+	}
+	first := f.reconcile(t, id)
+	in := f.changes(t, f.detailForEdit(t), platform.CaptureConfigChange{Section: "sensor", ItemID: "1", Metric: 1, Fields: map[string]string{"name": "气温", "unit": "℃"}})
+	in.PlatformOnly = true
+	result, err := f.svc.UpdateDeviceConfig(ctx, in)
+	if err != nil || result.Config.ID != id || result.WriteState == nil || result.WriteState.Source != "unchanged" {
+		t.Fatalf("metadata save: %v %+v", err, result.WriteState)
+	}
+	f.versions(t, 2)
+	d := f.detailForEdit(t)
+	if !platform.JsonSemanticallyEqual(d.LatestConfig.DataJSON, []byte(data)) || d.LatestSnapshot.ID != first.ConfigSnapshot.ID {
+		t.Fatal("metadata changed wire data or snapshot")
+	}
+	for _, field := range []string{"port", "channel", "driver"} {
+		change := platform.CaptureConfigChange{Section: "sensor", ItemID: "1", Fields: map[string]string{field: "4"}}
+		if CaptureConfigSpec().PlatformOnly([]platform.CaptureConfigChange{change}) {
+			t.Fatalf("%s is a device setting", field)
+		}
+		probe := f.changes(t, d, change)
+		probe.PlatformOnly = true
+		if _, err := f.svc.UpdateDeviceConfig(ctx, probe); apperr.KindOf(err) != apperr.KindConflict {
+			t.Fatalf("did not guard %s: %v", field, err)
+		}
+	}
+	f.versions(t, 2)
+	in = f.changes(t, d, platform.CaptureConfigChange{Section: "sensor", ItemID: "1", Fields: map[string]string{"channel": "4"}})
+	result, err = f.svc.UpdateDeviceConfig(ctx, in)
+	if err != nil || result.WriteState == nil || result.WriteState.Source != "accepted" || result.Config.ID == id {
+		t.Fatalf("port update: %v %+v", err, result.WriteState)
+	}
+	f.versions(t, 3)
+	after := f.reconcile(t, result.Config.ID)
+	want := strings.Replace(data, `"port_num":3`, `"port_num":4`, 1)
+	if !platform.JsonSemanticallyEqual(after.Config.DataJSON, []byte(want)) || !platform.JsonSemanticallyEqual(after.Config.ImageJSON, []byte(image)) || !platform.JsonSemanticallyEqual(after.Config.ControlJSON, []byte(control)) {
+		t.Fatalf("unexpected change: %+v", after.Config)
+	}
+	if len(after.DataStreams) != len(first.DataStreams) || len(after.Bindings) != len(first.Bindings) || len(after.DataStreams) < 12 || after.DataStreams[0].Name != "气温" {
+		t.Fatalf("streams changed: %+v", after.DataStreams)
+	}
+	for i, s := range first.DataStreams {
+		if s.ID != after.DataStreams[i].ID {
+			t.Errorf("replaced stream %s", s.Code)
+		}
+	}
+	for i, b := range first.Bindings {
+		if b.ID != after.Bindings[i].ID {
+			t.Errorf("replaced binding %s", b.ID)
+		}
+	}
+}
+
+func TestTHCPNMultiPortTemplateProjection(t *testing.T) {
+	item := platform.SensorTemplate{Port: "ad", Driver: "ad", PortNum: 0, PortNums: []int{0, 5}, Params: map[string]any{"wait_time": 0, "contents": []any{map[string]any{"key": "bat", "decode": "5.0,0.0,6"}}}}
+	want := []byte(`{"port":"ad","sensor":"ad","port_num":0,"params":{"wait_time":0,"contents":[{"key":"bat","decode":"5.0,0.0,6"}]}}`)
+	if got := platform.MustJSON(ProjectTemplate(item, nil)); !platform.JsonSemanticallyEqual(got, want) {
+		t.Fatalf("zero port or omitted command not preserved: %s", got)
+	}
+	raw := json.RawMessage(`[` + string(want) + `]`)
+	m := configMetadata{Fields: map[string]metricFields{"bat": {Sensor: map[string]any{"sensor": "modbusrtu", "port": "485", "port_num": 99}}}}
+	if got, err := m.project(raw); err != nil || !platform.JsonSemanticallyEqual(got, raw) {
+		t.Fatalf("metadata overrode the source connection: %s %v", got, err)
+	}
+}
+
 func TestTHCPNConfigMetadataMixedRecovery(t *testing.T) {
 	f := newTHCPNConfigTestDevice(t)
 	ctx := t.Context()
@@ -241,7 +318,7 @@ func TestTHCPNCopyLegacySensorKeepsOldWireOnly(t *testing.T) {
 	in := platform.UpdateDeviceConfigInput{DeviceID: f.device, ActorUserID: f.actor, ExpectedConfigID: version,
 		ExpectedMetadataRevision: f.detailForEdit(t).MetadataRevision, DataJSON: []byte("[" + old + "," + clone + "]"), ImageJSON: []byte("[]"), ControlJSON: []byte("{}")}
 	result, err := f.svc.UpdateDeviceConfig(ctx, in)
-	expected := "[" + old + `,{"params":{"command":"020300000002C438","wait_time":0,"contents":[{"key":"tmp2","decode":"a"}]}}]`
+	expected := "[" + old + `,{"port":"485","sensor":"modbusrtu","params":{"command":"020300000002C438","wait_time":0,"contents":[{"key":"tmp2","decode":"a"}]}}]`
 	if err != nil || !platform.JsonSemanticallyEqual(result.Config.DataJSON, []byte(expected)) || len(result.DataStreams) != 2 ||
 		result.DataStreams[0].ID != first.DataStreams[0].ID || result.DataStreams[1].Name != "土温" {
 		t.Fatalf("copied template fields leaked or original changed: %s %v", result.Config.DataJSON, err)

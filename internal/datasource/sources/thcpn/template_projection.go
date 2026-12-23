@@ -30,7 +30,18 @@ func protocolParams(params map[string]any) map[string]any {
 }
 
 func ProjectTemplate(item platform.SensorTemplate, _ *string) map[string]any {
-	return map[string]any{"params": protocolParams(item.Params)}
+	entry := map[string]any{"params": protocolParams(item.Params)}
+	if item.Port != "" {
+		entry["port"] = item.Port
+	}
+	if item.Driver != "" {
+		entry["sensor"] = item.Driver
+	}
+	// Port zero is valid, but a params-only template also defaults to zero in storage.
+	if item.PortNum != 0 || item.Port != "" || item.Driver != "" {
+		entry["port_num"] = item.PortNum
+	}
+	return entry
 }
 
 // Preserve legacy labels when a client only supplied a partial metrics list.
