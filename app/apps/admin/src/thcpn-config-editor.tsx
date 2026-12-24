@@ -1,6 +1,6 @@
 import { channelIdentity, type ChannelDraft } from "./channel-config";
 import { connectionLabel, templateDraft } from "./thcpn-template";
-import { CommandEditor, parseRead } from "./sensor-address";
+import { CommandEditor, parseRead, templateCRCOrder, type CRCOrder } from "./sensor-address";
 import { allocateKey, keyValidator } from "./sensor-key";
 import { SensorPositions, type PositionDraft } from "./sensor-positions";
 import { StandardSelect, useStandards } from "./standard-fields";
@@ -96,14 +96,14 @@ function SensorCommand({ item }: { item: JsonRecord }) {
 function SensorList({ deviceId, draft, updateDraft }: { deviceId: string; draft: THCPNConfigDraft; updateDraft: (draft: THCPNConfigDraft) => void }) {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const form = Form.useFormInstance();
-  const [editing, setEditing] = useState<{ index: number; entry: JsonRecord; defaults: PendingObservation[]; insert?: boolean }>();
+  const [editing, setEditing] = useState<{ index: number; entry: JsonRecord; defaults: PendingObservation[]; insert?: boolean; crcOrder?: CRCOrder }>();
   const streams = useQuery({ queryKey: ["admin","device",deviceId,"streams"], queryFn: () => api.admin.deviceDataStreams(deviceId) });
   const standards = useStandards();
   const historical = new Map((streams.data?.items ?? []).map(x => [x.code, x.observation]));
   const positions = (): PositionDraft[] => form.getFieldValue("platform_positions") ?? [];
   const pending = (): PendingObservation[] => form.getFieldValue("platform_observations") ?? [];
   const canAdd = !!streams.data && !streams.isError && !streams.isFetching && !!standards.data;
-  const addInstance = (source: JsonRecord, template: JsonRecord[] = [], at = draft.sensors.length) => {
+  const addInstance = (source: JsonRecord, template: JsonRecord[] = [], at = draft.sensors.length, crcOrder?: CRCOrder) => {
     const entry = cloneConfigValue(source);
     delete entry.id;
     delete entry.created_at;
@@ -119,7 +119,7 @@ function SensorList({ deviceId, draft, updateDraft }: { deviceId: string; draft:
       return { key, standard_code: active?.code };
     });
     setCatalogOpen(false);
-    setEditing({ index: at, entry, defaults, insert: true });
+    setEditing({ index: at, entry, defaults, insert: true, crcOrder });
   };
   const saveInstance = (value: JsonRecord, defaults: PendingObservation[], changes: PositionDraft[]) => {
     if (!editing) return;
@@ -149,12 +149,12 @@ function SensorList({ deviceId, draft, updateDraft }: { deviceId: string; draft:
       { title: "指标", width: 250, render: (_, item) => { const metrics = sensorMetrics(item); return <div className="sensor-metric-tags"><span>{metrics.length} 项</span>{metrics.slice(0, 4).map((metric, index) => <Tag key={`${text(metric.key)}-${index}`}>{text(((metric.info ?? {}) as JsonRecord).name, text(metric.key))}</Tag>)}</div>; } },
       { title: "操作", width: 190, fixed: "right", render: (_, __, index) => <Space size={2}><Button type="text" icon={<Pencil size={13} />} onClick={() => setEditing({ index, entry: draft.sensors[index], defaults: pending() })}>编辑</Button><Button type="text" icon={<Copy size={13} />} aria-label="复制传感器" disabled={!canAdd} onClick={() => addInstance(draft.sensors[index], [], index + 1)} /><Button type="text" icon={<ChevronUp size={13} />} disabled={index === 0} aria-label="上移传感器" onClick={() => move(index, -1)} /><Button type="text" icon={<ChevronDown size={13} />} disabled={index === draft.sensors.length - 1} aria-label="下移传感器" onClick={() => move(index, 1)} /><Button type="text" danger icon={<Trash2 size={13} />} aria-label="删除传感器" onClick={() => { const next = cloneConfigValue(draft); next.sensors.splice(index, 1); const remaining = new Set(next.sensors.flatMap(sensorMetrics).map(m => m.key)); form.setFieldValue("platform_observations", pending().filter(x => remaining.has(x.key))); form.setFieldValue("platform_positions", positions().filter(x => remaining.has(x.key))); updateDraft(next); }} /></Space> },
     ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未配置数据传感器" />}
-    <SensorCatalogModal deviceId={deviceId} open={catalogOpen} onClose={() => setCatalogOpen(false)} onAdd={addInstance} />
-    {editing && <SensorEditorModal adding={!!editing.insert} value={editing.entry} defaults={editing.defaults} historical={historical} streams={streams.isError ? undefined : streams.data?.items} positions={editing.insert ? [] : positions()} open onClose={() => setEditing(undefined)} onSave={saveInstance} />}
+    <SensorCatalogModal deviceId={deviceId} open={catalogOpen} onClose={() => setCatalogOpen(false)} onAdd={(entry, metrics, order) => addInstance(entry, metrics, draft.sensors.length, order)} />
+    {editing && <SensorEditorModal adding={!!editing.insert} crcOrder={editing.crcOrder} value={editing.entry} defaults={editing.defaults} historical={historical} streams={streams.isError ? undefined : streams.data?.items} positions={editing.insert ? [] : positions()} open onClose={() => setEditing(undefined)} onSave={saveInstance} />}
   </div>;
 }
 
-function SensorCatalogModal({ deviceId, open, onClose, onAdd }: { deviceId: string; open: boolean; onClose: () => void; onAdd: (entry: JsonRecord, metrics: JsonRecord[]) => void }) {
+function SensorCatalogModal({ deviceId, open, onClose, onAdd }: { deviceId: string; open: boolean; onClose: () => void; onAdd: (entry: JsonRecord, metrics: JsonRecord[], order: CRCOrder) => void }) {
   const [q, setQ] = useState("");
   const [port, setPort] = useState<string | undefined>();
   const [driver, setDriver] = useState<string | undefined>();
@@ -169,7 +169,7 @@ function SensorCatalogModal({ deviceId, open, onClose, onAdd }: { deviceId: stri
       { title: "型号", render: (_, item) => <div><strong>{text(item.sensor_type)}</strong><div className="cell-sub">{text(item.description, "无说明")}</div></div> },
       { title: "采集命令", width: 186, render: (_, item) => <SensorCommand item={item} /> },
       { title: "指标", width: 300, render: (_, item) => { const metrics = (item.metrics ?? []) as JsonRecord[]; return <div className="sensor-metric-tags"><span>{metrics.length} 项</span>{metrics.slice(0, 5).map((metric) => <Tag key={text(metric.key)}>{text(metric.name, text(metric.key))}</Tag>)}{metrics.length > 5 ? <Tag>其余 {metrics.length - 5} 项</Tag> : null}</div>; } },
-      { title: "", width: 90, render: (_, item) => <Button type="primary" disabled={item.valid === false} onClick={() => onAdd(templateDraft(item), (item.metrics ?? []) as JsonRecord[])}>添加</Button> },
+      { title: "", width: 90, render: (_, item) => <Button type="primary" disabled={item.valid === false} onClick={() => onAdd(templateDraft(item), (item.metrics ?? []) as JsonRecord[], templateCRCOrder(item.variants))}>添加</Button> },
     ]} />}
   </Modal>;
 }
@@ -179,8 +179,8 @@ const parameterFields = ["command", "wait_time", "contents"];
 const pickFields = (data: JsonRecord, keys: string[]): JsonRecord =>
   Object.fromEntries(keys.filter(key => key in data).map(key => [key, data[key]]));
 
-function SensorEditorModal({ adding, value, open, defaults, historical, streams, positions, onClose, onSave }: {
-  adding: boolean;
+function SensorEditorModal({ adding, crcOrder, value, open, defaults, historical, streams, positions, onClose, onSave }: {
+  adding: boolean; crcOrder?: CRCOrder;
   value: JsonRecord; open: boolean; defaults: PendingObservation[]; historical: Map<string, ObservationDetails | undefined>;
   streams?: DataStream[]; positions: PositionDraft[];
   onClose: () => void; onSave: (value: JsonRecord, defaults: PendingObservation[], changes: PositionDraft[]) => void;
@@ -242,7 +242,7 @@ function SensorEditorModal({ adding, value, open, defaults, historical, streams,
         <Form.Item name="sensor" label="驱动" rules={[{ required: adding, whitespace: true }]}><Input /></Form.Item>
         <Form.Item name="port_num" label="端口编号" rules={[{ required: adding }]}>{Array.isArray(portNums) && portNums.length ? <Select showSearch options={portNumberOptions(portNums, portNum)} /> : <InputNumber min={0} precision={0} style={{ width: "100%" }} />}</Form.Item>
       </div>
-      <Form.Item name={["params", "command"]} label="协议命令"><CommandEditor modbus={modbus} /></Form.Item>
+      <Form.Item name={["params", "command"]} label="协议命令"><CommandEditor modbus={modbus} crcOrder={crcOrder} /></Form.Item>
       <Form.Item name={["params", "wait_time"]} label="等待时间"><InputNumber min={0} /></Form.Item>
       {!streams && <Alert type="warning" showIcon title="暂未读取数据流，观测位置不可编辑" />}
       {streams && <SensorPositions streams={streams} drafts={positionDrafts} onChange={setPositionDrafts}

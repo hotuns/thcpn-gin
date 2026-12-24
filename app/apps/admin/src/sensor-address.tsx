@@ -3,7 +3,13 @@ import { Alert, App, Button, Input, InputNumber, Modal, Select, Space, Table } f
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, formatApiError, type SensorTemplateCandidate } from "@thcpn/api";
 
-type RegisterRead = { address: number; function: number; register: number; count: number };
+export type CRCOrder = "low_high" | "high_low";
+type RegisterRead = { address: number; function: number; register: number; count: number; crc_order: CRCOrder };
+
+export function templateCRCOrder(variants: unknown): CRCOrder {
+  const thcpn = (variants as { thcpn?: { modbus_read?: { crc_order?: unknown } } } | undefined)?.thcpn;
+  return thcpn?.modbus_read?.crc_order === "high_low" ? "high_low" : "low_high";
+}
 
 function makeRead(read: RegisterRead) {
   const { address, function: fn, register, count } = read;
@@ -15,35 +21,56 @@ function makeRead(read: RegisterRead) {
     crc ^= byte;
     for (let i = 0; i < 8; ++i) crc = (crc >>> 1) ^ (crc & 1 ? 0xa001 : 0);
   }
-  return [...bytes, crc & 255, crc >> 8].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  const tail = read.crc_order === "high_low" ? [crc >> 8, crc & 255] : [crc & 255, crc >> 8];
+  return [...bytes, ...tail].map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
-export function parseRead(value: unknown) {
+export function parseRead(value: unknown, preferred: CRCOrder = "low_high"): RegisterRead | undefined {
   const raw = String(value ?? "").replace(/\s/g, "").toUpperCase();
   if (!/^[0-9A-F]{16}$/.test(raw)) return;
   const read = { address: parseInt(raw.slice(0,2),16), function: parseInt(raw.slice(2,4),16),
     register: parseInt(raw.slice(4,8),16), count: parseInt(raw.slice(8,12),16) };
-  if (makeRead(read) === raw) return read;
+  // An explicit preference disambiguates a checksum whose two bytes are identical.
+  const first = { ...read, crc_order: preferred };
+  if (makeRead(first) === raw) return first;
+  const second: RegisterRead = { ...read, crc_order: preferred === "low_high" ? "high_low" : "low_high" };
+  if (makeRead(second) === raw) return second;
 }
 
-export function CommandEditor({ value, onChange, modbus = true }: {
+export function CommandEditor({ value, onChange, modbus = true, crcOrder, onOrderChange }: {
   value?: string; onChange?: (v: string) => void; modbus?: boolean;
+  crcOrder?: CRCOrder; onOrderChange?: (order: CRCOrder) => void;
 }) {
-  const read = modbus && parseRead(value);
+  const [localOrder, setLocalOrder] = useState<CRCOrder>(crcOrder ?? "low_high");
+  const preferred = onOrderChange ? crcOrder ?? localOrder : localOrder;
+  const read = modbus && parseRead(value, preferred);
+  const rememberOrder = onOrderChange ?? setLocalOrder;
   const update = (patch: Partial<RegisterRead>) => {
     if (!read) return;
-    const next = makeRead({ ...read, ...patch });
-    if (next) onChange?.(next);
+    const next = { ...read, ...patch };
+    const command = makeRead(next);
+    if (command) {
+      rememberOrder(next.crc_order);
+      onChange?.(command);
+    }
   };
+  const orderSelect = <label>CRC16 字节顺序 <Select<CRCOrder> aria-label="CRC16 字节顺序"
+    style={{ width: 155 }} value={read ? read.crc_order : preferred}
+    options={[{value: "low_high", label: "低字节在前（默认）"}, {value: "high_low", label: "高字节在前"}]}
+    onChange={order => read ? update({ crc_order: order }) : rememberOrder(order)} /></label>;
   return <Space orientation="vertical" style={{ width: "100%" }}>
     {read && <Space wrap>
       <label>通信地址 <InputNumber style={{ width: 76 }} precision={0} min={1} max={247} value={read.address} onChange={n => n != null && update({address: n})} /></label>
       <label>功能码 <Select value={read.function} options={[{value: 3, label: "03"}, {value: 4, label: "04"}]} onChange={fn => update({ function: fn })} /></label>
       <label>起始寄存器 <InputNumber min={0} precision={0} max={65536-read.count} value={read.register} onChange={n => n != null && update({register: n})} /></label>
       <label>读取数量 <InputNumber min={1} precision={0} max={Math.min(125,65536-read.register)} value={read.count} onChange={n => n != null && update({count: n})} /></label>
+      {orderSelect}
     </Space>}
     <Input className="code-input" aria-label="原始请求命令" value={value ?? ""} onChange={e => onChange?.(e.target.value)} />
-    {modbus && !value && <Button size="small" onClick={() => onChange?.(makeRead({ address: 1, function: 3, register: 0, count: 1 }))}>生成 Modbus 读寄存器命令</Button>}
+    {modbus && !value && <Space wrap>
+      {orderSelect}
+      <Button size="small" onClick={() => onChange?.(makeRead({ address: 1, function: 3, register: 0, count: 1, crc_order: preferred }))}>生成 Modbus 读寄存器命令</Button>
+    </Space>}
   </Space>;
 }
 

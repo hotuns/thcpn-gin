@@ -14,9 +14,45 @@ import (
 	"thcpn-gin/internal/testdb"
 )
 
+func TestRegisterReadCRCOrder(t *testing.T) {
+	for _, tc := range []struct{ order, wire, moved string }{
+		{"", "010300000002C40B", "020300000002C438"},
+		{crcLowHigh, "010300000002C40B", "020300000002C438"},
+		{crcHighLow, "0103000000020BC4", "02030000000238C4"},
+	} {
+		read := RegisterRead{Address: 1, Function: 3, Count: 2, CRCOrder: tc.order}
+		params, native := map[string]any{}, map[string]any{}
+		config := map[string]any{"port": "485", "driver": "modbusrtu", "modbus_read": read, "params": native}
+		if err := compileCommand(config, params); err != nil || params["command"] != tc.wire || native["command"] != tc.wire || len(native) != 1 {
+			t.Fatal(tc.order, params, native, err)
+		}
+		parsed, ok := parseRegisterRead(strings.ToLower(tc.wire), "")
+		if !ok {
+			t.Fatal("failed to infer CRC order", tc)
+		}
+		parsed.Address = 2
+		if got, err := parsed.Command(); err != nil || got != tc.moved {
+			t.Fatal("address change lost CRC order", tc, got, err)
+		}
+	}
+	if _, err := (RegisterRead{Address: 1, Function: 3, Count: 2, CRCOrder: "unknown"}).Command(); err == nil {
+		t.Fatal("unknown CRC order accepted")
+	}
+	if _, ok := parseRegisterRead("010300000002C40B", crcHighLow); ok {
+		t.Fatal("conflicting order accepted")
+	}
+	const symmetric = "0103083E0002A7A7"
+	if _, ok := parseRegisterRead(symmetric, ""); ok {
+		t.Fatal("ambiguous order accepted for deduplication")
+	}
+	if read, ok := parseRegisterRead(symmetric, crcHighLow); !ok || read.CRCOrder != crcHighLow {
+		t.Fatal("explicit order lost", read)
+	}
+}
+
 func TestReadFrameAndKeyConstraints(t *testing.T) {
 	for i, command := range []string{"010300000002C40B", "020300000002C438", "030300000002C5E9"} {
-		frame, ok := parseRegisterRead(command)
+		frame, ok := parseRegisterRead(command, "")
 		if !ok || frame.Address != byte(i+1) {
 			t.Fatalf("cannot decode %s", command)
 		}
@@ -26,11 +62,11 @@ func TestReadFrameAndKeyConstraints(t *testing.T) {
 		}
 	}
 	for _, command := range []string{"010300000002C400", "010300000002", "custom", "010300000002C40B11"} {
-		if _, ok := parseRegisterRead(command); ok {
+		if _, ok := parseRegisterRead(command, ""); ok {
 			t.Fatal("recognized an unsupported frame", command)
 		}
 	}
-	for _, r := range []RegisterRead{{0, 3, 0, 1}, {248, 4, 0, 1}, {1, 6, 0, 1}, {1, 4, 65535, 2}, {1, 4, 0, 126}} {
+	for _, r := range []RegisterRead{{0, 3, 0, 1, ""}, {248, 4, 0, 1, ""}, {1, 6, 0, 1, ""}, {1, 4, 65535, 2, ""}, {1, 4, 0, 126, ""}} {
 		if _, err := r.Command(); err == nil {
 			t.Fatal("invalid register request", r)
 		}
@@ -158,7 +194,11 @@ func TestRegisterTemplateMerging(t *testing.T) {
 		params := map[string]any{"command": "", "contents": []any{map[string]any{"key": key, "info": map[string]any{"name": "温度"}}}}
 		input := platform.SensorTemplateWriteInput{ActorID: admin, SensorType: "TH-01", Port: "485", Driver: "modbusrtu", PortNums: []int{1}, Params: params, Metrics: []map[string]any{{"key": key, "name": "温度", "standard_code": code}}}
 		input.Variants = SourceTemplateVariant(input)
-		input.Variants["thcpn"]["modbus_read"] = RegisterRead{address, 3, 0, 2}
+		read := RegisterRead{Address: address, Function: 3, Count: 2}
+		if address == 4 {
+			read.CRCOrder = crcHighLow
+		}
+		input.Variants["thcpn"]["modbus_read"] = read
 		return svc.CreateSensorTemplate(ctx, input)
 	}
 	if _, err := mk(1, "土壤温", "soil_temp"); err == nil {
@@ -168,7 +208,7 @@ func TestRegisterTemplateMerging(t *testing.T) {
 		t.Fatal("unknown standard")
 	}
 	var items []platform.SensorTemplate
-	for i, code := range []string{"air_temp", "air_temp", "soil_temp"} {
+	for i, code := range []string{"air_temp", "air_temp", "soil_temp", "air_temp"} {
 		x, err := mk(byte(i+1), "t", code)
 		if err != nil {
 			t.Fatal(err)

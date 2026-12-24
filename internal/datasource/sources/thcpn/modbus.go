@@ -15,12 +15,18 @@ import (
 	"thcpn-gin/internal/datasource/platform"
 )
 
-// Only standard RTU read requests with a valid checksum are safe to parameterize.
+const (
+	crcLowHigh = "low_high"
+	crcHighLow = "high_low"
+)
+
+// Only RTU read requests with a valid checksum are safe to parameterize.
 type RegisterRead struct {
 	Address  byte   `json:"address"`
 	Function byte   `json:"function"`
 	Register uint16 `json:"register"`
 	Count    uint16 `json:"count"`
+	CRCOrder string `json:"crc_order,omitempty"`
 }
 
 func checksum(frame []byte) uint16 {
@@ -38,12 +44,25 @@ func checksum(frame []byte) uint16 {
 	return crc
 }
 
-func parseRegisterRead(command string) (RegisterRead, bool) {
+func parseRegisterRead(command, declared string) (RegisterRead, bool) {
 	b, err := hex.DecodeString(strings.Join(strings.Fields(command), ""))
-	if err != nil || len(b) != 8 || checksum(b[:6]) != binary.LittleEndian.Uint16(b[6:]) {
+	if err != nil || len(b) != 8 {
 		return RegisterRead{}, false
 	}
-	r := RegisterRead{b[0], b[1], binary.BigEndian.Uint16(b[2:]), binary.BigEndian.Uint16(b[4:])}
+	r := RegisterRead{Address: b[0], Function: b[1], Register: binary.BigEndian.Uint16(b[2:]), Count: binary.BigEndian.Uint16(b[4:])}
+	// Equal CRC bytes cannot establish the order of an undocumented legacy command.
+	if b[6] == b[7] && declared == "" {
+		return RegisterRead{}, false
+	}
+	crc := checksum(b[:6])
+	switch {
+	case (declared == "" || declared == crcLowHigh) && crc == binary.LittleEndian.Uint16(b[6:]):
+		r.CRCOrder = crcLowHigh
+	case (declared == "" || declared == crcHighLow) && crc == binary.BigEndian.Uint16(b[6:]):
+		r.CRCOrder = crcHighLow
+	default:
+		return RegisterRead{}, false
+	}
 	return r, r.valid()
 }
 
@@ -57,7 +76,14 @@ func (r RegisterRead) Command() (string, error) {
 	b := []byte{r.Address, r.Function, 0, 0, 0, 0, 0, 0}
 	binary.BigEndian.PutUint16(b[2:], r.Register)
 	binary.BigEndian.PutUint16(b[4:], r.Count)
-	binary.LittleEndian.PutUint16(b[6:], checksum(b[:6]))
+	switch r.CRCOrder {
+	case "", crcLowHigh:
+		binary.LittleEndian.PutUint16(b[6:], checksum(b[:6]))
+	case crcHighLow:
+		binary.BigEndian.PutUint16(b[6:], checksum(b[:6]))
+	default:
+		return "", apperr.New(apperr.KindInvalidArgument, "CRC16 字节顺序必须为 low_high 或 high_low")
+	}
 	return strings.ToUpper(hex.EncodeToString(b)), nil
 }
 
@@ -76,6 +102,7 @@ type queryer interface {
 
 func candidates(ctx context.Context, db queryer, ids []int64) ([][]Candidate, error) {
 	sql := `SELECT t.id,t.sensor_type,coalesce(t.description,''),t.params->>'command',t.updated_at,
+ coalesce(v.config#>>'{modbus_read,crc_order}',''),
  jsonb_build_array(t.sensor_type,t.port,t.port_num,t.port_nums,t.driver,t.params-'command',t.metrics,
  (v.config - 'modbus_read') #- '{params,command}')::text
  FROM sensor_templates t JOIN sensor_template_variants v ON v.template_id=t.id
@@ -98,16 +125,16 @@ func candidates(ctx context.Context, db queryer, ids []int64) ([][]Candidate, er
 			return nil, apperr.New(apperr.KindInvalidArgument, "单次最多检查 5000 个 Modbus 模板")
 		}
 		var c Candidate
-		var base string
-		if err := rows.Scan(&c.ID, &c.Model, &c.Description, &c.Command, &c.UpdatedAt, &base); err != nil {
+		var declared, base string
+		if err := rows.Scan(&c.ID, &c.Model, &c.Description, &c.Command, &c.UpdatedAt, &declared, &base); err != nil {
 			return nil, err
 		}
-		r, ok := parseRegisterRead(c.Command)
+		r, ok := parseRegisterRead(c.Command, declared)
 		if !ok {
 			continue
 		}
 		c.Address = r.Address
-		k := fmt.Sprintf("%d/%d/%d/%s", r.Function, r.Register, r.Count, base)
+		k := fmt.Sprintf("%d/%d/%d/%s/%s", r.Function, r.Register, r.Count, r.CRCOrder, base)
 		i, exists := index[k]
 		if !exists {
 			i = len(groups)

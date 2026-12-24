@@ -4322,7 +4322,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Find equivalent THCPN Modbus RTU read templates except for address and CRC */
+        /** Find equivalent THCPN Modbus RTU reads with matching CRC byte order, ignoring address and checksum value */
         get: operations["adminDuplicateSensorTemplates"];
         put?: never;
         post?: never;
@@ -11257,7 +11257,7 @@ export interface components {
             created_at?: components["schemas"]["Timestamp"];
             updated_at?: components["schemas"]["Timestamp"];
         };
-        /** @description One immutable source family per template. THCPN V1 requires port, driver (sensor on the wire), a nonnegative port_num and params with at least one contents entry. Command and decode may be absent depending on the driver. The port_nums list is for selection only. Send platform labels and units in metrics[].info, and optionally metrics[].standard_code. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (address, function 3 or 4, register, count) generates the native request with CRC. */
+        /** @description One immutable source family per template. THCPN V1 requires port, driver (sensor on the wire), a nonnegative port_num and params with at least one contents entry. Command and decode may be absent depending on the driver. The port_nums list is for selection only. Send platform labels and units in metrics[].info, and optionally metrics[].standard_code. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (address, function 3 or 4, register, count, optional crc_order) generates the native request with CRC16. crc_order accepts low_high (default, low byte first) or high_low (high byte first). It affects only the two checksum bytes and is not sent as a device field. */
         SensorTemplateRequest: {
             sensor_type: string;
             description?: string;
