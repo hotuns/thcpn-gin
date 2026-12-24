@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { AutoComplete, Collapse } from "antd";
 import { connectionLabel, protocolLabel, readV1TemplateJSON, splitTemplateFields, templateFields } from "./thcpn-template";
-import { CommandEditor, MergeTemplates, parseRead, templateCRCOrder, type CRCOrder } from "./sensor-address";
+import { CommandEditor, MergeTemplates } from "./sensor-address";
+import { is485, parseRead, templateCRCOrder, type CRCOrder } from "./modbus-command";
 import { StandardSelect } from "./standard-fields";
 import { keyValidator, allocateKey } from "./sensor-key";
 import { LoRaProtocolFields, attachMetricInfo, collectMetricInfo, splitLoRaContent, buildLoRaContent, type LoRaVisualItem } from './lora-protocol-fields';
@@ -165,7 +166,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
     const variants = ((item as unknown as JsonObject)?.variants ??
       {}) as JsonObject;
     const lora = (variants.lorawan_v2 ?? {}) as JsonObject;
-    setCRCOrder(parseRead(visual.command, templateCRCOrder(variants))?.crc_order ?? "low_high");
+    setCRCOrder(parseRead(visual.command, templateCRCOrder(variants))?.crc_order ?? templateCRCOrder(variants));
     const loraContent = Array.isArray(lora.content) ? lora.content : targetV2 && version === "v1" && item ? v1ToV2Content(item) : [];
     const loraItems = attachMetricInfo(splitLoRaContent(loraContent), visual.metrics);
     form.setFieldsValue(
@@ -242,7 +243,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
         ? { contents: entries.map(({ standard_code, ...raw }) => raw), metrics: entries }
         : splitTemplateFields(entries);
       params = { ...params, contents };
-      const read = String(values.driver).trim().toLowerCase() === "modbusrtu" && values.port?.trim() === "485"
+      const read = !isV2 && is485(values.port)
         ? parseRead(params.command, crcOrder) : undefined;
       const payload: SensorTemplateRequest = {
         sensor_type: values.sensor_type.trim(),
@@ -606,7 +607,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                     <>
                       {!isV2 && <div className="config-form-grid">
                         <Form.Item name="command" label="设备采集命令" style={{gridColumn:"1 / -1"}}>
-                          <CommandEditor modbus={String(driver).toLowerCase() === "modbusrtu" && port === "485"}
+                          <CommandEditor modbus={is485(port) || String(driver).toLowerCase() === "modbusrtu"}
                             crcOrder={crcOrder} onOrderChange={setCRCOrder} />
                         </Form.Item>
                         <Form.Item name="wait_time" label="等待时间">

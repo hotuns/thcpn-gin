@@ -50,6 +50,53 @@ func TestRegisterReadCRCOrder(t *testing.T) {
 	}
 }
 
+func TestRegisterReadVendorAddresses(t *testing.T) {
+	for addr := 0; addr <= 255; addr++ {
+		for _, order := range []string{crcLowHigh, crcHighLow} {
+			r := RegisterRead{Address: byte(addr), Function: 3, Register: 1, Count: 3, CRCOrder: order}
+			cmd, err := r.Command()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := parseRegisterRead(cmd, order); !ok || got != r {
+				t.Fatal("round-trip changed request", r, got, cmd)
+			}
+			if addr == 255 && order == crcLowHigh && cmd != "FF030001000341D5" {
+				t.Fatal("unexpected vendor frame", cmd)
+			}
+		}
+	}
+	for _, port := range []string{"485", "RS-485", "rs485", "RS 485"} {
+		native := map[string]any{}
+		const original = "ff 03 00 01 00 03 41 d5"
+		params := map[string]any{"command": original}
+		read := map[string]any{"address": 255, "function": 3, "register": 1, "count": 3}
+		config := map[string]any{"port": port, "driver": "vendor", "modbus_read": read, "params": native}
+		if err := compileCommand(config, params); err != nil || params["command"] != original || native["command"] != original {
+			t.Fatal("original request changed", params, native, err)
+		}
+		read["address"] = 0
+		if err := compileCommand(config, params); err != nil || !strings.HasPrefix(params["command"].(string), "000300010003") {
+			t.Fatal("explicit zero address", err, params)
+		}
+		for _, invalid := range []any{nil, -1, 256, 1.5} {
+			read["address"] = invalid
+			if err := compileCommand(config, params); err == nil {
+				t.Fatal("accepted invalid address", invalid)
+			}
+		}
+		delete(read, "address")
+		if err := compileCommand(config, params); err == nil {
+			t.Fatal("missing address was treated as zero")
+		}
+		delete(config, "modbus_read")
+		params["command"] = "ff03000100030000"
+		if err := compileCommand(config, params); err != nil || params["command"] != "ff03000100030000" {
+			t.Fatal("raw frame was silently repaired", err, params)
+		}
+	}
+}
+
 func TestReadFrameAndKeyConstraints(t *testing.T) {
 	for i, command := range []string{"010300000002C40B", "020300000002C438", "030300000002C5E9"} {
 		frame, ok := parseRegisterRead(command, "")
@@ -66,7 +113,7 @@ func TestReadFrameAndKeyConstraints(t *testing.T) {
 			t.Fatal("recognized an unsupported frame", command)
 		}
 	}
-	for _, r := range []RegisterRead{{0, 3, 0, 1, ""}, {248, 4, 0, 1, ""}, {1, 6, 0, 1, ""}, {1, 4, 65535, 2, ""}, {1, 4, 0, 126, ""}} {
+	for _, r := range []RegisterRead{{1, 6, 0, 1, ""}, {1, 4, 65535, 2, ""}, {1, 4, 0, 126, ""}} {
 		if _, err := r.Command(); err == nil {
 			t.Fatal("invalid register request", r)
 		}

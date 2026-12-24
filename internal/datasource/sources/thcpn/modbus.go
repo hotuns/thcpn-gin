@@ -67,11 +67,12 @@ func parseRegisterRead(command, declared string) (RegisterRead, bool) {
 }
 
 func (r RegisterRead) valid() bool {
-	return r.Address > 0 && r.Address <= 247 && (r.Function == 3 || r.Function == 4) && r.Count >= 1 && r.Count <= 125 && int(r.Register)+int(r.Count) <= 65536
+	// Vendor devices also use addresses 0 and 248–255. Address is already a byte.
+	return (r.Function == 3 || r.Function == 4) && r.Count >= 1 && r.Count <= 125 && int(r.Register)+int(r.Count) <= 65536
 }
 func (r RegisterRead) Command() (string, error) {
 	if !r.valid() {
-		return "", apperr.New(apperr.KindInvalidArgument, "请检查从站地址（1–247）、功能码（03/04）、寄存器及读取数量（1–125）")
+		return "", apperr.New(apperr.KindInvalidArgument, "请检查功能码（03/04）、起始寄存器和读取数量（1–125）")
 	}
 	b := []byte{r.Address, r.Function, 0, 0, 0, 0, 0, 0}
 	binary.BigEndian.PutUint16(b[2:], r.Register)
@@ -204,10 +205,18 @@ func compileCommand(config map[string]any, params map[string]any) error {
 	if !ok {
 		return nil
 	}
-	var r RegisterRead
-	if json.Unmarshal(platform.MustJSON(raw), &r) != nil || config["port"] != "485" || !strings.EqualFold(platform.StringValue(config["driver"]), "modbusrtu") {
-		return apperr.New(apperr.KindInvalidArgument, "Modbus 模板参数错误")
+	// Do not turn a missing or null address into an explicit broadcast address.
+	var input struct {
+		RegisterRead
+		Address *byte `json:"address"`
 	}
+	port := strings.ToLower(strings.TrimSpace(platform.StringValue(config["port"])))
+	if json.Unmarshal(platform.MustJSON(raw), &input) != nil || input.Address == nil ||
+		(port != "485" && port != "rs485" && port != "rs-485" && port != "rs 485") {
+		return apperr.New(apperr.KindInvalidArgument, "请检查 485 接口及 Modbus 模板参数，通信地址须为 0–255 的整数")
+	}
+	r := input.RegisterRead
+	r.Address = *input.Address
 	command, err := r.Command()
 	if err != nil {
 		return err
@@ -215,6 +224,10 @@ func compileCommand(config map[string]any, params map[string]any) error {
 	variant, _ := config["params"].(map[string]any)
 	if params == nil || variant == nil {
 		return apperr.New(apperr.KindInvalidArgument, "缺少 Modbus 采集参数")
+	}
+	// Keep the original spelling on a metadata-only save.
+	if original, ok := params["command"].(string); ok && strings.EqualFold(strings.Join(strings.Fields(original), ""), command) {
+		command = original
 	}
 	params["command"] = command
 	variant["command"] = command

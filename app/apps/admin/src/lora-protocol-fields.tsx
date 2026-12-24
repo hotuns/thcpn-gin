@@ -255,6 +255,7 @@ export function LoRaProtocolFields({ template = false, positions }: { template?:
                                                           "command",
                                                         ]}
                                                         label="请求命令"
+                                                        style={{ gridColumn: "1 / -1" }}
                                                         rules={[
                                                           {
                                                             required: true,

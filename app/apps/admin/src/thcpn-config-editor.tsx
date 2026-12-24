@@ -1,6 +1,7 @@
 import { channelIdentity, type ChannelDraft } from "./channel-config";
 import { connectionLabel, templateDraft } from "./thcpn-template";
-import { CommandEditor, parseRead, templateCRCOrder, type CRCOrder } from "./sensor-address";
+import { CommandEditor } from "./sensor-address";
+import { is485, parseRead, templateCRCOrder, type CRCOrder } from "./modbus-command";
 import { allocateKey, keyValidator } from "./sensor-key";
 import { SensorPositions, type PositionDraft } from "./sensor-positions";
 import { StandardSelect, useStandards } from "./standard-fields";
@@ -191,7 +192,7 @@ function SensorEditorModal({ adding, crcOrder, value, open, defaults, historical
   const contents = Form.useWatch(["params", "contents"], { form, preserve: true }) as JsonRecord[] | undefined;
   const driver = Form.useWatch("sensor", { form, preserve: true });
   const port = Form.useWatch("port", { form, preserve: true });
-  const modbus = String(driver).toLowerCase() === "modbusrtu" && String(port) === "485";
+  const modbus = is485(port) || String(driver).toLowerCase() === "modbusrtu";
   const portNums = Form.useWatch("port_nums", { form, preserve: true });
   const portNum = Form.useWatch("port_num", { form, preserve: true });
   const [topExtras, setTopExtras] = useState<JsonRecord>({});
