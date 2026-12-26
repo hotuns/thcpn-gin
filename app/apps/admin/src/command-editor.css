@@ -1,0 +1,39 @@
+.sensor-command {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+.sensor-command .ant-typography { min-width: 0; }
+.sensor-command code { white-space: pre-wrap; word-break: break-all; }
+.command-builder, .command-fields, .command-fields label {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.command-builder .ant-tabs-nav { margin-bottom: 0; }
+.command-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.command-fields label { gap: 6px; align-content: start; }
+.command-fields .ant-select { width: 100%; }
+.command-wide { grid-column: 1 / -1; }
+.command-preview {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px 14px;
+  padding: 14px;
+  border: 1px solid var(--soft-line);
+  border-radius: 8px;
+}
+.command-preview code {
+  font-family: var(--font-family-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 128px;
+  overflow: auto;
+}
+@media (max-width: 560px) {
+  .command-fields, .command-preview { grid-template-columns: minmax(0, 1fr); }
+  .command-preview { gap: 6px; }
+}

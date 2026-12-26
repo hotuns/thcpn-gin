@@ -1,7 +1,7 @@
 import { channelIdentity, type ChannelDraft } from "./channel-config";
 import { connectionLabel, templateDraft } from "./thcpn-template";
-import { CommandEditor } from "./sensor-address";
-import { is485, parseRead, templateCRCOrder, type CRCOrder } from "./modbus-command";
+import { CommandEditor, SDIAddress } from "./command-editor";
+import { inspectCommand, is485, isWrite, templateCRCOrder, type CRCOrder } from "./modbus-command";
 import { allocateKey, keyValidator } from "./sensor-key";
 import { SensorPositions, type PositionDraft } from "./sensor-positions";
 import { StandardSelect, useStandards } from "./standard-fields";
@@ -89,8 +89,8 @@ type PendingObservation = ObservationDetails & { key: string };
 
 function SensorCommand({ item }: { item: JsonRecord }) {
   const command = (item.params as JsonRecord | undefined)?.command;
-  const read = parseRead(command);
-  const details = [connectionLabel(item), read && `地址 ${read.address}`].filter(Boolean).join(" · ");
+  const { draft } = inspectCommand(command);
+  const details = [connectionLabel(item), draft && `地址 ${draft.address}`, draft && isWrite(draft.fn) && "写操作"].filter(Boolean).join(" · ");
   return <div><code>{text(command, "无命令")}</code>{details && <div className="cell-sub">{details}</div>}</div>;
 }
 
@@ -243,7 +243,9 @@ function SensorEditorModal({ adding, crcOrder, value, open, defaults, historical
         <Form.Item name="sensor" label="驱动" rules={[{ required: adding, whitespace: true }]}><Input /></Form.Item>
         <Form.Item name="port_num" label="端口编号" rules={[{ required: adding }]}>{Array.isArray(portNums) && portNums.length ? <Select showSearch options={portNumberOptions(portNums, portNum)} /> : <InputNumber min={0} precision={0} style={{ width: "100%" }} />}</Form.Item>
       </div>
-      <Form.Item name={["params", "command"]} label="协议命令"><CommandEditor modbus={modbus} crcOrder={crcOrder} /></Form.Item>
+      <Form.Item name={["params", "command"]} label={port === "sdi" ? "SDI 地址" : "协议命令"}>
+        {port === "sdi" ? <SDIAddress /> : <CommandEditor modbus={modbus} crcOrder={crcOrder} />}
+      </Form.Item>
       <Form.Item name={["params", "wait_time"]} label="等待时间"><InputNumber min={0} /></Form.Item>
       {!streams && <Alert type="warning" showIcon title="暂未读取数据流，观测位置不可编辑" />}
       {streams && <SensorPositions streams={streams} drafts={positionDrafts} onChange={setPositionDrafts}

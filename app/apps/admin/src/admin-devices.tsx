@@ -1101,7 +1101,8 @@ function DeviceDetailPanel({
       ]} /> : !carbonLoading && !carbonError ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无节点数据" /> : null}
     </section>
   </div>;
-  return <Card className="admin-device-detail"><Tabs className="admin-device-detail-tabs" activeKey={activeTab} onChange={setActiveTab} items={[
+  return <Card className="admin-device-detail">
+    <Tabs className="admin-device-detail-tabs" activeKey={activeTab} onChange={setActiveTab} items={[
     { key: "overview", label: "设备信息", children: <>{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<LoRaGatewayStatus deviceId={String(device.id)} name={String(device.name)} sn={value(device.external_key, "")}/>} {overview}{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<><LoRaWANGatewayDetailsEditor deviceId={String(device.id)}/><AdminReportedLocation deviceId={String(device.id)}/></>}{!isCamera&&device.source_family!=="lorawan_v2"&&!isCarbon&&runtime}</> },
     { key: "installation", label: "安装档案", children: <AdminDeviceInstallation key={String(device.id)} device={device}/> },
     { key: "maintenance", label: "运维记录", destroyOnHidden: true, children: <DeviceOperations key={String(device.id)} deviceId={String(device.id)} /> },
@@ -1113,7 +1114,8 @@ function DeviceDetailPanel({
     ...(!isCamera?[{ key:"exports", label:"下载任务", children:<AdminExportsPage device={device}/> }]:[]),
     {key:"assets",label:"资产管理",children:assets},
     ...(!isCamera?[{key:"logs",label:device.source_family==="lorawan_v2"?"网关日志":"设备日志",children:device.source_family==="lorawan_v2"?<LoRaWANV2LogsPanel deviceId={String(device.id)} deviceName={value(device.name,"未命名设备")}/>:<DeviceLogsPanel deviceId={String(device.id)} deviceName={value(device.name,"未命名设备")}/>}]:[]),
-  ]} /></Card>;
+    ]} />
+  </Card>;
 }
 
 function ClaimCredentialSection({ device, date }: { device: JsonRecord; date: (input: unknown) => string }) {

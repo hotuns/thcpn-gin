@@ -50,6 +50,31 @@ func TestRegisterReadCRCOrder(t *testing.T) {
 	}
 }
 
+func TestSensorCommandPreservedOutsideRegisterRead(t *testing.T) {
+	for _, cmd := range []string{"0006010700003826", "010F0013000A02CD0172CB", "aa5510ff", "0"} {
+		port, driver := "485", "modbusrtu"
+		if cmd == "0" {
+			port, driver = "sdi", "sdi12"
+		}
+		params := map[string]any{"command": cmd, "contents": []any{map[string]any{"key": "test", "decode": "0,1,0,>2u"}}}
+		input := platform.SensorTemplateWriteInput{Port: port, Driver: driver, Params: params}
+		input.Variants = SourceTemplateVariant(input)
+		if err := ValidateTemplate(input.Variants["thcpn"], input.Params, map[string]bool{"test": true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := SplitTemplate(&input); err != nil {
+			t.Fatal(err)
+		}
+		entry := ProjectTemplate(platform.SensorTemplate{Port: port, Driver: driver, Params: input.Params}, nil)
+		if entry["params"].(map[string]any)["command"] != cmd {
+			t.Fatalf("command changed in projection: %v", entry)
+		}
+		if _, ok := parseRegisterRead(cmd, ""); ok {
+			t.Fatal("non-register request eligible for template merge", cmd)
+		}
+	}
+}
+
 func TestRegisterReadVendorAddresses(t *testing.T) {
 	for addr := 0; addr <= 255; addr++ {
 		for _, order := range []string{crcLowHigh, crcHighLow} {

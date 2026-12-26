@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { AutoComplete, Collapse } from "antd";
 import { connectionLabel, protocolLabel, readV1TemplateJSON, splitTemplateFields, templateFields } from "./thcpn-template";
-import { CommandEditor, MergeTemplates } from "./sensor-address";
+import { MergeTemplates } from "./sensor-address";
+import { CommandEditor, SDIAddress } from "./command-editor";
 import { is485, parseRead, templateCRCOrder, type CRCOrder } from "./modbus-command";
 import { StandardSelect } from "./standard-fields";
 import { keyValidator, allocateKey } from "./sensor-key";
@@ -606,9 +607,9 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                   children: (
                     <>
                       {!isV2 && <div className="config-form-grid">
-                        <Form.Item name="command" label="设备采集命令" style={{gridColumn:"1 / -1"}}>
-                          <CommandEditor modbus={is485(port) || String(driver).toLowerCase() === "modbusrtu"}
-                            crcOrder={crcOrder} onOrderChange={setCRCOrder} />
+                        <Form.Item name="command" label={port === "sdi" ? "SDI 地址" : "设备采集命令"} style={{gridColumn:"1 / -1"}}>
+                          {port === "sdi" ? <SDIAddress /> : <CommandEditor modbus={is485(port) || String(driver).toLowerCase() === "modbusrtu"}
+                            crcOrder={crcOrder} onOrderChange={setCRCOrder} />}
                         </Form.Item>
                         <Form.Item name="wait_time" label="等待时间">
                           <InputNumber min={0} style={{ width: "100%" }} />

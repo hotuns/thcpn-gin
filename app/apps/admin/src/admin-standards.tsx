@@ -138,7 +138,7 @@ export default function AdminStandards() {
   const device = params.get("device_id") ?? "";
   return <>
     <PageHeader title="标准观测指标" />
-    <Panel>
+    <Panel className="standard-metrics-panel">
       {query.error && <Alert type="error" message={formatApiError(query.error).message} action={<Button onClick={() => query.refetch()}>重试</Button>} />}
       <Tabs activeKey={params.get("tab") === "streams" ? "streams" : "catalog"} onChange={tab => setParams({ tab })}
         items={[{ key: "catalog", label: "标准指标库", children: <Catalog items={items} /> },

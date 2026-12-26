@@ -1,6 +1,6 @@
 import { Alert, Button, Form, Input, InputNumber, Select, Space } from '@thcpn/admin-ui';
 import { ChevronUp, ChevronDown, Trash2, Plus } from 'lucide-react';
-import { CommandEditor } from "./sensor-address";
+import { CommandEditor, SDIAddress } from "./command-editor";
 import { StandardSelect } from "./standard-fields";
 import { SensorPositions, type PositionEditorProps } from "./sensor-positions";
 
@@ -282,7 +282,7 @@ export function LoRaProtocolFields({ template = false, positions }: { template?:
                                                           },
                                                         ]}
                                                       >
-                                                        <Input />
+                                                        <SDIAddress />
                                                       </Form.Item>
                                                     ) : null}
                                                     {kind === "iic" ? (

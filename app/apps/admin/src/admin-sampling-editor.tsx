@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Descriptions, Form, InputNumber, Select, Space } from "antd";
+import { Alert, App, Button, Card, Descriptions, Form, InputNumber, Select } from "antd";
 import { api, formatApiError, formatApiErrorText } from "@thcpn/api";
 
 export function AdminSamplingEditor({deviceId,carbon=false}:{deviceId:string;carbon?:boolean}) {
@@ -27,15 +27,29 @@ export function AdminSamplingEditor({deviceId,carbon=false}:{deviceId:string;car
     {query.error?<Alert type="error" title="采集计划读取失败" description={formatApiError(query.error).message}/>:<>
       <Descriptions bordered size="small" column={2} items={[{key:"version",label:"源配置版本",children:query.data?.external_config_id},{key:"summary",label:"当前计划",children:query.data?.summary}]}/>
       {query.data?.advanced&&<Alert type="warning" title="当前为高级计划，保存将使用下方选择的计划替换采集时刻" style={{marginTop:16}}/>}
-      <Form form={form} layout="vertical" style={{marginTop:16}} onFinish={save} disabled={busy}>
+      <Form form={form} layout="vertical" className="admin-sampling-form" onFinish={save} disabled={busy}>
         <Form.Item name="mode" label="采集模式" rules={[{required:true}]}><Select options={[{value:"standard",label:"标准 · 每小时 0、30 分"},{value:"low_power",label:"低功耗 · 每小时 0 分"},{value:"high_frequency",label:"高频 · 每小时 0、20、40 分"},{value:"custom",label:"自定义时刻"}]}/></Form.Item>
-        {mode==="custom"&&<>
-          <Space align="start" wrap>
-            {([{name:"data_minutes",label:"采集分钟",max:60},{name:"data_hours",label:"采集小时",max:24},{name:"upload_minutes",label:"上传分钟",max:60},{name:"upload_hours",label:"上传小时",max:24}]).map(field=><Form.Item key={field.name} name={field.name} label={field.label} rules={[{required:true}]}><Select mode="multiple" maxTagCount="responsive" style={{width:260}} options={options(field.max)}/></Form.Item>)}
-          </Space>
-          {!carbon&&<Space align="start" wrap><Form.Item name="image_minute" label="图片采集分钟" rules={[{required:true}]}><InputNumber min={0} max={59}/></Form.Item><Form.Item name="image_hours" label="图片采集小时" rules={[{required:true}]}><Select mode="multiple" maxTagCount="responsive" style={{width:260}} options={options(24)}/></Form.Item><Form.Item name="image_upload_minute" label="图片上传分钟" rules={[{required:true}]}><InputNumber min={0} max={59}/></Form.Item><Form.Item name="image_upload_hours" label="图片上传小时" rules={[{required:true}]}><Select mode="multiple" maxTagCount="responsive" style={{width:260}} options={options(24)}/></Form.Item></Space>}
-        </>}
-        <Button type="primary" htmlType="submit" loading={busy} disabled={!query.data?.external_config_id}>保存采集计划</Button>
+        {mode === "custom" && (carbon ? ["数据"] : ["数据", "图片"]).map(group => (
+          <div className="admin-sampling-row" key={group}>
+            {["采集", "上传"].map(action => {
+              const image = group === "图片";
+              const prefix = image ? (action === "采集" ? "image" : "image_upload") : (action === "采集" ? "data" : "upload");
+              const label = group + action;
+              return <div className="admin-sampling-pair" key={action}>
+                <Form.Item name={prefix + (image ? "_minute" : "_minutes")} label={label + "分钟"} rules={[{ required: true }]}>
+                  {image ? <InputNumber min={0} max={59} placeholder="0–59" /> :
+                    <Select mode="multiple" maxTagCount="responsive" placeholder="选择分钟" options={options(60)} />}
+                </Form.Item>
+                <Form.Item name={prefix + "_hours"} label={label + "小时"} rules={[{ required: true }]}>
+                  <Select mode="multiple" maxTagCount="responsive" placeholder="选择小时" options={options(24)} />
+                </Form.Item>
+              </div>;
+            })}
+          </div>
+        ))}
+        <div className="admin-sampling-actions">
+          <Button type="primary" htmlType="submit" loading={busy} disabled={!query.data?.external_config_id}>保存采集计划</Button>
+        </div>
       </Form>
     </>}
   </Card>;
