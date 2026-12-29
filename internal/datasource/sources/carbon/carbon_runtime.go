@@ -33,9 +33,10 @@ type CarbonOverview struct {
 	Runtime        *CarbonRuntimeInfo `json:"runtime,omitempty"`
 }
 type CarbonRuntimeInfo struct {
-	Battery string `json:"battery,omitempty"`
-	Signal  string `json:"signal,omitempty"`
-	Network string `json:"network,omitempty"`
+	SampledAt *time.Time `json:"sampled_at,omitempty"`
+	Battery   string     `json:"battery,omitempty"`
+	Signal    string     `json:"signal,omitempty"`
+	Network   string     `json:"network,omitempty"`
 }
 type CarbonNodeStatus struct {
 	Name           string     `json:"name"`
@@ -174,7 +175,7 @@ func (s *Service) CarbonOverview(ctx context.Context, deviceID uuid.UUID) (Carbo
 	}
 	var runtime *CarbonRuntimeInfo
 	if information != nil {
-		runtime = &CarbonRuntimeInfo{Battery: information.Battery, Signal: information.Signal, Network: information.Network}
+		runtime = &CarbonRuntimeInfo{SampledAt: information.SampledAt, Battery: information.Battery, Signal: information.Signal, Network: information.Network}
 	}
 	return CarbonOverview{DeviceID: deviceID, ExternalID: sourceRef.ExternalID, NodesCount: nodesCount, Nodes: nodes, Status: carbonOverallStatus(nodes), LatestSampleAt: overallSample, LatestFluxAt: overallFlux, RefreshedAt: now, Runtime: runtime}, nil
 }

@@ -8,7 +8,7 @@ import { api, formatApiError, nodeSnapshot, nodeStatusKeys, statusMetrics, statu
 import { adminFullTelemetry } from "./admin-full-telemetry";
 import { Curve } from "./admin-data-charts";
 import { opsTime,telemetryRows } from "./admin-device-ops-model";
-const icons={battery:<ThunderboltOutlined/>,rssi:<WifiOutlined/>,sd_card_rate:<DatabaseOutlined/>,snr:<DashboardOutlined/>,cell:<WifiOutlined/>};
+const icons={signal:<WifiOutlined/>,battery:<ThunderboltOutlined/>,rssi:<WifiOutlined/>,sd_card_rate:<DatabaseOutlined/>,snr:<DashboardOutlined/>,cell:<WifiOutlined/>};
 export function AdminRuntimeCards({deviceId,name,sn,keys,snapshot,loading=false,error}:{deviceId:string;name:string;sn?:string;keys:StatusMetric[];snapshot:StatusSnapshot;loading?:boolean;error?:string}){
  const [metric,setMetric]=useState<StatusMetric|null>(null);
  return <><div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(120px,1fr))",gap:6}}>{keys.map(key=><Tooltip key={key} title="查看历史"><Button style={{height:"auto",padding:"7px 10px",textAlign:"left",display:"block"}} onClick={()=>setMetric(key)}><Space size={5} style={{fontSize:11,color:"var(--ant-color-text-secondary)"}}>{icons[key]}{statusMetrics[key].label}</Space><div style={{fontVariantNumeric:"tabular-nums",fontWeight:600}}>{loading?"…":error||snapshot.error?"—":statusValue(key,snapshot.values[key])}</div></Button></Tooltip>)}</div>{(error||snapshot.error)&&<Typography.Text type="danger">{error||snapshot.error}</Typography.Text>}
@@ -24,21 +24,24 @@ function AdminStatusHistory({ deviceId, keys, snapshot, metric, onMetric }: {
   const [range, setRange] = useState<[Dayjs, Dayjs] | null>(() => [dayjs().subtract(6, "hour"), dayjs()]);
   const [applied, setApplied] = useState(() => ({ startTime: range![0].toISOString(), endTime: range![1].toISOString() }));
   const [view, setView] = useState("chart");
-  const id = snapshot.history[metric];
+  const id = snapshot.sourceHistory ? metric : snapshot.history[metric];
+  const sampledAt = snapshot.sampleTimes?.[metric] ?? snapshot.sampledAt;
   const query = useQuery({
     queryKey: ["admin", "status-history", deviceId, id, applied],
-    queryFn: () => adminFullTelemetry(deviceId, { ...applied, dataStreamIds: [id] }),
+    queryFn: () => snapshot.sourceHistory
+      ? api.admin.runtimeHistory(deviceId,metric,applied)
+      : adminFullTelemetry(deviceId, { ...applied, dataStreamIds: [id] }).then(result=>result.series),
     enabled: !!id,
     refetchOnWindowFocus: false,
     retry: false,
   });
-  const series = statusHistory(query.data?.series ?? [], metric);
+  const series = statusHistory(query.data ?? [], metric);
   const rows = telemetryRows(series);
   const error = query.error ? formatApiError(query.error).message : series.find(item => item.error)?.error;
   const expandedEnd = dayjs(applied.endTime);
   const expandedStart = expandedEnd.subtract(24, "hour");
-  const lastReport = Date.parse(snapshot.sampledAt ?? "");
-  const canExpand = keys.includes("cell") && lastReport < Date.parse(applied.startTime) && lastReport >= expandedStart.valueOf();
+  const lastReport = Date.parse(sampledAt ?? "");
+  const canExpand = (snapshot.sourceHistory || keys.includes("cell")) && lastReport < Date.parse(applied.startTime) && lastReport >= expandedStart.valueOf();
 
   const applyRange = ([start, end]: [Dayjs, Dayjs]) => {
     const next = { startTime: start.toISOString(), endTime: end.toISOString() };
@@ -54,7 +57,7 @@ function AdminStatusHistory({ deviceId, keys, snapshot, metric, onMetric }: {
   } else if (error) {
     result = <Alert type="error" title="历史查询失败" description={error} action={<Button onClick={() => void query.refetch()}>重试</Button>} />;
   } else if (!rows.length) {
-    result = <Empty description="当前范围没有数据">
+    result = <Empty description={metric==="signal" && query.data?.[0]?.points.length ? "当前范围内的信号均为未知（99）" : "当前范围没有数据"}>
       {canExpand && <Button onClick={() => {
         const expanded: [Dayjs, Dayjs] = [expandedStart, expandedEnd];
         setRange(expanded);
@@ -74,7 +77,7 @@ function AdminStatusHistory({ deviceId, keys, snapshot, metric, onMetric }: {
     <Space wrap>
       <Select aria-label="状态项目" value={metric} onChange={onMetric} style={{ width: 180 }} options={keys.map(key => ({ value: key, label: statusMetrics[key].label }))} />
       <Typography.Text strong>最新值 {statusValue(metric, snapshot.values[metric])}</Typography.Text>
-      <Typography.Text>采集时间 {opsTime(snapshot.sampledAt)}</Typography.Text>
+      <Typography.Text>采集时间 {opsTime(sampledAt)}</Typography.Text>
       {keys.includes("rssi") && <Tooltip title={nodeHistoryNotice}><Button type="text">历史归属</Button></Tooltip>}
     </Space>
     <Space className="admin-query-toolbar" wrap>

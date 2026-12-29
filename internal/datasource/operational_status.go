@@ -88,3 +88,20 @@ func (s *Service) OperationalStatus(ctx context.Context, id uuid.UUID, index int
 	}
 	return result, nil
 }
+func (s *Service) StatusHistory(ctx context.Context, id uuid.UUID, metric string, start, end time.Time) ([]platform.TelemetryPoint, error) {
+	if metric != "battery" && metric != "signal" {
+		return nil, apperr.New(apperr.KindInvalidArgument, "状态项目仅支持 battery 或 signal")
+	}
+	module, err := s.moduleForDevice(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if module.History == nil {
+		return nil, unsupportedCapability()
+	}
+	start, end, ok, err := (observation.Service{DB: s.DB}).DeviceWindow(ctx, id, 0, start, end)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return module.History.ReadStatusHistory(ctx, id, metric, start, end)
+}

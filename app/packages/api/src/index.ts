@@ -111,6 +111,19 @@ export type ComputedDataStream = {
 };
 export type TelemetryPoint = Schema<"TelemetryPoint">;
 export type TelemetrySeries = Schema<"TelemetrySeries">;
+
+function runtimeHistory(admin:boolean){
+  return async (deviceId:string,metric:import("./runtime-status").StatusMetric,range:{startTime:string;endTime:string})=>{
+    if(metric!=="battery" && metric!=="signal")throw new Error("不支持的运行状态");
+    const result=await request<Schema<"DeviceRuntimeHistory">>(
+      `/api/v1/${admin?"admin/":""}devices/${encodeURIComponent(deviceId)}/runtime/history${queryString({metric,start_time:range.startTime,end_time:range.endTime})}`
+    );
+    // Local chart identifier only. Source attributes have no platform stream binding.
+    const series:TelemetrySeries={data_stream_id:metric,code:metric,name:metric,points:result.points,
+      source_count:result.points.length,returned_count:result.points.length,sampled:false,complete:true};
+    return [series];
+  };
+}
 export type TelemetryQueryResponse = Schema<"TelemetryQueryResponse">;
 export type EarliestDeviceData = Schema<"EarliestDeviceTelemetryResponse">;
 export type MediaItem = Schema<"MediaItem">;
@@ -921,6 +934,7 @@ export const api = {
     installation: (id: string) => request<Schema<"DeviceInstallationSummary">>(`/api/v1/devices/${encodeURIComponent(id)}/installation`),
     tags: (id: string, workspace: string) => request<{tags:string[]}>(`/api/v1/devices/${encodeURIComponent(id)}/tags?${new URLSearchParams({workspace_id:workspace})}`),
     setTags: (id: string, workspace: string, tags: string[]) => jsonRequest<{tags:string[]}>(`/api/v1/devices/${encodeURIComponent(id)}/tags?${new URLSearchParams({workspace_id:workspace})}`,"PUT",{tags}),
+    runtimeHistory: runtimeHistory(false),
     latestAttributes: (id: string) =>
       request<THCPNLatestAttributesResponse>(
         `/api/v1/devices/${encodeURIComponent(id)}/attributes/latest`,
@@ -1696,6 +1710,7 @@ export const api = {
       request<MediaListResponse>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/media/images${queryString(input)}`,
       ),
+    runtimeHistory: runtimeHistory(true),
     carbonOverview: (id: string) =>
       request<CarbonOverview>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/carbon/overview`,

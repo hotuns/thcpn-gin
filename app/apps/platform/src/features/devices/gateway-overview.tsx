@@ -8,7 +8,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, formatApiError, type Device, type GatewayNode } from "@thcpn/api";
 import { invalidateNodeNames, workspaceQueryKey } from "@thcpn/workspace";
 import { Badge, Button, Panel, StateView, NodeNameEditor, SearchInput, SelectInput, Table, TableHeader, TableRow, TableHead, TableBody, TableCell, Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter, Alert, AlertTitle, AlertDescription, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "../../shared/ui";
-import { NodeVitals, useNodeRuntime } from "./node-vitals";
+import { stationNodeSnapshot, stationStatusKeys } from "@thcpn/api";
+import { useNodeRuntime } from "./node-vitals";
 import { NodeLocationEditor } from "./node-location-editor";
 import { LoRaWANGatewayInfo } from "./lorawan-gateway-info";
 
@@ -57,7 +58,7 @@ export function GatewayOverview({ device, workspaceId }: { device: Device; works
         </TableRow></TableHeader><TableBody>{pageRows.map(node => { const reading = readings.get(node.key); return <TableRow key={node.key}>
           <TableCell><div className="gateway-node-cell"><strong>{node.name}</strong>{node.asset_no&&<small>{node.asset_no}</small>}<small>{node.target.kind === "gateway_node" ? `序号 ${node.target.node_index}${node.indexed_only ? " · 按序号接入" : ""}` : "独立节点设备"}</small></div></TableCell>
           {!lora&&<TableCell><Badge tone={reading?.error ? "warning" : recent(node) ? "success" : "neutral"}>{reading?.error ? "读取失败" : recent(node) ? "有数据" : "无近期数据"}</Badge></TableCell>}
-          <TableCell>{lora?<RuntimeStatusCards deviceId={device.id} workspaceId={workspaceId} name={node.name} sn={node.node_sn} keys={nodeStatusKeys} snapshot={nodeSnapshot(reading)} loading={runtime.isFetching} error={runtime.error?formatApiError(runtime.error).message:undefined}/>:<NodeVitals item={reading} loading={runtime.isLoading} error={runtime.isError} />}</TableCell><TableCell>{node.streams.filter(isMeasurement).length}</TableCell><TableCell><time>{formatTime(reading?.sampled_at)}</time></TableCell>
+          <TableCell>{lora?<RuntimeStatusCards deviceId={device.id} workspaceId={workspaceId} name={node.name} sn={node.node_sn} keys={nodeStatusKeys} snapshot={nodeSnapshot(reading)} loading={runtime.isFetching} error={runtime.error?formatApiError(runtime.error).message:undefined}/>:node.target.kind==="device"?<RuntimeStatusCards compact deviceId={node.target.device_id} workspaceId={workspaceId} name={node.name} keys={stationStatusKeys} snapshot={stationNodeSnapshot(reading)} loading={runtime.isLoading} error={runtime.error?formatApiError(runtime.error).message:undefined}/>:null}</TableCell><TableCell>{node.streams.filter(isMeasurement).length}</TableCell><TableCell><time>{formatTime(reading?.sampled_at)}</time></TableCell>
           <TableCell><div className="header-actions"><Button variant="ghost" onClick={() => setDetailKey(node.key)}>节点资料</Button><Button variant="secondary" onClick={() => openData(node)}>查看数据</Button></div></TableCell>
         </TableRow>; })}</TableBody></Table></div>
         {!visible.length && <StateView type="empty" title="暂无符合条件的节点" description={lora ? "" : "当前网关尚未关联节点，或没有匹配的搜索结果。"} />}

@@ -68,6 +68,18 @@ func (h *Handler) NodeRuntime(c *gin.Context) {
 					result[i].SampledAt = nil
 					return
 				}
+				if cutoff != nil {
+					for key, ts := range result[i].SampleTimes {
+						if ts.Before(*cutoff) {
+							delete(result[i].SampleTimes, key)
+							if key == "battery" {
+								result[i].Battery = nil
+							} else if key == "signal" {
+								result[i].RSSI = nil
+							}
+						}
+					}
+				}
 				if cutoff != nil && result[i].SampledAt.Before(*cutoff) {
 					result[i].SampledAt = nil
 				}
@@ -103,6 +115,10 @@ func (h *Handler) NodeRuntime(c *gin.Context) {
 							result[i].RSSI = &value
 						}
 						if key == "battery" || key == "signal" {
+							if result[i].SampleTimes == nil {
+								result[i].SampleTimes = make(map[string]time.Time, 2)
+							}
+							result[i].SampleTimes[key] = attr.SampledAt
 							if result[i].SampledAt == nil || attr.SampledAt.After(*result[i].SampledAt) {
 								ts := attr.SampledAt
 								result[i].SampledAt = &ts

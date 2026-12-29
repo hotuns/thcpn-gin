@@ -6,7 +6,8 @@ import { api, formatApiError, type Device } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { Badge, Panel, StateView } from "../../shared/ui";
 import { deviceCategory, overviewTime, text, sourceDeviceStatus } from "./device-model";
-import { DeviceVitalIndicators } from "./device-vital-indicators";
+import { RuntimeStatusCards } from "./runtime-status";
+import { stationSnapshot, stationStatusKeys } from "@thcpn/api";
 
 export function DeviceProfileOperational({ device, workspaceId }: { device: Device; workspaceId: string }) {
   const carbonDevice = deviceCategory(device) === "carbon_sink";
@@ -26,12 +27,13 @@ export function DeviceProfileOperational({ device, workspaceId }: { device: Devi
       <div className="device-profile-section-heading"><div><h3><Gauge size={16} />运行概况</h3><span>能力与设备最新状态</span></div><span title={`最近更新 ${overviewTime(device.updated_at)}`}><Clock3 size={14} aria-hidden="true" />{overviewTime(device.updated_at)}</span></div>
       <div className="device-overview-summary">
         <DeviceAbilities device={device}/>
-        <DeviceVitalIndicators attributes={latestAttributes.data?.attributes} loading={!carbonDevice && latestAttributes.isLoading} csq={deviceCategory(device) === "standalone"} lithiumVoltage={device.source_family === "thcpn" && ["gateway", "gateway_node"].includes(deviceCategory(device))} />
+        <RuntimeStatusCards deviceId={device.id} workspaceId={workspaceId} name={device.name} keys={stationStatusKeys}
+          snapshot={stationSnapshot(latestAttributes.data?.attributes,carbonOverview.data?.runtime)} loading={carbonDevice?carbonOverview.isLoading:latestAttributes.isLoading}/>
       </div>
     </section>
     <section className="device-source-runtime">
       <div className="device-profile-section-heading"><div><h3><DatabaseZap size={16} />源设备</h3><span>{carbonDevice ? "碳汇源库状态" : "THCPN 实时状态"}</span></div></div>
-      {carbonDevice ? carbonOverview.isLoading ? <StateView type="loading" title="正在读取碳汇源库" description="" /> : carbonOverview.error ? <StateView type="error" title="碳汇源库状态不可用" description={formatApiError(carbonOverview.error).message} /> : carbonOverview.data ? <dl className="device-source-runtime-grid"><div><dt>电池</dt><dd>{carbonOverview.data.runtime?.battery ? `${carbonOverview.data.runtime.battery}%` : "—"}</dd></div><div><dt>信号</dt><dd>{text(carbonOverview.data.runtime?.signal)}</dd></div><div><dt>网络</dt><dd>{text(carbonOverview.data.runtime?.network)}</dd></div><div><dt>源库更新时间</dt><dd>{overviewTime(carbonOverview.data.refreshed_at)}</dd></div></dl> : <StateView type="empty" title="暂无碳汇源库状态" description="当前设备没有可读取的源库运行信息。" /> : latestAttributes.isLoading ? <StateView type="loading" title="正在读取源设备" description="" /> : latestAttributes.error ? <StateView type="error" title="源设备状态不可用" description={formatApiError(latestAttributes.error).message} /> : latestAttributes.data?.source_device ? <dl className="device-source-runtime-grid"><div><dt>运行状态</dt><dd>{sourceDeviceStatus(latestAttributes.data.source_device)}</dd></div><div><dt>当前版本</dt><dd>{text(latestAttributes.data.source_device.current_device_version ?? latestAttributes.data.source_device.version)}</dd></div><div><dt>源库更新时间</dt><dd>{overviewTime(latestAttributes.data.source_device.updated_at)}</dd></div></dl> : <StateView type="empty" title="暂无源设备状态" description="当前设备没有可读取的源库运行信息。" />}
+      {carbonDevice ? carbonOverview.isLoading ? <StateView type="loading" title="正在读取碳汇源库" description="" /> : carbonOverview.error ? <StateView type="error" title="碳汇源库状态不可用" description={formatApiError(carbonOverview.error).message} /> : carbonOverview.data ? <dl className="device-source-runtime-grid"><div><dt>网络</dt><dd>{text(carbonOverview.data.runtime?.network)}</dd></div><div><dt>源库更新时间</dt><dd>{overviewTime(carbonOverview.data.refreshed_at)}</dd></div></dl> : <StateView type="empty" title="暂无碳汇源库状态" description="当前设备没有可读取的源库运行信息。" /> : latestAttributes.isLoading ? <StateView type="loading" title="正在读取源设备" description="" /> : latestAttributes.error ? <StateView type="error" title="源设备状态不可用" description={formatApiError(latestAttributes.error).message} /> : latestAttributes.data?.source_device ? <dl className="device-source-runtime-grid"><div><dt>运行状态</dt><dd>{sourceDeviceStatus(latestAttributes.data.source_device)}</dd></div><div><dt>当前版本</dt><dd>{text(latestAttributes.data.source_device.current_device_version ?? latestAttributes.data.source_device.version)}</dd></div><div><dt>源库更新时间</dt><dd>{overviewTime(latestAttributes.data.source_device.updated_at)}</dd></div></dl> : <StateView type="empty" title="暂无源设备状态" description="当前设备没有可读取的源库运行信息。" />}
     </section>
   </div>;
 }

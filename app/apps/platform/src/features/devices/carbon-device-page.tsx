@@ -1,3 +1,5 @@
+import { RuntimeStatusCards } from "./runtime-status";
+import { stationSnapshot, stationStatusKeys } from "@thcpn/api";
 import { AnalyzeQuery } from "../assistant/context";
 import { invalidateNodeNames, useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -237,9 +239,11 @@ function CarbonRawChart({ data, title, unit, lines }: { data: Array<Record<strin
   return <section className="carbon-raw-chart"><div className="carbon-raw-chart-title"><strong>{title}</strong><span>相对阶段秒数 · {unit}</span></div><div className="carbon-raw-chart-body" {...zoom.interactionProps}><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{ top: 8, right: 16, bottom: 4, left: 12 }}><CartesianGrid stroke="var(--soft-line)" vertical={false} /><XAxis dataKey="elapsed" type="number" domain={zoom.domain} allowDataOverflow tickFormatter={(value) => `${Math.round(Number(value))}s`} tick={{ fill: "var(--muted)", fontSize: 13 }} /><YAxis tick={{ fill: "var(--muted)", fontSize: 13 }} width="auto" tickMargin={10} /><Tooltip active={zoom.isDragging ? false : undefined} labelFormatter={(value) => `${Math.round(Number(value))}s`} formatter={(value, name) => [formatNumber(Number(value)), String(name)]} />{lines.map((line) => <Line key={line.key} dataKey={line.key} name={line.name} stroke={line.color} strokeWidth={1.7} dot={false} connectNulls isAnimationActive={false} />)}</LineChart></ResponsiveContainer></div></section>;
 }
 
-export function CarbonDeviceOverview({ device }: { device: Device }) {
+export function CarbonDeviceOverview({ device,workspaceId }: { device: Device;workspaceId:string }) {
   const overview = useQuery({ queryKey: ["carbon", device.id, "overview"], queryFn: () => api.carbon.overview(device.id) });
-  return <Panel><div className="panel-header"><div><h2 className="panel-title">碳汇站概览</h2></div><Button variant="secondary" onClick={() => void overview.refetch()}>刷新</Button></div>
+  return <Panel className="gateway-runtime-panel"><div className="panel-header"><div><h2 className="panel-title">碳汇站概览</h2></div><Button variant="secondary" onClick={() => void overview.refetch()}>刷新</Button></div>
+    <RuntimeStatusCards deviceId={device.id} workspaceId={workspaceId} name={device.name} keys={stationStatusKeys}
+      snapshot={stationSnapshot(undefined,overview.data?.runtime)} loading={overview.isLoading}/>
     {overview.isLoading ? <StateView type="loading" title="正在读取概览" description="正在读取采样与通量状态。"/> : overview.error ? <StateView type="error" title="概览读取失败" description={formatApiError(overview.error).message}/> : <><div className="gateway-overview-kpis"><div><span>观测节点</span><strong>{overview.data?.nodes_count ?? 0}</strong></div><div><span>最近采样</span><strong>{formatDateTime(overview.data?.latest_sample_at)}</strong></div><div><span>最近通量</span><strong>{formatDateTime(overview.data?.latest_flux_at)}</strong></div></div><div className="carbon-node-grid">{overview.data?.nodes.map((node) => <div className="carbon-node-card" key={node.node_id}><strong>{node.name}</strong><Badge tone={node.status === "has_data" ? "success" : "neutral"}>{node.status === "has_data" ? "有近期数据" : "无近期数据"}</Badge><small>采样 {formatDateTime(node.latest_sample_at)}</small><small>通量 {formatDateTime(node.latest_flux_at)}</small></div>)}</div></>}
   </Panel>;
 }

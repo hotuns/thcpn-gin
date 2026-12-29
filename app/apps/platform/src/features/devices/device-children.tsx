@@ -9,7 +9,8 @@ import { Link } from "react-router-dom";
 import { api, formatApiError } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { Button, StateView } from "../../shared/ui";
-import { NodeVitals, useNodeRuntime } from "./node-vitals";
+import { stationNodeSnapshot, stationStatusKeys } from "@thcpn/api";
+import { useNodeRuntime } from "./node-vitals";
 
 export function DeviceChildren({
   workspaceId,
@@ -64,7 +65,7 @@ export function DeviceChildren({
       {nodes.map((node, index) => {
         const sequence = (lora ? (currentPage - 1) * 20 : 0) + index + 1;
         const nodeSN = lora ? node.node_sn : node.hardware_sn;
-        const runtimeView = lora?<RuntimeStatusCards compact deviceId={deviceId} workspaceId={workspaceId} name={node.name} sn={node.node_sn} keys={nodeStatusKeys} snapshot={nodeSnapshot(runtime.data?.items.find(item=>item.key===node.key))} loading={runtime.isFetching} error={runtime.error?formatApiError(runtime.error).message:undefined}/>:<NodeVitals item={runtime.data?.items.find(item => item.key === node.key)} loading={runtime.isLoading} error={runtime.isError}/>;
+        const runtimeView = lora?<RuntimeStatusCards compact deviceId={deviceId} workspaceId={workspaceId} name={node.name} sn={node.node_sn} keys={nodeStatusKeys} snapshot={nodeSnapshot(runtime.data?.items.find(item=>item.key===node.key))} loading={runtime.isFetching} error={runtime.error?formatApiError(runtime.error).message:undefined}/>:node.target.kind==="device"?<RuntimeStatusCards compact deviceId={node.target.device_id} workspaceId={workspaceId} name={node.name} keys={stationStatusKeys} snapshot={stationNodeSnapshot(runtime.data?.items.find(item=>item.key===node.key))} loading={runtime.isLoading} error={runtime.error?formatApiError(runtime.error).message:undefined}/>:null;
         return (
         <div key={node.key} className="child-device-row">
           <span className="child-device-sequence" aria-label={`序号 ${sequence}`}>{sequence}</span>

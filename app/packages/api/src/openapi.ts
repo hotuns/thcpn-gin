@@ -5587,6 +5587,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/{device_id}/runtime/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查询 THCPN 或碳汇设备的电压和信号历史
+         * @description 需要 telemetry.view_history 权限，遵循正式观测起点和组织历史窗口。按时间升序返回原始数值，单次最多读取 50000 条，超限请缩短范围。信号 99 表示未知。
+         */
+        get: operations["deviceRuntimeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{device_id}/telemetry": {
         parameters: {
             query?: never;
@@ -6817,6 +6840,29 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["acknowledgeAlertEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/devices/{device_id}/runtime/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查询 THCPN 或碳汇设备的电压和信号历史
+         * @description 系统管理员可查询全部观测阶段。按时间升序返回原始数值，单次最多读取 50000 条，超限请缩短范围。信号 99 表示未知。
+         */
+        get: operations["adminDeviceRuntimeHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8594,6 +8640,10 @@ export interface components {
             sampled_at?: string;
             /** @description Battery voltage in volts */
             battery?: number;
+            /** @description THCPN attribute timestamps by battery or signal */
+            sample_times?: {
+                [key: string]: string;
+            };
             /** @description LoRa RSSI in dBm; THCPN raw signal otherwise */
             rssi?: number;
             snr?: number;
@@ -10508,6 +10558,7 @@ export interface components {
                 battery?: string;
                 signal?: string;
                 network?: string;
+                sampled_at?: components["schemas"]["Timestamp"];
             };
         };
         /** @description WGS84 coordinates; supply both numbers or both null to clear. */
@@ -11601,6 +11652,9 @@ export interface components {
         };
         DatasetListResponse: {
             items: components["schemas"]["Dataset"][];
+        };
+        DeviceRuntimeHistory: {
+            points: components["schemas"]["TelemetryPoint"][];
         };
         TelemetryPoint: {
             ts: components["schemas"]["Timestamp"];
@@ -19629,6 +19683,33 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    deviceRuntimeHistory: {
+        parameters: {
+            query: {
+                metric: "battery" | "signal";
+                start_time: string;
+                end_time: string;
+            };
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 设备运行状态历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceRuntimeHistory"];
+                };
+            };
+        };
+    };
     queryDeviceTelemetry: {
         parameters: {
             query: {
@@ -21798,6 +21879,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertEvent"];
+                };
+            };
+        };
+    };
+    adminDeviceRuntimeHistory: {
+        parameters: {
+            query: {
+                metric: "battery" | "signal";
+                start_time: string;
+                end_time: string;
+            };
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 设备运行状态历史 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceRuntimeHistory"];
                 };
             };
         };

@@ -30,7 +30,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { FormInstance } from "antd";
 import { Typography } from "antd";
 import dayjs from "dayjs";
-import { Battery, GitBranch, Radio, Settings2, Trash2 } from "lucide-react";
+import { AdminRuntimeCards } from "./runtime-status";
+import { stationSnapshot, stationStatusKeys } from "@thcpn/api";
+import { GitBranch, Settings2, Trash2 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import {
   Alert,
@@ -961,7 +963,8 @@ function DeviceDetailPanel({
   const capabilities = Array.isArray(device.operation_features) ? device.operation_features.map(String) : [];
   const latestConfig = (configData?.latest_config ?? {}) as JsonRecord;
   const snapshot = (configData?.latest_snapshot ?? {}) as JsonRecord;
-  const attributeItems = Object.entries((attributes?.attributes ?? {}) as JsonRecord);
+  const sourceAttributes = (attributes?.attributes ?? {}) as JsonRecord;
+  const attributeItems = Object.entries(sourceAttributes).filter(([key])=>key!=="battery"&&key!=="signal");
   const sourceDevice = (attributes?.source_device ?? {}) as JsonRecord;
   const carbonRuntime = (carbonData?.runtime ?? {}) as JsonRecord;
   const nodeQueryClient = useQueryClient();
@@ -1054,6 +1057,9 @@ function DeviceDetailPanel({
       ]} />{!isCarbon && latestConfig.id && snapshot.external_config_id && String(latestConfig.id) !== String(snapshot.external_config_id) ? <Alert className="admin-config-warning" type="warning" showIcon title="源配置与平台快照不一致" description="源数据库配置已变化，平台数据流和绑定可能尚未同步。" /> : null}</> : null}
     </section>
   </div>;
+  const statusCards = <AdminRuntimeCards deviceId={String(device.id)} name={String(device.name)} keys={stationStatusKeys}
+    snapshot={stationSnapshot(sourceAttributes,isCarbon?carbonRuntime:undefined)}
+    loading={isCarbon?carbonLoading:attributesLoading}/>;
   const runtime = <div className="admin-device-detail-content">
     {!isCarbon && <>
     <section className="admin-detail-section">
@@ -1070,9 +1076,14 @@ function DeviceDetailPanel({
       ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="源设备不存在或当前不可读取" />}
     </section>
     <section className="admin-detail-section">
-      <div className="admin-detail-section-head"><div><h2>最新设备属性</h2><span>来自源数据库的电池、信号和扩展信息</span></div><Button onClick={() => onOpen("attributes")}>查看原始属性</Button></div>
+      <div className="admin-detail-section-head"><div><h2>设备运行状态</h2></div><Button onClick={() => onOpen("attributes")}>查看原始属性</Button></div>
       {inlineError(attributesError, "设备属性加载失败")}
-      {queryLoading({ loading: attributesLoading, data: attributes, error: attributesError }) ? <div className="admin-inline-loading">正在加载设备属性…</div> : attributeItems.length ? <div className="admin-attribute-grid">{attributeItems.map(([key, raw]) => { const item = raw as JsonRecord; const parsed = item.parsed_value ?? item.raw_value; const Icon = key === "battery" ? Battery : key === "signal" ? Radio : Settings2; return <div key={key}><Icon size={17} /><span>{key === "battery" ? "电池" : key === "signal" ? "信号" : key}</span><strong>{typeof parsed === "object" ? JSON.stringify(parsed) : value(parsed)}</strong><small>{date(item.sampled_at)}</small></div>; })}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无设备属性" />}
+      {statusCards}
+      {attributeItems.length>0 && <div className="admin-attribute-grid">{attributeItems.map(([key,raw])=>{
+        const item=raw as JsonRecord;
+        const parsed=item.parsed_value??item.raw_value;
+        return <div key={key}><Settings2 size={17}/><span>{key}</span><strong>{typeof parsed==="object"?JSON.stringify(parsed):value(parsed)}</strong><small>{date(item.sampled_at)}</small></div>;
+      })}</div>}
     </section>
     </>}
   </div>;
@@ -1080,13 +1091,12 @@ function DeviceDetailPanel({
     <section className="admin-detail-section">
       <div className="admin-detail-section-head"><div><h2>碳汇数据概览</h2><span>展示源库中当前设备的最新数据，不判断实时在线状态</span></div></div>
       {inlineError(carbonError, "碳汇数据加载失败")}
+      {statusCards}
       {queryLoading({ loading: carbonLoading, data: carbonData, error: carbonError }) ? <div className="admin-inline-loading">正在读取碳汇数据…</div> : carbonData ? <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 4 }} items={[
         { key: "external", label: "源设备 ID", children: value(carbonData.external_device_id) },
         { key: "nodes", label: "节点数量", children: `${value(carbonData.nodes_count, 0)} 个` },
         { key: "sample", label: "最新数据", children: date(carbonData.latest_sample_at) },
         { key: "flux", label: "最新通量", children: date(carbonData.latest_flux_at) },
-        { key: "battery", label: "电池", children: value(carbonRuntime.battery) },
-        { key: "signal", label: "信号", children: value(carbonRuntime.signal) },
         { key: "network", label: "网络", children: value(carbonRuntime.network) },
         { key: "refreshed", label: "读取时间", children: date(carbonData.refreshed_at) },
       ]} /> : null}
@@ -1103,7 +1113,7 @@ function DeviceDetailPanel({
   </div>;
   return <Card className="admin-device-detail">
     <Tabs className="admin-device-detail-tabs" activeKey={activeTab} onChange={setActiveTab} items={[
-    { key: "overview", label: "设备信息", children: <>{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<LoRaGatewayStatus deviceId={String(device.id)} name={String(device.name)} sn={value(device.external_key, "")}/>} {overview}{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<><LoRaWANGatewayDetailsEditor deviceId={String(device.id)}/><AdminReportedLocation deviceId={String(device.id)}/></>}{!isCamera&&device.source_family!=="lorawan_v2"&&!isCarbon&&runtime}</> },
+    { key: "overview", label: "设备信息", children: <>{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<LoRaGatewayStatus deviceId={String(device.id)} name={String(device.name)} sn={value(device.external_key, "")}/>} {isCarbon&&<section className="admin-detail-section"><div className="admin-detail-section-head"><div><h2>设备运行状态</h2></div></div>{inlineError(carbonError,"设备状态加载失败")}{statusCards}</section>}{overview}{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<><LoRaWANGatewayDetailsEditor deviceId={String(device.id)}/><AdminReportedLocation deviceId={String(device.id)}/></>}{!isCamera&&device.source_family!=="lorawan_v2"&&!isCarbon&&runtime}</> },
     { key: "installation", label: "安装档案", children: <AdminDeviceInstallation key={String(device.id)} device={device}/> },
     { key: "maintenance", label: "运维记录", destroyOnHidden: true, children: <DeviceOperations key={String(device.id)} deviceId={String(device.id)} /> },
     ...(device.device_type==="gateway" ? [{ key:"nodes",label:"节点管理",children:<AdminDeviceNodes device={device} onData={openData} onHistory={()=>setDetailParams({tab:"data",node:"",node_scope:"history"})} onConfig={(index,kind)=>setDetailParams({tab:"configuration",node_index:String(index),config_tab:kind??"sensor",node:`gateway:${device.id}:node:${index}`})} onTopology={device.source_family!=="lorawan_v2"?()=>onOpen("child"):undefined}/> }] : []),

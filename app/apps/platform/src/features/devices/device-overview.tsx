@@ -1,7 +1,8 @@
 import { usePolicyLimit } from "../../shared/config/system-policy";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, formatApiError, type Device } from "@thcpn/api";
+import { RuntimeStatusCards } from "./runtime-status";
+import { api, formatApiError, stationSnapshot, stationStatusKeys, type Device } from "@thcpn/api";
 import { workspaceQueryKey } from "@thcpn/workspace";
 import { Button, Panel, StateView } from "../../shared/ui";
 import { RecentDeviceImages } from "./device-media";
@@ -11,9 +12,28 @@ import { CarbonDeviceOverview } from "./carbon-device-page";
 import { isCameraDevice } from "./device-model";
 
 export function DeviceOverview(props: { device: Device; workspaceId: string; onOpenData: () => void }) {
-  if (props.device.device_type === "gateway") return <GatewayOverview device={props.device} workspaceId={props.workspaceId}/>;
-  if (props.device.device_type === "carbon_sink") return <CarbonDeviceOverview device={props.device}/>;
-  return <StandardDeviceOverview {...props}/>;
+  const {device,workspaceId}=props;
+  if (device.device_type === "carbon_sink") return <CarbonDeviceOverview device={device} workspaceId={workspaceId}/>;
+  return <>
+    {device.source_family==="thcpn" && !isCameraDevice(device) && <StationStatus device={device} workspaceId={workspaceId}/>}
+    {device.device_type==="gateway"?<GatewayOverview device={device} workspaceId={workspaceId}/>:<StandardDeviceOverview {...props}/>}
+  </>;
+}
+
+function StationStatus({device,workspaceId}:{device:Device;workspaceId:string}){
+  const latest=useQuery({
+    queryKey:workspaceQueryKey(workspaceId,"device",device.id,"latest-attributes"),
+    queryFn:()=>api.devices.latestAttributes(device.id),
+    refetchOnWindowFocus:false
+  });
+  return <Panel className="gateway-runtime-panel section-gap">
+    <div className="panel-header"><h2 className="panel-title">设备运行状态</h2>
+      <Button variant="secondary" disabled={latest.isFetching} onClick={()=>void latest.refetch()}>刷新</Button>
+    </div>
+    <RuntimeStatusCards deviceId={device.id} workspaceId={workspaceId} name={device.name} keys={stationStatusKeys}
+      snapshot={stationSnapshot(latest.data?.attributes)} loading={latest.isLoading}
+      error={latest.error?formatApiError(latest.error).message:undefined}/>
+  </Panel>;
 }
 
 function StandardDeviceOverview({

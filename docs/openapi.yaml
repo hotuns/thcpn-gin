@@ -6158,6 +6158,26 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /api/v1/devices/{device_id}/runtime/history:
+    parameters:
+      - $ref: "#/components/parameters/DeviceID"
+    get:
+      tags: [Telemetry]
+      operationId: deviceRuntimeHistory
+      summary: 查询 THCPN 或碳汇设备的电压和信号历史
+      description: 需要 telemetry.view_history 权限，遵循正式观测起点和组织历史窗口。按时间升序返回原始数值，单次最多读取 50000 条，超限请缩短范围。信号 99 表示未知。
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: metric, in: query, required: true, schema: { type: string, enum: [battery, signal] } }
+        - { name: start_time, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: end_time, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: 设备运行状态历史
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceRuntimeHistory" }
   /api/v1/devices/{device_id}/telemetry:
     parameters:
       - $ref: "#/components/parameters/DeviceID"
@@ -8139,6 +8159,26 @@ paths:
       security: [{ bearerAuth: [] }, { devUserHeader: [] }]
       responses:
         "200": { description: Alert acknowledged, content: { application/json: { schema: { $ref: "#/components/schemas/AlertEvent" } } } }
+  /api/v1/admin/devices/{device_id}/runtime/history:
+    parameters:
+      - $ref: "#/components/parameters/DeviceID"
+    get:
+      tags: [Telemetry]
+      operationId: adminDeviceRuntimeHistory
+      summary: 查询 THCPN 或碳汇设备的电压和信号历史
+      description: 系统管理员可查询全部观测阶段。按时间升序返回原始数值，单次最多读取 50000 条，超限请缩短范围。信号 99 表示未知。
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: metric, in: query, required: true, schema: { type: string, enum: [battery, signal] } }
+        - { name: start_time, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: end_time, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: 设备运行状态历史
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceRuntimeHistory" }
   /api/v1/admin/devices/{device_id}/telemetry:
     parameters:
       - $ref: "#/components/parameters/AdminDataPhase"
@@ -10100,6 +10140,7 @@ components:
         key: { type: string }
         sampled_at: { type: string, format: date-time }
         battery: { type: number, description: Battery voltage in volts }
+        sample_times: {type: object, additionalProperties: {type: string, format: date-time}, description: THCPN attribute timestamps by battery or signal}
         rssi: { type: number, description: LoRa RSSI in dBm; THCPN raw signal otherwise }
         snr: { type: number }
         error: { type: string }
@@ -13017,6 +13058,7 @@ components:
             battery: {type: string}
             signal: {type: string}
             network: {type: string}
+            sampled_at: { $ref: "#/components/schemas/Timestamp" }
     NodeLocation:
       type: object
       required: [latitude, longitude]
@@ -14762,6 +14804,13 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Dataset"
+    DeviceRuntimeHistory:
+      type: object
+      required: [points]
+      properties:
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/TelemetryPoint" }
     TelemetryPoint:
       type: object
       required:

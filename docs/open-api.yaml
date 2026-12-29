@@ -1308,6 +1308,8 @@ components:
               type: string
             network:
               type: string
+            sampled_at:
+              $ref: '#/components/schemas/Timestamp'
     CarbonNodeStatus:
       type: object
       required:

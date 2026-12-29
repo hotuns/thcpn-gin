@@ -28,16 +28,17 @@ type CarbonDevice struct {
 	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
 }
 type CarbonDeviceInformation struct {
-	ICCID           string `json:"iccid,omitempty"`
-	Latitude        string `json:"latitude,omitempty"`
-	Longitude       string `json:"longitude,omitempty"`
-	Altitude        string `json:"altitude,omitempty"`
-	Battery         string `json:"battery,omitempty"`
-	Signal          string `json:"signal,omitempty"`
-	Network         string `json:"network,omitempty"`
-	Avatar          string `json:"avatar,omitempty"`
-	CurrentFirmware string `json:"current_firmware_version,omitempty"`
-	Address         string `json:"address,omitempty"`
+	SampledAt       *time.Time `json:"-"`
+	ICCID           string     `json:"iccid,omitempty"`
+	Latitude        string     `json:"latitude,omitempty"`
+	Longitude       string     `json:"longitude,omitempty"`
+	Altitude        string     `json:"altitude,omitempty"`
+	Battery         string     `json:"battery,omitempty"`
+	Signal          string     `json:"signal,omitempty"`
+	Network         string     `json:"network,omitempty"`
+	Avatar          string     `json:"avatar,omitempty"`
+	CurrentFirmware string     `json:"current_firmware_version,omitempty"`
+	Address         string     `json:"address,omitempty"`
 }
 type CarbonDeviceSyncResult struct {
 	created        bool
@@ -374,13 +375,14 @@ func readCarbonDevice(ctx context.Context, db *sql.DB, externalID int64) (Carbon
 	return item, nil
 }
 func readCarbonDeviceInformation(ctx context.Context, db *sql.DB, externalID int64) (*CarbonDeviceInformation, error) {
-	row := db.QueryRowContext(ctx, "SELECT CAST(iccid AS CHAR), CAST(latitude AS CHAR), CAST(longitude AS CHAR), CAST(altitude AS CHAR), CAST(battery AS CHAR), CAST(`signal` AS CHAR), CAST(network AS CHAR), CAST(avatar AS CHAR), CAST(current_firmware_version AS CHAR), CAST(address AS CHAR) FROM device_informations WHERE device_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1", externalID)
+	row := db.QueryRowContext(ctx, "SELECT CAST(iccid AS CHAR), CAST(latitude AS CHAR), CAST(longitude AS CHAR), CAST(altitude AS CHAR), CAST(battery AS CHAR), CAST(`signal` AS CHAR), CAST(network AS CHAR), CAST(avatar AS CHAR), CAST(current_firmware_version AS CHAR), CAST(address AS CHAR), created_at FROM device_informations WHERE device_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1", externalID)
+	var sampled sql.NullTime
 	var values [10]sql.NullString
 	args := make([]any, len(values))
 	for index := range values {
 		args[index] = &values[index]
 	}
-	if err := row.Scan(args...); err != nil {
+	if err := row.Scan(append(args, &sampled)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -392,7 +394,12 @@ func readCarbonDeviceInformation(ctx context.Context, db *sql.DB, externalID int
 		}
 		return ""
 	}
-	return &CarbonDeviceInformation{ICCID: value(0), Latitude: value(1), Longitude: value(2), Altitude: value(3), Battery: value(4), Signal: value(5), Network: value(6), Avatar: value(7), CurrentFirmware: value(8), Address: value(9)}, nil
+	var at *time.Time
+	if sampled.Valid && !sampled.Time.IsZero() {
+		v := sampled.Time.UTC()
+		at = &v
+	}
+	return &CarbonDeviceInformation{SampledAt: at, ICCID: value(0), Latitude: value(1), Longitude: value(2), Altitude: value(3), Battery: value(4), Signal: value(5), Network: value(6), Avatar: value(7), CurrentFirmware: value(8), Address: value(9)}, nil
 }
 
 type carbonDeviceScanner interface{ Scan(...any) error }
