@@ -86,7 +86,7 @@ import { AdminDeviceInstallation, AdminDeviceNodes } from "./admin-device-instal
 import { DeviceOperations, ReturnToStock } from "./admin-device-operations";
 import { AdminDeviceCarbon } from "./admin-device-carbon";
 import { AdminDeviceCamera } from "./admin-device-camera";
-import { AdminSamplingEditor } from "./admin-sampling-editor";
+import { StationSections } from "./device-config-sections";
 import { AdminExportsPage } from "./admin-exports";
 import { adminEdition } from "./edition";
 
@@ -187,6 +187,7 @@ export function AdminDevicesPage() {
   });
   const [selected, setSelected] = useState<JsonRecord | null>(null);
   const [mode, setMode] = useState<Mode>(null);
+  const [configPart,setConfigPart]=useState("sensors");
   const sourceQuery = useQuery({
     queryKey: ["admin", "sources", "device-create"],
     queryFn: api.admin.sources,
@@ -458,7 +459,14 @@ export function AdminDevicesPage() {
       if (mode === "config") {
         const thcpn = selected?.source_family === "thcpn";
         // Advanced JSON fields may never have mounted while editing visually.
-        const config: DeviceConfigFields = thcpn ? form.getFieldsValue(true) : fields;
+        const draft: DeviceConfigFields = thcpn ? form.getFieldsValue(true) : fields;
+        // Visual editors can reserialize other sections. Keep the loaded values for those.
+        const config = configPart === "full" ? draft : configFieldsFromDetail(detail as JsonRecord);
+        if (configPart !== "full") {
+          const key = configPart === "images" ? "image_json" : configPart === "control" ? "control_json" : "data_json";
+          config[key] = draft[key];
+          config.expected_config_id = draft.expected_config_id;
+        }
         const drafts: ChannelDraft[] = thcpn ? form.getFieldValue("platform_images") ?? [] : [];
         const positions: PositionDraft[] = thcpn ? form.getFieldValue("platform_positions") ?? [] : [];
         const observations: JsonRecord[] = thcpn ? form.getFieldValue("platform_observations") ?? [] : [];
@@ -698,9 +706,9 @@ export function AdminDevicesPage() {
     <>
       {firmwareDevice ? <DeviceFirmwareDialog key={String(firmwareDevice.id)} deviceId={String(firmwareDevice.id)} deviceName={value(firmwareDevice.name)} assetNo={value(firmwareDevice.asset_no)} onClose={() => setFirmwareDevice(null)} /> : null}
       {configResult ? <ConfigApplyResult result={configResult} onClose={() => setConfigResult(null)} /> : null}
-      <Drawer title={drawerTitle(mode, selected)} open={Boolean(mode)} onClose={close} size={mode === "config" ? 1180 : 620} footer={<Space orientation="vertical" style={{ width: "100%" }}>{feedback && <Alert role="alert" type="error" showIcon title={feedback} />}{mode === "attributes" ? <Button onClick={close}>关闭</Button> : <Space><Button onClick={close}>取消</Button><Button type="primary" danger={mode === "config"} loading={busy} onClick={() => void (mode === "create-device" && createdSourceDevice?.sync_error ? retryCreatedSourceDevice() : submit())}>{mode === "create-device" && createdSourceDevice?.sync_error ? (createdSourceDevice.source_kind === "lorawan_v2" ? "重试默认配置" : "重试同步") : mode === "create-device" ? "创建设备" : "保存"}</Button></Space>}</Space>}>
+      <Drawer title={mode==="config"&&configPart!=="full" ? `编辑${configPart==="images"?"图片配置":configPart==="control"?"控制计划":"传感器配置"} · ${selected?.name??""}` : drawerTitle(mode, selected)} open={Boolean(mode)} onClose={close} size={mode === "config" ? 1180 : 620} footer={<Space orientation="vertical" style={{ width: "100%" }}>{feedback && <Alert role="alert" type="error" showIcon title={feedback} />}{mode === "attributes" ? <Button onClick={close}>关闭</Button> : <Space><Button onClick={close}>取消</Button><Button type="primary" danger={mode === "config"} disabled={mode==="config"&&(!detail||configConflict)} loading={busy} onClick={() => void (mode === "create-device" && createdSourceDevice?.sync_error ? retryCreatedSourceDevice() : submit())}>{mode === "create-device" && createdSourceDevice?.sync_error ? (createdSourceDevice.source_kind === "lorawan_v2" ? "重试默认配置" : "重试同步") : mode === "create-device" ? "创建设备" : "保存"}</Button></Space>}</Space>}>
         {mode === "config" && configConflict ? <Alert className="config-conflict-alert" type="warning" showIcon title="配置未保存，已保留当前草稿" description="可先复制草稿，再重新加载设备配置和平台资料。" action={<Space orientation="vertical"><Button size="small" onClick={() => void navigator.clipboard.writeText(JSON.stringify(parseDeviceConfig(form.getFieldsValue(true) as DeviceConfigFields), null, 2))}>复制草稿</Button><Button size="small" type="primary" onClick={() => { setConfigConflict(false); void loadDetail("config", selected); }}>重新加载</Button></Space>} /> : null}
-        <Form form={form} layout="vertical" disabled={busy || Boolean(createdSourceDevice?.sync_error)}>{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>
+        <Form form={form} layout="vertical" disabled={busy || Boolean(createdSourceDevice?.sync_error)}>{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm configPart={configPart} mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>
         {mode === "create-device" && createdSourceDevice?.sync_error ? <Alert type="warning" showIcon title={createdSourceDevice.source_kind === "lorawan_v2" ? "网关已创建，默认配置写入失败" : "源库设备已创建，但平台同步失败"} description={<div>SN {value(createdSourceDevice.sn)}<br />{value(createdSourceDevice.sync_error)}</div>} /> : null}
         <StructuredDetail mode={mode} detail={detail} busy={busy} onRemove={(childId) => selected && void removeChild(value(selected.id, ""), childId)} />
         {mode === "config" && detail ? <ConfigContext detail={detail as JsonRecord} /> : null}
@@ -728,7 +736,7 @@ export function AdminDevicesPage() {
     if (!device) return <StateView type="empty" title="设备不存在" description="该设备可能已被删除或尚未同步。" action={returnButton} />;
     const isCamera = categoryOf(device) === "camera";
     const refreshDetail = () => void Promise.all([query.refetch(),queryClient.invalidateQueries({predicate:query=>query.queryKey.includes("admin")&&query.queryKey.includes(deviceId)})]);
-    return <><PageHeader eyebrow="System / devices / detail" title={value(device.name, "未命名设备")} description={`${value(device.asset_no)} · ${deviceModelLabel(device)}`} actions={<Space>{returnButton}<Button loading={query.isFetching} onClick={refreshDetail}>刷新</Button></Space>} />{feedback && <div className="admin-feedback section-gap">{feedback}</div>}<DeviceDetailPanel key={String(device.id)} device={device} isCamera={isCamera} isCarbon={isCarbonDetail} carbonData={detailCarbonQuery.data as unknown as JsonRecord | undefined} carbonLoading={detailCarbonQuery.isLoading} carbonError={detailCarbonQuery.error} attributes={detailAttributesQuery.data as unknown as JsonRecord | undefined} attributesLoading={detailAttributesQuery.isLoading} attributesError={detailAttributesQuery.error} lifecycleData={detailLifecycleQuery.data as JsonRecord | undefined} lifecycleLoading={detailLifecycleQuery.isLoading} lifecycleError={detailLifecycleQuery.error} configData={detailConfigQuery.data as JsonRecord | undefined} configLoading={detailConfigQuery.isLoading} configError={detailConfigQuery.error} returnListPath={returnListPath} onOpen={(next) => open(next, device)} onUnassign={() => void unassign(device)} />{managementOverlays}</>;
+    return <><PageHeader eyebrow="System / devices / detail" title={value(device.name, "未命名设备")} description={`${value(device.asset_no)} · ${deviceModelLabel(device)}`} actions={<Space>{returnButton}<Button loading={query.isFetching} onClick={refreshDetail}>刷新</Button></Space>} />{feedback && <div className="admin-feedback section-gap">{feedback}</div>}<DeviceDetailPanel key={String(device.id)} device={device} isCamera={isCamera} isCarbon={isCarbonDetail} carbonData={detailCarbonQuery.data as unknown as JsonRecord | undefined} carbonLoading={detailCarbonQuery.isLoading} carbonError={detailCarbonQuery.error} attributes={detailAttributesQuery.data as unknown as JsonRecord | undefined} attributesLoading={detailAttributesQuery.isLoading} attributesError={detailAttributesQuery.error} lifecycleData={detailLifecycleQuery.data as JsonRecord | undefined} lifecycleLoading={detailLifecycleQuery.isLoading} lifecycleError={detailLifecycleQuery.error} configData={detailConfigQuery.data as JsonRecord | undefined} configLoading={detailConfigQuery.isLoading} configError={detailConfigQuery.error} returnListPath={returnListPath} onOpen={(next,part) => {setConfigPart(part??"sensors");open(next, device);}} onUnassign={() => void unassign(device)} />{managementOverlays}</>;
   }
 
   const filters = [
@@ -949,11 +957,11 @@ function DeviceDetailPanel({
   configLoading: boolean;
   configError: unknown;
   returnListPath: string;
-  onOpen: (mode: Exclude<Mode, null>) => void;
+  onOpen: (mode: Exclude<Mode, null>, part?:string) => void;
   onUnassign: () => void;
 }) {
   const [detailParams,setDetailParams]=useSearchParams();
-  const activeTab=detailParams.get("tab")||"overview";
+  const activeTab=detailParams.get("tab")||"data";
   const dataNodeKey=detailParams.get("node")||"";
   const setActiveTab=(tab:string)=>setDetailParams(previous=>{const next=new URLSearchParams(previous);next.set("tab",tab);return next;},{replace:true});
   const setDataNodeKey=(node:string)=>setDetailParams(previous=>{const next=new URLSearchParams(previous);next.set("node",node);return next;},{replace:true});
@@ -1042,19 +1050,20 @@ function DeviceDetailPanel({
     <DeviceAbilities device={device} onEdit={()=>onOpen("capabilities")}/>
   </div>;
   const configuration = <div className="admin-device-detail-content">
-    {!isCamera&&<AdminSamplingEditor deviceId={String(device.id)} carbon={isCarbon}/>}
     <section className="admin-detail-section">
-      <div className="admin-detail-section-head"><div><h2>{isCarbon ? "碳汇设备配置" : "THCPN 配置"}</h2><span>{isCarbon ? "Carbon 源库最新配置" : "源库最新配置与平台同步快照"}</span></div><Button type="primary" onClick={() => onOpen("config")}>编辑完整配置</Button></div>
+      <div className="admin-detail-section-head"><div><h2>{isCarbon ? "碳汇站配置" : "THCPN 配置"}</h2><span>显示源端已保存的配置，实际生效以设备回报为准。</span></div><Button onClick={() => onOpen("config", "full")}>编辑完整配置</Button></div>
       {inlineError(configError, "设备配置加载失败")}
       {queryLoading({ loading: configLoading, data: configData, error: configError }) ? <div className="admin-inline-loading">正在加载配置…</div> : configData ? <><Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 4 }} items={[
         { key: "external", label: "外部设备 ID", children: value(configData.external_device_id) },
         { key: "version", label: "配置版本", children: value(latestConfig.version, latestConfig.id) },
         { key: "sourceTime", label: "源库更新时间", children: date(latestConfig.updated_at ?? latestConfig.created_at) },
         ...(!isCarbon ? [{ key: "syncTime", label: "平台同步时间", children: date(snapshot.synced_at) }] : []),
-        { key: "dataCount", label: "数据指标", children: `${Array.isArray(latestConfig.data_json) ? latestConfig.data_json.length : 0} 项` },
+        { key: "dataCount", label: "采集项", children: `${Array.isArray(latestConfig.data_json) ? latestConfig.data_json.length : 0} 项` },
         { key: "imageCount", label: "图片类型", children: `${Array.isArray(latestConfig.image_json) ? latestConfig.image_json.length : 0} 项` },
         { key: "sampling", label: "采集策略", span: 2, children: describeSamplingControl(latestConfig.control_json) },
-      ]} />{!isCarbon && latestConfig.id && snapshot.external_config_id && String(latestConfig.id) !== String(snapshot.external_config_id) ? <Alert className="admin-config-warning" type="warning" showIcon title="源配置与平台快照不一致" description="源数据库配置已变化，平台数据流和绑定可能尚未同步。" /> : null}</> : null}
+      ]} />{!isCarbon && latestConfig.id && snapshot.external_config_id && String(latestConfig.id) !== String(snapshot.external_config_id) ? <Alert className="admin-config-warning" type="warning" showIcon title="源配置与平台快照不一致" description="源数据库配置已变化，平台数据流和绑定可能尚未同步。" /> : null}
+        <StationSections id={String(device.id)} carbon={isCarbon} detail={configData} onEdit={part=>onOpen("config",part)}/>
+      </> : null}
     </section>
   </div>;
   const statusCards = <AdminRuntimeCards deviceId={String(device.id)} name={String(device.name)} keys={stationStatusKeys}
@@ -1113,12 +1122,12 @@ function DeviceDetailPanel({
   </div>;
   return <Card className="admin-device-detail">
     <Tabs className="admin-device-detail-tabs" activeKey={activeTab} onChange={setActiveTab} items={[
+    { key: "data", destroyOnHidden:isCamera, label: isCamera?"视频预览":"数据查看", children: isCamera?<AdminDeviceCamera deviceId={String(device.id)} onEdit={()=>onOpen("camera-edit")}/>:isCarbon?<AdminDeviceCarbon deviceId={String(device.id)} onExport={()=>setActiveTab("exports")}/>:<AdminDeviceData device={device} nodeKey={dataNodeKey} onNodeChange={setDataNodeKey} onExport={()=>setActiveTab("exports")}/> },
     { key: "overview", label: "设备信息", children: <>{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<LoRaGatewayStatus deviceId={String(device.id)} name={String(device.name)} sn={value(device.external_key, "")}/>} {isCarbon&&<section className="admin-detail-section"><div className="admin-detail-section-head"><div><h2>设备运行状态</h2></div></div>{inlineError(carbonError,"设备状态加载失败")}{statusCards}</section>}{overview}{device.source_family==="lorawan_v2"&&device.device_type==="gateway"&&<><LoRaWANGatewayDetailsEditor deviceId={String(device.id)}/><AdminReportedLocation deviceId={String(device.id)}/></>}{!isCamera&&device.source_family!=="lorawan_v2"&&!isCarbon&&runtime}</> },
     { key: "installation", label: "安装档案", children: <AdminDeviceInstallation key={String(device.id)} device={device}/> },
     { key: "maintenance", label: "运维记录", destroyOnHidden: true, children: <DeviceOperations key={String(device.id)} deviceId={String(device.id)} /> },
     ...(device.device_type==="gateway" ? [{ key:"nodes",label:"节点管理",children:<AdminDeviceNodes device={device} onData={openData} onHistory={()=>setDetailParams({tab:"data",node:"",node_scope:"history"})} onConfig={(index,kind)=>setDetailParams({tab:"configuration",node_index:String(index),config_tab:kind??"sensor",node:`gateway:${device.id}:node:${index}`})} onTopology={device.source_family!=="lorawan_v2"?()=>onOpen("child"):undefined}/> }] : []),
     ...(isCarbon ? [{key:"carbon",label:"节点与状态",children:carbonManagement}] : []),
-    { key: "data", destroyOnHidden:isCamera, label: isCamera?"视频预览":"数据查看", children: isCamera?<AdminDeviceCamera deviceId={String(device.id)} onEdit={()=>onOpen("camera-edit")}/>:isCarbon?<AdminDeviceCarbon deviceId={String(device.id)} onExport={()=>setActiveTab("exports")}/>:<AdminDeviceData device={device} nodeKey={dataNodeKey} onNodeChange={setDataNodeKey} onExport={()=>setActiveTab("exports")}/> },
     {key:"images",label:"图片通道",children:<ImageChannels key={String(device.id)} device={device as unknown as import("@thcpn/api").Device}/>},
     {key:"configuration",label:"设备配置",children:<>{deviceControls}{device.source_family==="lorawan_v2"?<LoRaWANV2ConfigPanel deviceId={String(device.id)}/>:!isCamera?configuration:null}</>},
     ...(!isCamera?[{ key:"exports", label:"下载任务", children:<AdminExportsPage device={device}/> }]:[]),
@@ -1161,6 +1170,7 @@ function ClaimCredentialSection({ device, date }: { device: JsonRecord; date: (i
 }
 
 function DeviceForm({
+  configPart,
   mode,
   form,
   devices,
@@ -1178,6 +1188,7 @@ function DeviceForm({
   onGetEarliestData: () => void;
   earliestLoading: boolean;
   earliestFeedback: string;
+  configPart:string;
 }) {
   const current = devices.find(item => item.id === deviceId);
   const configVersion = Form.useWatch("expected_config_id", { form, preserve: true });
@@ -1430,15 +1441,15 @@ function DeviceForm({
           title="设备配置编辑"
           description="仅修改指标资料、相机名称、说明、型号、观测位置或影像类型时，不生成新设备配置。"
         />
-        <ConfigCopyPicker key={deviceId} targetDeviceId={deviceId} configKind="设备完整配置"
+        {configPart==="full" && <ConfigCopyPicker key={deviceId} targetDeviceId={deviceId} configKind="设备完整配置"
           disabled={busy || !(Number(configVersion) > 0)}
           read={async source => {
             const detail = await api.admin.deviceConfig(String(source.id));
             const draft = copiedDeviceConfigFields(detail);
             return { draft, summary: `源端配置版本 ${String((detail.latest_config as JsonRecord).id)} · 数据、图片和控制配置`, preview: JSON.stringify({ data_json: JSON.parse(draft.data_json), image_json: JSON.parse(draft.image_json), control_json: JSON.parse(draft.control_json) }, null, 2) };
           }}
-          onCopy={draft => form.setFieldsValue({ ...draft, platform_positions: [], platform_observations: [], platform_images: [] })} />
-        <DeviceConfigEditor sourceFamily={String(devices.find(device => device.id === deviceId)?.source_family ?? "")} deviceId={deviceId} form={form} />
+          onCopy={draft => form.setFieldsValue({ ...draft, platform_positions: [], platform_observations: [], platform_images: [] })} />}
+        <DeviceConfigEditor key={deviceId+configPart} initialPart={configPart==="full"?undefined:configPart} sourceFamily={String(devices.find(device => device.id === deviceId)?.source_family ?? "")} deviceId={deviceId} form={form} />
       </>
     );
   if (mode === "camera") return <><Form.Item name="name" label="视频站名称" rules={[{ required: true }]}><Input /></Form.Item><CameraCreateFields form={form} /></>;

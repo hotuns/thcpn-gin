@@ -17,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const ConfigHistorySize = 10
+
 type DeviceConfig struct {
 	ID          int64           `json:"id"`
 	DeviceID    int64           `json:"device_id"`

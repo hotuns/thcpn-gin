@@ -4,7 +4,7 @@ import type { FormInstance } from "antd";
 import { validateConfigField, type DeviceConfigFields } from "@thcpn/api";
 import { carbonControlFields, isCarbonObject, parseCarbonConfigContent, validateCarbonConfig } from "./carbon-config-model";
 
-export function CarbonConfigEditor({ form }: { form: FormInstance<DeviceConfigFields> }) {
+export function CarbonConfigEditor({ form,initialPart }: { initialPart?:string;form: FormInstance<DeviceConfigFields> }) {
   const data = Form.useWatch("data_json", { form, preserve: true }) ?? "[]";
   const image = Form.useWatch("image_json", { form, preserve: true }) ?? "[]";
   const control = Form.useWatch("control_json", { form, preserve: true }) ?? "{}";
@@ -20,7 +20,7 @@ export function CarbonConfigEditor({ form }: { form: FormInstance<DeviceConfigFi
     <Alert type="info" showIcon title="Carbon 原生配置"
       description="采集项使用 sensor_id、hardware_interface_type/channel 和 software_interface_type。直接编辑原生 JSON，保留协议参数、未知字段和空的控制计划。" />
     {parsed.errors.length ? <Alert type="error" showIcon title="请修正 Carbon 配置" description={parsed.errors.join("；")} style={{ marginBlock: 12 }} /> : null}
-    <Tabs items={[
+    <Tabs tabBarStyle={initialPart?{display:"none"}:undefined} defaultActiveKey={initialPart==="images"?"image":initialPart==="control"?"control":"data"} items={[
       { key: "data", label: `采集配置 ${sensors.length}`, forceRender: true, children: <>
         <Table size="small" pagination={false} rowKey={sensor => `${String(sensor.sensor_id)}-${sensors.indexOf(sensor)}`} dataSource={sensors} scroll={{ x: 650 }} columns={[
           { title: "传感器 ID", dataIndex: "sensor_id", width: 110 },

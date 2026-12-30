@@ -1,4 +1,6 @@
-import { Switch } from "antd";
+import { Switch, Empty, Spin, Descriptions, Drawer } from "antd";
+import { ConfigActions, ConfigJSON } from "./device-config-sections";
+import { opsTime } from "./admin-device-ops-model";
 import { nodeOptionLabel } from "@thcpn/api";
 import { LoRaGatewayStatus } from "./lorawan-gateway-status";
 import { confirmManualSync } from "./manual-sync-confirm";
@@ -33,7 +35,7 @@ import { api, formatApiError, type JsonRecord } from "@thcpn/api";
 import { StateView } from "@thcpn/ui";
 import { AdminNodeNameEditor as NodeNameEditor } from "./node-name-editor";
 import { LoRaWANV2GatewayConfigCopy, LoRaWANV2SensorConfigCopy, LoRaWANV2TimeConfigCopy } from "./lorawan-v2-config-copy";
-import { configurationHistory } from "./lorawan-v2-config-copy-model";
+import { configurationHistory, latestGatewayConfiguration } from "./lorawan-v2-config-copy-model";
 export { configurationHistory } from "./lorawan-v2-config-copy-model";
 
 const text = (input: unknown, fallback = "—") =>
@@ -72,6 +74,50 @@ const managementLabel: Record<string, { label: string; color: string }> = {
 
 
 
+function VersionHistory({deviceId,kind,node,columns}:{
+  deviceId:string;kind:"gateway"|"sensor";node:number;columns:import("antd").TableColumnsType<JsonRecord>
+}){
+  const [page,setPage]=useState(1);
+  const history=useQuery({
+    queryKey:["admin",deviceId,"source-history",kind,kind==="sensor"?node:0,page],
+    queryFn:()=>api.admin.deviceSourceConfig(deviceId,kind,{page,page_size:10,...(kind==="sensor"?{node_index:node}:{})}),
+    refetchOnWindowFocus:false,
+  });
+  const rows=list(history.data);
+  const total=Number(history.data?.total);
+  return <Space orientation="vertical" style={{width:"100%"}}>
+    {history.error?<Alert type="error" message={formatApiError(history.error).message} action={<Button onClick={()=>void history.refetch()}>重试</Button>}/>:
+      <Table rowKey={item=>text(item.id)} size="small" loading={history.isFetching} dataSource={rows}
+        columns={columns} pagination={false} scroll={{x:660}}/>}
+    <Space>
+      <Button disabled={page===1||history.isFetching} onClick={()=>setPage(page-1)}>上一页</Button>
+      第 {page} 页
+      <Button disabled={history.isFetching||rows.length<10||page*10>=total} onClick={()=>setPage(page+1)}>下一页</Button>
+    </Space>
+  </Space>;
+}
+
+function SchedulePicker({content,onChange}:{content:string;onChange:(content:string)=>void}){
+  const parsed=parseNodeTimeSchedule(content);
+  if(!parsed.valid&&content.trim())return null;
+  const minutes=parsed.valid?parsed.minutes:[0];
+  const hours=parsed.valid?parsed.hours:Array.from({length:24},(_,i)=>i);
+  const field=(label:string,values:number[],max:number,update:(value:string)=>void)=>
+    <div style={{flex:"1 1 200px"}}>{label}
+      <Select mode="multiple" style={{width:"100%"}} maxTagCount={3} aria-label={label}
+        options={[{value:-1,label:"全部"},...Array.from({length:max},(_,value)=>({value,label:String(value)}))]}
+        value={values.length===max?[-1]:values} onChange={(all:number[])=>{
+          const selected=all.filter(v=>v>=0).sort((a,b)=>a-b);
+          if (!all.length) return; // Require an explicit 全部 selection to broaden the schedule.
+          update(all.at(-1)===-1||selected.length===max?"*":selected.join(","));
+        }}/>
+    </div>;
+  return <div style={{display:"flex",flexWrap:"wrap",gap:12,marginBottom:12}}>
+    {field("分钟",minutes,60,v=>onChange(v+" "+(hours.length===24?"*":hours.join(","))))}
+    {field("小时",hours,24,v=>onChange((minutes.length===60?"*":minutes.join(","))+" "+v))}
+  </div>;
+}
+
 export function LoRaWANV2ConfigPanel({ deviceId }: { deviceId: string }) {
   return <LoRaWANV2ConfigContent key={deviceId} deviceId={deviceId} />;
 }
@@ -98,6 +144,8 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
     }
   }, [nodes.data, node]);
 
+  const [editor,setEditor]=useState("");
+  const [baseGateway,setBaseGateway]=useState("");
   const [gatewayJSON, setGatewayJSON] = useState("{}");
 
   const [sensorJSON, setSensorJSON] = useState("[]");
@@ -143,22 +191,6 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
     queryKey: ["admin", deviceId, "gateway-configs"],
     queryFn: () =>
       api.admin.deviceSourceConfig(deviceId, "gateway", {
-        page: 1,
-        page_size: 50,
-      }),
-  });
-  const sensors = useQuery({
-    queryKey: ["admin", deviceId, node, "sensor-configs"],
-    enabled: Boolean(
-      nodes.data?.items.some(
-        (item) =>
-          item.target.kind === "gateway_node" &&
-          item.target.node_index === node,
-      ),
-    ),
-    queryFn: () =>
-      api.admin.deviceSourceConfig(deviceId, "sensor", {
-        node_index: node,
         page: 1,
         page_size: 50,
       }),
@@ -210,7 +242,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
     [templates.data],
   );
   const failure =
-    nodes.error ?? gateways.error ?? sensors.error ?? latest.error;
+    nodes.error ?? gateways.error ?? latest.error;
   const [needsRecovery, setNeedsRecovery] = useState(false);
   useEffect(() => {
     if (!latest.data || sensorDirty || (positionDrafts.length && loadedSensorConfig?.node === node)) return;
@@ -252,8 +284,8 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       await Promise.all([
         nodes.refetch(),
         gateways.refetch(),
-        sensors.refetch(),
-        latest.refetch(),
+        queryClient.invalidateQueries({queryKey:["admin",deviceId,"source-history"]}),
+        ...(nodes.data?.items.some(item => item.target.kind === "gateway_node" && item.target.node_index === node) ? [latest.refetch()] : []),
       ]);
     } catch (error) {
       const detail = formatApiError(error);
@@ -284,6 +316,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       await persistPositions();
       await nodes.refetch();
       setSensorDirty(false);
+      setEditor("");
       setFeedback(`已更新当前节点 ${positionDrafts.length} 项观测位置，未下发配置。`);
     } catch (error) {
       setFeedback("观测位置未保存。" + formatApiError(error).message);
@@ -305,7 +338,8 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
           "gateway",
           content.content && typeof content.content === "object" ? content.content as JsonRecord : content,
         );
-        await gateways.refetch();
+        await Promise.all([gateways.refetch(),queryClient.invalidateQueries({queryKey:["admin",deviceId,"source-history","gateway"]})]);
+        setEditor("");
       }
       if (kind === "sensor" || kind === "time") {
         const payload = kind === "time" ? {content: timeContent} : sensorRequest;
@@ -321,15 +355,18 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
         const summary = [platformOnly ? `${platformOnly} 个仅保存平台指标` : "", synced ? `${synced} 个源端已接受且平台已同步` : "", pendingSync ? `${pendingSync} 个待恢复平台同步` : "", failed ? `${failed} 个失败` : ""].filter(Boolean).join("，");
         setFeedback(`${summary}。${sent ? "设备是否应用需等待回报。" : payload.mode === "metrics" ? "未下发设备配置。" : ""}`);
         if (kind === "time") {
+          if(!failed&&!pendingSync)setEditor("");
           setFeedback(`时间配置：已提交 ${synced} 个，无变化 ${platformOnly} 个，待恢复同步 ${pendingSync} 个，失败 ${failed} 个。`);
           await Promise.all(results.flatMap(item => ["time-config", "time-configs"].map(key =>
             queryClient.invalidateQueries({queryKey: ["admin",deviceId,item.node,key]}))));
           return;
         }
+        let positionPending=positionDrafts.length>0;
         if (positionDrafts.length) {
           if (results.find(item => item.node === node)?.status === "synced") {
             try {
               await persistPositions();
+              positionPending=false;
               setFeedback(value => value + "已保存当前节点的观测位置。");
             } catch (error) {
               setFeedback(value => value + "当前节点配置已保存，观测位置未保存。" + formatApiError(error).message + "。请核对后仅重试位置。");
@@ -339,11 +376,10 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
           }
         }
         for (const item of results) {
-          if (item.source === "accepted") void queryClient.invalidateQueries({ queryKey: ["admin",deviceId,item.node,"sensor-configs"] });
+          if (item.source === "accepted") void queryClient.invalidateQueries({ queryKey: ["admin",deviceId,"source-history","sensor",item.node] });
           void queryClient.invalidateQueries({ queryKey: ["admin",deviceId,item.node,"sensor-config-latest"] });
         }
-        const [, latestResult] = await Promise.all([
-          sensors.refetch(),
+        const [latestResult] = await Promise.all([
           latest.refetch(),
           nodes.refetch(),
         ]);
@@ -352,6 +388,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
           // A failed metadata write can be retried without resubmitting the accepted protocol.
           if (positionDrafts.length && currentStatus === "synced" && latestResult.isSuccess) setLoadedSensorConfig(null);
           setSensorDirty(false);
+          if(!failed&&!pendingSync&&!positionPending&&latestResult.isSuccess)setEditor("");
         }
         return;
       }
@@ -456,9 +493,56 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
       onOk: () => run("time"),
     });
   };
+  const sections=[{key:"gateway",label:"网关配置"},{key:"sensor",label:"节点传感器配置"},{key:"time",label:"节点时间配置"}];
+  const section=sections.find(item=>item.key===configTab)?.key??"gateway";
+  const selectedNode=sensorNodeOptions.find(item=>item.value===node);
+  const title=sections.find(item=>item.key===section)!.label+(section==="gateway"?"":" · "+selectedNode?.label);
+  const gateway=list(gateways.data).length?latestGatewayConfiguration(gateways.data):undefined;
+  const identity=section==="gateway"?"gateway":JSON.stringify([section,node,bindings.get(node)]);
+  const editing=editor===identity;
+  useEffect(()=>{
+    if(editor&&editor!==identity){
+      setEditor("");
+      setSensorDirty(false);
+      setPositions(undefined);
+      setLoadedSensorConfig(null);
+      setTimeContent("");
+      setFeedback("节点或配置项已切换，原编辑已关闭，请核对当前配置。");
+    }
+  },[editor,identity]);
+  const beginEdit=()=>{
+    setFeedback("");
+    setApplyToOthers(false);
+    setSelectedOtherNodes([]);
+    setConfigResults([]);
+    if(section==="gateway"){
+      const raw=gateway?.config_content??gateway?.content??{};
+      setBaseGateway(formattedConfiguration(raw));
+      setGatewayJSON(formattedConfiguration(raw));
+    }
+    if(section==="time")setTimeContent(timeConfig.data?.content??"");
+    setEditor(identity);
+  };
+  const closeEditor=()=>{
+    if(busy)return;
+    const discard=()=>{
+      setEditor("");
+      setSensorDirty(false);
+      setPositions(undefined);
+      setLoadedSensorConfig(null);
+      setTimeContent("");
+      setApplyToOthers(false);
+      setSelectedOtherNodes([]);
+    };
+    if(sensorDirty||positionDrafts.length>0||
+      (section==="time"&&timeContent!==(timeConfig.data?.content??""))||
+      (section==="gateway"&&gatewayJSON!==baseGateway)){
+      modal.confirm({title:"放弃当前配置草稿？",okText:"放弃修改",cancelText:"继续编辑",onOk:discard});
+    }else discard();
+  };
   const columns = [
     { title: "配置 ID", dataIndex: "id", width: 110 },
-    { title: "创建时间", dataIndex: "created_at", width: 200 },
+    { title: "创建时间（北京时间）", dataIndex: "created_at", width: 200, render:opsTime },
     {
       title: "配置内容",
       render: (_: unknown, item: JsonRecord) => (
@@ -505,79 +589,33 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
             action={failure === latest.error && <Button size="small" loading={latest.isFetching} onClick={() => void latest.refetch()}>重试读取当前节点</Button>}
           />
         ) : null}
-        <Tabs
-          activeKey={["gateway","sensor","time"].includes(params.get("config_tab")??"")?params.get("config_tab")!:"gateway"}
+        <Tabs activeKey={section}
           onChange={key=>setParams(previous=>{const next=new URLSearchParams(previous);next.set("config_tab",key);return next;},{replace:true})}
-          items={[
-            {
-              key: "gateway",
-              label: "网关配置",
-              children: (
-                <>
-                  <Alert className="lora-config-intro" type="info" showIcon message="网关配置" description="编辑网关的原生 JSON，确认内容后提交到 LoRa V2 服务。下方可查看历史记录。" />
-                  <LoRaWANV2GatewayConfigCopy deviceId={deviceId} disabled={Boolean(busy)} onCopy={setGatewayJSON} />
-                  <Form layout="vertical">
-                    <Form.Item label="新增配置（JSON 对象）">
-                      <Input.TextArea
-                        rows={8}
-                        value={gatewayJSON}
-                        onChange={(event) => setGatewayJSON(event.target.value)}
-                        spellCheck={false}
-                      />
-                    </Form.Item>
-                    <Button style={{marginRight:8}} onClick={() => { try { setGatewayJSON(JSON.stringify(parseObject(gatewayJSON),null,2)); } catch { setFeedback("JSON 格式不正确"); } }}>格式化 JSON</Button>
-                    <Popconfirm title="提交网关配置？" description="配置将写入 LoRa V2 服务，设备是否应用需等待回报。" okText="确认提交" cancelText="取消" onConfirm={() => void run("gateway")}>
-                      <Button type="primary" loading={busy === "gateway"}>提交到 LoRa V2</Button>
-                    </Popconfirm>
-                  </Form>
-                  <Collapse className="lora-config-history" items={[{ key: "history", label: `历史配置（${list(gateways.data).length}）`, children: <Table rowKey={(item) => text(item.id)} size="small" dataSource={list(gateways.data)} columns={columns} pagination={false} /> }]} />
-                </>
-              ),
-            },
-            {
-              key: "sensor",
-              label: "节点传感器配置",
-              children: (
-                <>
-                  <div className="lora-config-step"><span className="lora-config-step-number">1</span><div><strong>选择节点</strong><span>查看所选节点的配置，以此为草稿；提交时可同时应用到其他节点。</span></div></div>
-                  <Space className="lora-config-node" wrap>
-                    <Select
-                      value={sensorNodeOptions.some(item=>item.value===node)?node:undefined}
-                      placeholder="请先选择已绑定节点"
-                      aria-label="选择配置节点"
-                      disabled={Boolean(busy)}
-                      options={(nodes.data?.items ?? [])
-                        .filter((item) => item.target.kind === "gateway_node")
-                        .map((item) => ({
-                          value:
-                            item.target.kind === "gateway_node"
-                              ? item.target.node_index
-                              : 0,
-                          label: nodeOptionLabel(item),
-                        }))}
-                      onChange={(next) => {
-                        if (sensorDirty || positionDrafts.length || timeContent) {
-                          modal.confirm({
-                            title: "切换节点？",
-                            content: "切换节点将清除未提交的编辑，是否继续？",
-                            okText: "继续切换",
-                            cancelText: "取消",
-                            okButtonProps: { danger: true },
-                            onOk: () => {
-                              selectNode(next);
-                              setTimeContent("");
-                            },
-                          });
-                          return;
-                        }
-                        selectNode(next);
-                        setTimeContent("");
-                      }}
-                    />
+          items={sections}/>
+        {section!=="gateway" && <Space className="lora-config-node" wrap>
+          <Select style={{minWidth:240}} showSearch optionFilterProp="label" value={selectedNode?.value}
+            placeholder="请先选择已绑定节点" aria-label="选择配置节点" disabled={Boolean(busy)}
+            options={sensorNodeOptions} onChange={selectNode}/>
+          {section==="sensor"&&<>
                     {nodes.data?.items.some(item => item.target.kind === "gateway_node" && item.target.node_index === node) && <NodeNameEditor name={nodes.data?.items.find(item => item.target.kind === "gateway_node" && item.target.node_index === node)?.custom_name ?? ""} onSave={async name => {await api.admin.renameNode(deviceId, node, name); await invalidateNodeNames(queryClient);}}/>}
                     {nodes.data?.items.filter(item => item.target.kind === "gateway_node" && item.target.node_index === node).map(item => <AdminNodeLocationEditor key={item.key} deviceId={deviceId} node={item}/>)}
                     {currentManagement ? <Tag color={currentManagement.color}>{currentManagement.label}</Tag> : null}
-                  </Space>
+          </>}
+        </Space>}
+        {section!=="gateway"&&!selectedNode?<Empty description={nodes.isLoading?"正在读取节点":"暂无已绑定节点"}/>:<>
+          <ConfigActions key={section+":"+node} title={"配置历史 · "+title}
+            history={section==="time"?(
+              timeHistory.isLoading?<Spin/>:timeHistory.error ? <Alert type="warning" message={formatApiError(timeHistory.error).message}/> : timeHistory.data?.length ? <Collapse items={timeHistory.data.map(item => ({key:String(item.id),label:`配置 ${item.id} · ${opsTime(item.created_at)}`,children:<><p>{describeNodeTimeSchedule(item.content,locale)}</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.content}</pre></>}))}/>
+              :<Empty description="暂无配置历史"/>
+            ):<VersionHistory deviceId={deviceId} kind={section==="gateway"?"gateway":"sensor"} node={node} columns={columns}/>}
+            disabled={!!busy || (section==="gateway"?gateways.isLoading||gateways.isError:section==="sensor"?!canSaveSensor:timeConfig.isLoading)}
+            onEdit={beginEdit}/>
+          {section==="gateway"?(gateways.isLoading?<Spin/>:gateway?
+            <><Descriptions size="small" items={[{key:"id",label:"配置 ID",children:text(gateway.id)},{key:"time",label:"创建时间",children:opsTime(String(gateway.created_at??""))}]}/>
+              <ConfigJSON data={gateway.config_content??gateway.content??gateway}/></>:<Empty description="暂无网关配置"/>)
+          :section==="time"?<>
+                    {timeConfig.isLoading ? <p>正在读取时间配置</p> : timeConfig.error ? <Alert type="warning" showIcon message={formatApiError(timeConfig.error).message}/> : timeConfig.data ? <Alert type="info" message="当前源端时间配置" description={<><p>{describeNodeTimeSchedule(timeConfig.data.content,locale)}</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{timeConfig.data.content}</pre><span>更新时间：{opsTime(timeConfig.data.updated_at ?? timeConfig.data.created_at)}</span><p>源端保存的配置不等于设备已应用。</p></>}/> : <p>暂无时间配置</p>}
+          </>:<>
                   {hasSensorConfig
                     ? (() => {
                         const current = payload(latest.data);
@@ -638,7 +676,30 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                         );
                       })()
                     : null}
-                  <div className="lora-config-step"><span className="lora-config-step-number">2</span><div><strong>编辑配置草稿</strong><span>协议和指标在同一表单编辑；可选择将同一份配置应用到其他节点。</span></div></div>
+            {hasSensorConfig?<Collapse ghost items={[{key:"raw",label:"查看源端原始配置",children:<ConfigJSON data={payload(latest.data)}/>}]}/>:latest.isLoading?<Spin/>:<Empty description="暂无传感器配置"/>}
+          </>}
+          {resultTable}
+        </>}
+        <Drawer open={editing} title={"编辑配置 · "+title} size={section==="sensor"?1180:820}
+          destroyOnHidden closable={!busy} keyboard={!busy} maskClosable={false} onClose={closeEditor}>
+          {feedback&&<Alert showIcon type="info" message={feedback} style={{marginBottom:12}}/>}
+          {section==="gateway"?<>
+                  <LoRaWANV2GatewayConfigCopy deviceId={deviceId} disabled={Boolean(busy)} onCopy={setGatewayJSON} />
+                  <Form layout="vertical">
+                    <Form.Item label="网关配置（JSON 对象）">
+                      <Input.TextArea
+                        rows={8}
+                        value={gatewayJSON}
+                        onChange={(event) => setGatewayJSON(event.target.value)}
+                        spellCheck={false}
+                      />
+                    </Form.Item>
+                    <Button style={{marginRight:8}} onClick={() => { try { setGatewayJSON(JSON.stringify(parseObject(gatewayJSON),null,2)); } catch { setFeedback("JSON 格式不正确"); } }}>格式化 JSON</Button>
+                    <Popconfirm title="提交网关配置？" description="配置将写入 LoRa V2 服务，设备是否应用需等待回报。" okText="确认提交" cancelText="取消" onConfirm={() => void run("gateway")}>
+                      <Button type="primary" loading={busy === "gateway"}>提交到 LoRa V2</Button>
+                    </Popconfirm>
+                  </Form>
+          </>:section==="sensor"?<>
                   <LoRaWANV2SensorConfigCopy key={`sensor-copy-${deviceId}-${node}`} deviceId={deviceId} node={node}
                     disabled={!canSaveSensor}
                     onCopy={draft => { setPositions(undefined); setSensorJSON(draft.content); setSensorMetricsJSON(draft.metrics); setSensorWaitTime(draft.waitTime); setSensorDirty(true); setConfigResults([]); }} />
@@ -657,7 +718,7 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                     <Form.Item label="等待时间（wait_time）" required extra="单位：秒，范围 0–65535。只修改平台指标时，保留各节点原有等待时间。">
                       <InputNumber aria-label="等待时间（秒）" min={0} max={65535} precision={0} step={1} value={sensorWaitTime} onChange={value=>{setSensorWaitTime(value);setSensorDirty(true);}} addonAfter="秒" style={{width:240,maxWidth:"100%"}} />
                     </Form.Item>
-                    <div className="lora-config-step"><span className="lora-config-step-number">3</span><div><strong>保存配置</strong><span>只有协议配置或等待时间变化才会下发。</span></div></div>
+                    <div className="lora-config-step"><div><strong>保存配置</strong><span>只有协议配置或等待时间变化才会下发。</span></div></div>
                     {positionDrafts.length > 0 && <Space wrap>
                       <span>当前节点有 {positionDrafts.length} 项观测位置待保存</span>
                       <Button type="link" onClick={() => setPositions(undefined)}>撤销位置修改</Button>
@@ -666,66 +727,25 @@ function LoRaWANV2ConfigContent({ deviceId }: { deviceId: string }) {
                     <Button type="primary" disabled={!canSaveSensor} loading={busy === "sensor"} onClick={() => void confirmSensorSave()}>保存配置</Button>
                   </Form>
                   {resultTable}
-                  <Collapse className="lora-config-history" items={[{ key: "history", label: `节点 ${node} 历史配置（${list(sensors.data).length}）`, children: <Table rowKey={(item) => text(item.id)} size="small" dataSource={list(sensors.data)} columns={columns} pagination={false} /> }]} />
-                </>
-              ),
-            },
-            {
-              key: "time",
-              label: "节点时间配置",
-              children: (
-                <Form layout="vertical">
-                  <Alert className="lora-config-intro" type="info" showIcon message="节点时间配置" description="先选择节点，再填写上游要求的时间配置文本。提交后设备是否应用仍需等待回报。" />
-                  <Space className="lora-config-node">
-                    <span>选择节点</span>
-                    <Select
-                      value={sensorNodeOptions.some(item=>item.value===node)?node:undefined}
-                      placeholder="请先选择已绑定节点"
-                      aria-label="选择时间配置节点"
-                      options={sensorNodeOptions}
-                      disabled={Boolean(busy)}
-                      onChange={(next) => {
-                        if (sensorDirty || positionDrafts.length || timeContent) {
-                          modal.confirm({
-                            title: "切换节点？",
-                            content: "切换节点将清除未提交的编辑，是否继续？",
-                            okText: "继续切换",
-                            cancelText: "取消",
-                            okButtonProps: { danger: true },
-                            onOk: () => {
-                              selectNode(next);
-                              setTimeContent("");
-                            },
-                          });
-                          return;
-                        }
-                        selectNode(next);
-                        setTimeContent("");
-                      }}
-                    />
-                  </Space>
-                  <Form.Item label="时间配置文本" required extra="格式：分钟列表 小时列表。* 表示所有分钟或小时；10,20,30 * 表示每小时第 10、20、30 分启动，* * 表示全天每分钟启动。按设备时钟执行。">
+          </>:<Form layout="vertical">
+                  <Form.Item label="节点启动时间" required extra="格式：分钟列表 小时列表。* 表示所有分钟或小时；10,20,30 * 表示每小时第 10、20、30 分启动，* * 表示全天每分钟启动。按设备时钟执行。">
                     <LoRaWANV2TimeConfigCopy key={`time-copy-${deviceId}-${node}`} deviceId={deviceId} node={node}
                       disabled={Boolean(busy) || nodes.isLoading || !sensorNodeOptions.some(item => item.value === node)} onCopy={setTimeContent} />
-                    {timeConfig.isLoading ? <p>正在读取时间配置</p> : timeConfig.error ? <Alert type="warning" showIcon message={formatApiError(timeConfig.error).message}/> : timeConfig.data ? <Alert type="info" message="当前源端时间配置" description={<><p>{describeNodeTimeSchedule(timeConfig.data.content,locale)}</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{timeConfig.data.content}</pre><span>更新时间：{new Date(timeConfig.data.updated_at ?? timeConfig.data.created_at).toLocaleString()}</span><Button size="small" onClick={() => setTimeContent(timeConfig.data!.content)}>载入编辑</Button><p>源端保存的配置不等于设备已应用。</p></>}/> : <p>暂无时间配置</p>}
+                    <SchedulePicker content={timeContent} onChange={setTimeContent}/>
                     <Input.TextArea
-                      rows={8}
+                      rows={2}
                       value={timeContent}
                       placeholder="10,20 10"
                       onChange={(event) => setTimeContent(event.target.value)}
                     />
                   </Form.Item>
                   {targetPicker}
-                  <Button type="primary" disabled={Boolean(busy) || !timeContent.trim() || !bindings.has(node)}
-                    loading={busy === "time"} onClick={confirmTimeSave}>提交到 LoRa V2</Button>
+                  <Button type="primary" disabled={Boolean(busy) || !timeContent.trim() || !bindings.has(node) || !configTargets.length}
+                    loading={busy === "time"} onClick={confirmTimeSave}>保存配置</Button>
                   {resultTable}
                   {timeContent.trim() ? <Alert type={parseNodeTimeSchedule(timeContent).valid ? "info" : "warning"} showIcon message={describeNodeTimeSchedule(timeContent,locale)}/> : null}
-                  {timeHistory.error ? <Alert type="warning" message={formatApiError(timeHistory.error).message}/> : <Collapse items={(timeHistory.data ?? []).map(item => ({key:String(item.id),label:`配置 ${item.id} · ${new Date(item.created_at).toLocaleString()}`,children:<><p>{describeNodeTimeSchedule(item.content,locale)}</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.content}</pre></>}))}/>}
-                </Form>
-              ),
-            },
-          ]}
-        />
+          </Form>}
+        </Drawer>
       </section>
     </div>
   );

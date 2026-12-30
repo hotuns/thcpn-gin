@@ -1584,7 +1584,7 @@ LIMIT 1`
 	}
 	return row, nil
 }
-func scanTHCPNDeviceConfig(row *sql.Row) (thcpnExternalConfig, error) {
+func scanTHCPNDeviceConfig(row interface{ Scan(...any) error }) (thcpnExternalConfig, error) {
 	var result thcpnExternalConfig
 	var dataRaw, imageRaw, controlRaw sql.NullString
 	var version, externalUUID sql.NullString

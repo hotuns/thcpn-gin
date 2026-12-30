@@ -1779,6 +1779,8 @@ export const api = {
         `/api/v1/admin/devices/${encodeURIComponent(id)}/children/${encodeURIComponent(childId)}`,
         { method: "DELETE" },
       ),
+    deviceConfigHistory: (id:string,before=0) => request<{items:Schema<"DeviceConfig">[];has_more:boolean}>(
+      `/api/v1/admin/devices/${encodeURIComponent(id)}/config/history?before_id=${before}`),
     deviceConfig: (id: string) =>
       request<JsonRecord>(
         `/api/v1/admin/devices/${encodeURIComponent(id)}/config`,

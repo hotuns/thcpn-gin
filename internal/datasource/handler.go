@@ -845,6 +845,38 @@ func (h *Handler) AdminSyncTHCPNGateway(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, result)
 }
+func (h *Handler) AdminConfigHistory(c *gin.Context) {
+	id, ok := parseUUIDParam(c, "device_id")
+	if !ok {
+		return
+	}
+	before, err := strconv.ParseInt(c.DefaultQuery("before_id", "0"), 10, 64)
+	if err != nil || before < 0 {
+		httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "配置版本无效"))
+		return
+	}
+	ctx := c.Request.Context()
+	module, err := h.service.moduleForDevice(ctx, id)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	if module.ConfigHistory == nil {
+		httpx.WriteAppError(c, unsupportedCapability())
+		return
+	}
+	items, err := module.ConfigHistory(ctx, id, before)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	more := len(items) > platform.ConfigHistorySize
+	if more {
+		items = items[:platform.ConfigHistorySize]
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items, "has_more": more})
+}
+
 func (h *Handler) AdminGetDeviceConfig(c *gin.Context) {
 	deviceID, ok := parseUUIDParam(c, "device_id")
 	if !ok {

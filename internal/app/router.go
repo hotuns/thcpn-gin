@@ -514,6 +514,7 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.PATCH("/devices/:device_id/capabilities", deviceHandler.AdminUpdateCapabilities)
 	admin.POST("/devices/:device_id/capabilities", deviceHandler.AdminUpdateCapabilities)
 	admin.GET("/devices/:device_id/config", dataSourceHandler.AdminGetDeviceConfig)
+	admin.GET("/devices/:device_id/config/history", dataSourceHandler.AdminConfigHistory)
 	admin.POST("/devices/:device_id/config/resync", gateDeviceWrite, dataSourceHandler.AdminReconcileDeviceConfig)
 	admin.GET("/devices/:device_id/source-config/:config_kind", dataSourceHandler.AdminDeviceSourceConfig)
 	admin.GET("/devices/:device_id/lorawan-v2/connection", dataSourceHandler.AdminLoRaWANV2Connection)

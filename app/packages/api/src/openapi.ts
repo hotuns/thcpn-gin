@@ -4213,6 +4213,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/devices/{device_id}/config/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员读取 THCPN 或碳汇站的源端配置历史，按版本 ID 降序，每次 10 条 */
+        get: operations["adminDeviceConfigHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/devices/{device_id}/config": {
         parameters: {
             query?: never;
@@ -17083,6 +17100,35 @@ export interface operations {
             403: components["responses"]["PermissionDenied"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Internal"];
+        };
+    };
+    adminDeviceConfigHistory: {
+        parameters: {
+            query?: {
+                /** @description 上一页最后一条配置 ID（不包含该条） */
+                before_id?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 源端已保存的配置，不代表设备已应用 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DeviceConfig"][];
+                        has_more: boolean;
+                    };
+                };
+            };
         };
     };
     adminGetDeviceConfig: {

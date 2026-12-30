@@ -13,6 +13,7 @@ import (
 )
 
 type sourceModule struct {
+	ConfigHistory  func(context.Context, uuid.UUID, int64) ([]platform.DeviceConfig, error)
 	History        platform.StatusHistoryReader
 	Status         platform.StatusReader
 	Statistics     func(context.Context, uuid.UUID, time.Time, time.Time) (platform.ObservationStatistics, error)
@@ -42,10 +43,10 @@ func (s *Service) registerModules() {
 	}
 
 	s.modules = map[string]sourceModule{
-		platform.SourceFamilyTHCPN: {History: s.THCPN, Statistics: s.THCPN.ObservationStatistics, Locations: s.THCPN, TemplateTarget: s.THCPN.SensorTemplateTarget, Runtime: s.THCPN, Config: s.THCPN, Capture: thcpn.CaptureConfigSpec(), Sampling: s.THCPN, Reconcile: s.THCPN, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
+		platform.SourceFamilyTHCPN: {ConfigHistory: s.THCPN.ConfigHistory, History: s.THCPN, Statistics: s.THCPN.ObservationStatistics, Locations: s.THCPN, TemplateTarget: s.THCPN.SensorTemplateTarget, Runtime: s.THCPN, Config: s.THCPN, Capture: thcpn.CaptureConfigSpec(), Sampling: s.THCPN, Reconcile: s.THCPN, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
 			return s.THCPN.SyncAllTHCPNDevices(ctx, thcpn.SyncAllTHCPNDevicesInput{DataSourceID: id, ActorUserID: actor})
 		}, Firmware: s.THCPN.RegisterFirmware},
-		platform.SourceFamilyCarbon: {History: s.Carbon, Status: s.Carbon, Statistics: s.Carbon.ObservationStatistics, Config: s.Carbon, Capture: carbon.CaptureConfigSpec(), Sampling: s.Carbon, Reconcile: s.Carbon, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
+		platform.SourceFamilyCarbon: {ConfigHistory: s.Carbon.ConfigHistory, History: s.Carbon, Status: s.Carbon, Statistics: s.Carbon.ObservationStatistics, Config: s.Carbon, Capture: carbon.CaptureConfigSpec(), Sampling: s.Carbon, Reconcile: s.Carbon, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {
 			return s.Carbon.SyncAllCarbonDevices(ctx, carbon.SyncAllCarbonDevicesInput{DataSourceID: id, ActorUserID: actor})
 		}, Firmware: s.Carbon.RegisterFirmware},
 		platform.SourceFamilyLoRaWANV2: {Status: s.LoRaWAN, Statistics: s.LoRaWAN.ObservationStatistics, NodeRuntime: s.LoRaWAN, Firmware: s.LoRaWAN.RegisterFirmware, Reconcile: s.LoRaWAN, SyncAll: func(ctx context.Context, id, actor uuid.UUID) (any, error) {

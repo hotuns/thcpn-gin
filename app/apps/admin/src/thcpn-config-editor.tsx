@@ -25,13 +25,13 @@ import {
 
 const text = (value: unknown, fallback = "—") => value === null || value === undefined || value === "" ? fallback : String(value);
 
-export function THCPNVisualConfigEditor({ deviceId, form }: { deviceId: string; form: FormInstance<any> }) {
+export function THCPNVisualConfigEditor({ deviceId, form, initialPart }: { initialPart?:string;deviceId: string; form: FormInstance<any> }) {
   const watchOptions = { form, preserve: true };
   const dataText = Form.useWatch("data_json", watchOptions) ?? "[]";
   const imageText = Form.useWatch("image_json", watchOptions) ?? "[]";
   const controlText = Form.useWatch("control_json", watchOptions) ?? "{}";
   const expectedConfigId = Number(Form.useWatch("expected_config_id", watchOptions) ?? 0);
-  const [activeTab, setActiveTab] = useState("sensors");
+  const [activeTab, setActiveTab] = useState(initialPart??"sensors");
   const [parseError, setParseError] = useState("");
   const parsed = useMemo(() => {
     try {
@@ -76,7 +76,7 @@ export function THCPNVisualConfigEditor({ deviceId, form }: { deviceId: string; 
     {(parseError || (activeTab !== "advanced" && parsed.error)) && <Alert type="error" showIcon title="配置格式无效" description={parseError || parsed.error} />}
     {activeTab !== "advanced" && errors.length > 0 && <Alert type="error" showIcon title="请修正配置" description={errors.join("；")} />}
     {warnings.length > 0 && <Alert type="warning" showIcon title="发现共享总线冲突" description={`${warnings.join("；")}。管理员确认后仍可保存。`} />}
-    <Tabs activeKey={activeTab} onChange={switchTab} items={[
+    <Tabs tabBarStyle={initialPart?{display:"none"}:undefined} activeKey={activeTab} onChange={switchTab} items={[
       { key: "sensors", label: `传感器 ${draft?.sensors.length ?? 0}`, children: draft ? <SensorList deviceId={deviceId} draft={draft} updateDraft={updateDraft} /> : null },
       { key: "images", label: `图片通道 ${draft?.images.length ?? 0}`, children: draft ? <ImageList deviceId={deviceId} form={form} draft={draft} updateDraft={updateDraft} /> : null },
       { key: "control", label: "控制策略", children: draft ? <ControlEditor draft={draft} updateDraft={updateDraft} /> : null },

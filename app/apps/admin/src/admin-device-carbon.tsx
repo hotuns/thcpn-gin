@@ -37,7 +37,7 @@ export function AdminDeviceCarbon({deviceId,onExport}:{deviceId:string;onExport:
     <Tabs items={[
       {key:"flux",label:"通量数据",children:<Space orientation="vertical" style={{width:"100%"}} size="middle">
         <Segmented aria-label="通量展示方式" value={fluxView} onChange={setFluxView} options={[{value:"chart",label:"数据曲线"},{value:"table",label:"原始表格"}]}/>
-        {fluxView==="chart"?<Suspense fallback={<Spin><div style={{height:280}}/></Spin>}><AdminDataCharts series={fluxCurves} loading={flux.isFetching}/></Suspense>:<Table rowKey={item=>`${item.period}:${item.field}`} size="small" dataSource={flux.data?.points??[]} loading={flux.isFetching} pagination={{pageSize:30,showSizeChanger:true}} columns={[
+        {fluxView==="chart"?<Suspense fallback={<Spin><div style={{height:280}}/></Spin>}><AdminDataCharts series={fluxCurves} loading={flux.isFetching}/></Suspense>:<Table rowKey={item=>`${item.period}:${item.field}`} size="small" dataSource={flux.data?.points.slice().sort((a,b)=>Date.parse(b.period_at)-Date.parse(a.period_at))??[]} loading={flux.isFetching} pagination={{pageSize:30,showSizeChanger:true}} columns={[
         {title:"采集周期（北京时间）",render:(_,point)=>opsTime(point.period_at)},
         {title:"地块",dataIndex:"field"},{title:"NEE",dataIndex:"nee"},{title:"ER",dataIndex:"er"},{title:"GPP",dataIndex:"gpp"},
         {title:"操作",render:(_,point)=><Button size="small" onClick={()=>setPeriod(point.period)}>查看原始采样</Button>},
@@ -57,7 +57,7 @@ export function AdminDeviceCarbon({deviceId,onExport}:{deviceId:string;onExport:
         {!phase.complete&&<Alert type="warning" title="该阶段数据不完整"/>}
         <Tabs items={[
           {key:"curve",label:"采样曲线",children:<Suspense fallback={<Spin><div style={{height:280}}/></Spin>}><AdminDataCharts series={carbonPhaseCurves(phase)} loading={detail.isFetching}/></Suspense>},
-          {key:"table",label:"原始表格",children:<Table size="small" rowKey={(point,index)=>`${point.ts}:${index}`} loading={detail.isFetching} dataSource={phase.points} pagination={{pageSize:50,showSizeChanger:true}} scroll={{x:1500}} columns={[
+          {key:"table",label:"原始表格",children:<Table size="small" rowKey={(point,index)=>`${point.ts}:${index}`} loading={detail.isFetching} dataSource={phase.points.slice().sort((a,b)=>Date.parse(b.ts)-Date.parse(a.ts))} pagination={{pageSize:50,showSizeChanger:true}} scroll={{x:1500}} columns={[
           {title:"时间（北京时间）",dataIndex:"ts",width:200,fixed:"left",render:(value:string)=>opsTime(value)},
           ...[...new Set(phase.points.flatMap(point=>Object.keys(point)))].filter(key=>key!=="ts").map(key=>({title:key,dataIndex:key,width:130})),
         ]}/>}

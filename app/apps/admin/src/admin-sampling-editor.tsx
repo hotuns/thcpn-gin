@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Descriptions, Form, InputNumber, Select } from "antd";
 import { api, formatApiError, formatApiErrorText } from "@thcpn/api";
 
-export function AdminSamplingEditor({deviceId,carbon=false}:{deviceId:string;carbon?:boolean}) {
+export function AdminSamplingEditor({deviceId,carbon=false,onSaved}:{deviceId:string;carbon?:boolean;onSaved?:()=>void}) {
   const {message,modal}=App.useApp();
   const client=useQueryClient();
   const [form]=Form.useForm();
@@ -21,9 +21,10 @@ export function AdminSamplingEditor({deviceId,carbon=false}:{deviceId:string;car
       await client.invalidateQueries({predicate:q=>q.queryKey.includes("admin")&&q.queryKey.includes(deviceId)});
       if (result.write_state?.source === "unchanged") void message.info("采集计划无变化，未下发配置");
       else if (result.write_state?.platform !== "failed") void message.success("采集计划已保存，请核对设备后续上报");
+      if(result.write_state?.platform!=="failed")onSaved?.();
     }catch(error){void message.error(formatApiErrorText(error));throw error;}finally{setBusy(false);}
   }});
-  return <Card title="采集与上传计划" loading={query.isLoading}>
+  return <Card variant="borderless" loading={query.isLoading}>
     {query.error?<Alert type="error" title="采集计划读取失败" description={formatApiError(query.error).message}/>:<>
       <Descriptions bordered size="small" column={2} items={[{key:"version",label:"源配置版本",children:query.data?.external_config_id},{key:"summary",label:"当前计划",children:query.data?.summary}]}/>
       {query.data?.advanced&&<Alert type="warning" title="当前为高级计划，保存将使用下方选择的计划替换采集时刻" style={{marginTop:16}}/>}

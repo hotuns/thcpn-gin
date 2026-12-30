@@ -8,7 +8,7 @@ export function operationsStreams(streams: DataStream[], nodes: GatewayNode[], s
   return streams.filter(stream=>stream.type==="telemetry" && stream.status==="active" && !childStreams.has(stream.id));
 }
 
-export function telemetryRows(series: TelemetrySeries[]) {
+export function telemetryRows(series: TelemetrySeries[], order: "asc" | "desc" = "asc") {
   const rows = new Map<string, {key:string;timestamp:string;[key:string]:string|number}>();
   for (const stream of series) for (const point of stream.points) {
     const ms=Date.parse(point.ts);
@@ -18,7 +18,8 @@ export function telemetryRows(series: TelemetrySeries[]) {
     row[stream.data_stream_id]=point.value;
     rows.set(key,row);
   }
-  return [...rows.values()].sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
+  const direction = order === "desc" ? -1 : 1;
+  return [...rows.values()].sort((a,b)=>direction * (Date.parse(a.timestamp)-Date.parse(b.timestamp)));
 }
 
 export type OpsExportOptions = {

@@ -50,7 +50,7 @@ export function AdminDeviceData({device,nodeKey,onNodeChange,onExport}:{device:J
   const ids=(selection?.target===selectionTarget?selection.ids:defaultIDs).filter(id=>active.some(stream=>stream.id===id));
   const telemetry=useQuery({queryKey:["admin","device",targetId,"operations-telemetry",ids.join(","),applied,phase],queryFn:()=>adminFullTelemetry(targetId,{...applied,dataStreamIds:ids,dataPhase:phase}),enabled:tab==="telemetry"&&ids.length>0&&(!gateway||!nodes.isLoading)});
   const chartSeries=useMemo(()=>(telemetry.data?.series??[]).map(series=>({id:series.data_stream_id,name:series.name,code:series.code,unit:series.unit,points:series.points})),[telemetry.data]);
-  const rows=useMemo(()=>telemetryRows(telemetry.data?.series??[]),[telemetry.data]);
+  const rows=useMemo(()=>telemetryRows(telemetry.data?.series??[], "desc"),[telemetry.data]);
   const policy = useQuery({ queryKey: ["system-policy"], queryFn: api.systemPolicy, staleTime: 30_000, enabled: tab === "images" && !lora });
   const mediaDays = policy.data?.values.media_days;
   const mediaPageSize = Math.min(20, policy.data?.values.media_page_size ?? 20);
