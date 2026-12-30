@@ -2,6 +2,7 @@ package billing
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -186,7 +187,7 @@ func (h *Handler) record(c *gin.Context, workspaceID uuid.UUID, action, result, 
 	if h.audit == nil {
 		return true
 	}
-	_, err := h.audit.Record(c.Request.Context(), audit.FromRequest(c, audit.RecordInput{WorkspaceID: audit.WorkspaceID(workspaceID), Action: action, ResourceType: "workspace_billing", ResourceID: audit.ResourceID(workspaceID), Result: result, Reason: reason}))
+	_, err := h.audit.Record(c.Request.Context(), audit.FromRequest(c, audit.RecordInput{WorkspaceID: audit.WorkspaceID(workspaceID), Action: action, ResourceType: "workspace_billing", ResourceID: audit.ResourceID(workspaceID), Result: result, Reason: strings.TrimSpace(reason)}))
 	if err != nil {
 		httpx.WriteAppError(c, err)
 		return false

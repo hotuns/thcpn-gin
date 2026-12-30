@@ -2436,10 +2436,7 @@ export interface paths {
     "/api/v1/admin/workspaces/{workspace_id}/status": {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
             };
@@ -2458,10 +2455,7 @@ export interface paths {
     "/api/v1/admin/workspaces/{workspace_id}/transfer-owner": {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
             };
@@ -2838,6 +2832,103 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/workspaces/{workspace_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["adminAddWorkspaceMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/workspaces/{workspace_id}/members/{member_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                /** @description Workspace member UUID. */
+                member_id: components["parameters"]["MemberID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["adminRemoveWorkspaceMember"];
+        options?: never;
+        head?: never;
+        patch: operations["adminUpdateWorkspaceMember"];
+        trace?: never;
+    };
+    "/api/v1/admin/access-grants/{access_grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Access grant UUID. */
+                access_grant_id: components["parameters"]["AccessGrantID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["adminRevokeAccessGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/invitations/{invitation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Invitation UUID. */
+                invitation_id: components["parameters"]["InvitationID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["adminRevokeInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID. */
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["adminUpdateProject"];
         trace?: never;
     };
     "/api/v1/admin/sites/{site_id}": {
@@ -8989,6 +9080,11 @@ export interface components {
             /** Format: password */
             new_password: string;
         };
+        /** @description Required in the JSON body, including DELETE. Recorded in the audit log after trimming whitespace. */
+        AdminOperationReason: string;
+        AdminOperationReasonRequest: {
+            reason: components["schemas"]["AdminOperationReason"];
+        };
         AdminReasonRequest: {
             reason: string;
             confirm_text?: string;
@@ -9231,7 +9327,7 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
         };
         EntitlementRevocation: {
-            reason: string;
+            reason: components["schemas"]["AdminOperationReason"];
         };
         EntitlementGrantRequest: {
             /** @enum {string} */
@@ -9242,7 +9338,7 @@ export interface components {
             value: number;
             starts_at?: components["schemas"]["Timestamp"];
             ends_at?: components["schemas"]["Timestamp"];
-            reason: string;
+            reason: components["schemas"]["AdminOperationReason"];
             reference_no?: string;
             amount_cents?: number;
         };
@@ -9691,7 +9787,7 @@ export interface components {
             ends_at?: components["schemas"]["Timestamp"];
             /** @description 仅适用于服务合同或人工纠正 */
             duration_months?: number;
-            reason: string;
+            reason: components["schemas"]["AdminOperationReason"];
         };
         TrafficPackGrantRequest: {
             /** Format: int64 */
@@ -9699,7 +9795,7 @@ export interface components {
             /** Format: int64 */
             price_cents?: number;
             reference_no?: string;
-            reason: string;
+            reason: components["schemas"]["AdminOperationReason"];
         };
         RoleSummary: {
             id: components["schemas"]["UUID"];
@@ -12307,8 +12403,6 @@ export interface components {
     parameters: {
         /** @description Administrator data phase. Formal starts inclusively at the effective observation boundary; testing is before it. Without a boundary, existing data remains unclassified and testing is empty. */
         AdminDataPhase: "all" | "formal" | "testing";
-        /** @description Reason recorded in the audit log for this system administrator operation. */
-        AdminReason: string;
         /** @description Workspace UUID. */
         WorkspaceID: string;
         /** @description Workspace member UUID. */
@@ -14284,10 +14378,7 @@ export interface operations {
     adminUpdateWorkspaceStatus: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
             };
@@ -14296,6 +14387,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    reason: components["schemas"]["AdminOperationReason"];
                     status: components["schemas"]["WorkspaceStatus"];
                     /** @enum {string} */
                     confirm_text: "确认";
@@ -14322,10 +14414,7 @@ export interface operations {
     adminTransferWorkspaceOwner: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
             };
@@ -14334,6 +14423,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    reason: components["schemas"]["AdminOperationReason"];
                     owner_user_id: components["schemas"]["UUID"];
                     /** @enum {string} */
                     confirm_text: "转移 Owner";
@@ -14512,10 +14602,7 @@ export interface operations {
     adminGrantEntitlement: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
             };
@@ -14544,10 +14631,7 @@ export interface operations {
     adminRevokeEntitlement: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
                 grant_id: components["schemas"]["UUID"];
@@ -14577,10 +14661,7 @@ export interface operations {
     adminGrantWorkspaceProfessionalPlan: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
             };
@@ -14607,10 +14688,7 @@ export interface operations {
     adminAddWorkspaceTrafficPack: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Reason recorded in the audit log for this system administrator operation. */
-                "X-Admin-Reason": components["parameters"]["AdminReason"];
-            };
+            header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
             };
@@ -14891,12 +14969,186 @@ export interface operations {
             500: components["responses"]["Internal"];
         };
     };
+    adminAddWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWorkspaceMemberRequest"] & components["schemas"]["AdminOperationReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Operation completed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceMember"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    adminRemoveWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                /** @description Workspace member UUID. */
+                member_id: components["parameters"]["MemberID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminOperationReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Operation completed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    adminUpdateWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                /** @description Workspace member UUID. */
+                member_id: components["parameters"]["MemberID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkspaceMemberRoleRequest"] & components["schemas"]["AdminOperationReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Operation completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceMember"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    adminRevokeAccessGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Access grant UUID. */
+                access_grant_id: components["parameters"]["AccessGrantID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminOperationReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Operation completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGrant"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    adminRevokeInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Invitation UUID. */
+                invitation_id: components["parameters"]["InvitationID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminOperationReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Operation completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    adminUpdateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID. */
+                project_id: components["parameters"]["ProjectID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProjectRequest"] & components["schemas"]["AdminOperationReasonRequest"];
+            };
+        };
+        responses: {
+            /** @description Operation completed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     adminUpdateSite: {
         parameters: {
             query?: never;
-            header: {
-                "X-Admin-Reason": string;
-            };
+            header?: never;
             path: {
                 /** @description Site UUID. */
                 site_id: components["parameters"]["SiteID"];
@@ -14905,7 +15157,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateSiteRequest"];
+                "application/json": components["schemas"]["UpdateSiteRequest"] & components["schemas"]["AdminOperationReasonRequest"];
             };
         };
         responses: {

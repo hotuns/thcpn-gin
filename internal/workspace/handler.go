@@ -1,10 +1,14 @@
 package workspace
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -216,15 +220,45 @@ func (h *Handler) RequireAdminReason() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		reason := strings.TrimSpace(c.GetHeader("X-Admin-Reason"))
-		if len([]rune(reason)) < 5 {
-			httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "administrator operation reason must contain at least 5 characters"))
+		reason, err := readAdminReason(c)
+		if err != nil {
+			httpx.WriteAppError(c, err)
 			c.Abort()
 			return
 		}
 		c.Set("admin_operation_reason", reason)
 		c.Next()
 	}
+}
+
+// These routes share their business handlers with other callers. Read only the
+// reason here, then replay the same JSON for the handler's normal binding.
+func readAdminReason(c *gin.Context) (string, error) {
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
+	if err != nil {
+		return "", apperr.New(apperr.KindInvalidArgument, "操作请求读取失败，内容不能超过 1 MB")
+	}
+	c.Request.Body = io.NopCloser(bytes.NewReader(raw))
+	var input struct {
+		Reason json.RawMessage `json:"reason"`
+	}
+	if len(raw) > 0 && (!bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) || !utf8.Valid(raw) || json.Unmarshal(raw, &input) != nil) {
+		return "", apperr.New(apperr.KindInvalidArgument, "操作请求必须是有效的 JSON 对象")
+	}
+	var reason string
+	if input.Reason != nil {
+		if json.Unmarshal(input.Reason, &reason) != nil {
+			return "", apperr.New(apperr.KindInvalidArgument, "操作原因必须是文字")
+		}
+	} else {
+		// Old admin bundles sent a header, including for bodyless DELETE requests.
+		reason = c.GetHeader("X-Admin-Reason")
+	}
+	reason = strings.TrimSpace(reason)
+	if n := utf8.RuneCountInString(reason); n < 5 || n > 300 || strings.ContainsRune(reason, 0) {
+		return "", apperr.New(apperr.KindInvalidArgument, "操作原因需填写 5 至 300 个字符")
+	}
+	return reason, nil
 }
 
 func parseUUIDParam(c *gin.Context, name string) (uuid.UUID, bool) {

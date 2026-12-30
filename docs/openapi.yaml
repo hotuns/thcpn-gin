@@ -2100,7 +2100,6 @@ paths:
         in: path
         required: true
         schema: { $ref: "#/components/schemas/UUID" }
-      - $ref: "#/components/parameters/AdminReason"
     patch:
       tags: [Admin]
       operationId: adminUpdateWorkspaceStatus
@@ -2112,8 +2111,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [status, confirm_text]
+              required: [status, confirm_text, reason]
               properties:
+                reason: { $ref: "#/components/schemas/AdminOperationReason" }
                 status: { $ref: "#/components/schemas/WorkspaceStatus" }
                 confirm_text: { type: string, enum: [确认] }
       responses:
@@ -2133,7 +2133,6 @@ paths:
         in: path
         required: true
         schema: { $ref: "#/components/schemas/UUID" }
-      - $ref: "#/components/parameters/AdminReason"
     post:
       tags: [Admin]
       operationId: adminTransferWorkspaceOwner
@@ -2145,8 +2144,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [owner_user_id, confirm_text]
+              required: [owner_user_id, confirm_text, reason]
               properties:
+                reason: { $ref: "#/components/schemas/AdminOperationReason" }
                 owner_user_id: { $ref: "#/components/schemas/UUID" }
                 confirm_text: { type: string, enum: [转移 Owner] }
       responses:
@@ -2241,7 +2241,6 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
-        - $ref: "#/components/parameters/AdminReason"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementGrantRequest" } } } }
       responses:
         "200": { description: Change recorded., content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
@@ -2255,7 +2254,6 @@ paths:
       parameters:
         - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
         - { name: grant_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
-        - $ref: "#/components/parameters/AdminReason"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementRevocation" } } } }
       responses:
         "200": { description: Change recorded., content: { application/json: { schema: { type: object, properties: { ok: { type: boolean } } } } } }
@@ -2268,7 +2266,6 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
-        - $ref: "#/components/parameters/AdminReason"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProfessionalPlanGrantRequest" } } } }
       responses:
         "200": { description: Updated billing state., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceBillingSummary" } } } }
@@ -2281,7 +2278,6 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: workspace_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
-        - $ref: "#/components/parameters/AdminReason"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TrafficPackGrantRequest" } } } }
       responses:
         "200": { description: Updated billing state., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceBillingSummary" } } } }
@@ -2457,14 +2453,77 @@ paths:
           $ref: "#/components/responses/PermissionDenied"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/admin/workspaces/{workspace_id}/members:
+    parameters: [{ $ref: "#/components/parameters/WorkspaceID" }]
+    post:
+      tags: [Admin]
+      operationId: adminAddWorkspaceMember
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/AddWorkspaceMemberRequest" }, { $ref: "#/components/schemas/AdminOperationReasonRequest" }] } } } }
+      responses:
+        "201": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceMember" } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/admin/workspaces/{workspace_id}/members/{member_id}:
+    parameters: [{ $ref: "#/components/parameters/WorkspaceID" }, { $ref: "#/components/parameters/MemberID" }]
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateWorkspaceMember
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/UpdateWorkspaceMemberRoleRequest" }, { $ref: "#/components/schemas/AdminOperationReasonRequest" }] } } } }
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceMember" } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [Admin]
+      operationId: adminRemoveWorkspaceMember
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminOperationReasonRequest" } } } }
+      responses:
+        "204": { description: Operation completed. }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/admin/access-grants/{access_grant_id}:
+    parameters: [{ $ref: "#/components/parameters/AccessGrantID" }]
+    delete:
+      tags: [Admin]
+      operationId: adminRevokeAccessGrant
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminOperationReasonRequest" } } } }
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/AccessGrant" } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/admin/invitations/{invitation_id}:
+    parameters: [{ $ref: "#/components/parameters/InvitationID" }]
+    delete:
+      tags: [Admin]
+      operationId: adminRevokeInvitation
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminOperationReasonRequest" } } } }
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/Invitation" } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/admin/projects/{project_id}:
+    parameters: [{ $ref: "#/components/parameters/ProjectID" }]
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateProject
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/UpdateProjectRequest" }, { $ref: "#/components/schemas/AdminOperationReasonRequest" }] } } } }
+      responses:
+        "200": { description: Operation completed., content: { application/json: { schema: { $ref: "#/components/schemas/Project" } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /api/v1/admin/sites/{site_id}:
     parameters: [{ $ref: "#/components/parameters/SiteID" }]
     patch:
       tags: [Admin]
       operationId: adminUpdateSite
       security: [{ bearerAuth: [] }]
-      parameters: [{ name: X-Admin-Reason, in: header, required: true, schema: { type: string, minLength: 5 } }]
-      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateSiteRequest" } } } }
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/UpdateSiteRequest" }, { $ref: "#/components/schemas/AdminOperationReasonRequest" }] } } } }
       responses:
         "200": { description: Updated site., content: { application/json: { schema: { $ref: "#/components/schemas/Site" } } } }
   /api/v1/admin/sites/{site_id}/environment:
@@ -9569,15 +9628,6 @@ components:
       in: query
       schema: {type: string, enum: [all, formal, testing], default: all}
       description: Administrator data phase. Formal starts inclusively at the effective observation boundary; testing is before it. Without a boundary, existing data remains unclassified and testing is empty.
-    AdminReason:
-      name: X-Admin-Reason
-      in: header
-      required: true
-      schema:
-        type: string
-        minLength: 5
-        maxLength: 300
-      description: Reason recorded in the audit log for this system administrator operation.
     WorkspaceID:
       name: workspace_id
       in: path
@@ -10793,6 +10843,16 @@ components:
           format: password
           minLength: 8
           maxLength: 128
+    AdminOperationReason:
+      type: string
+      description: Required in the JSON body, including DELETE. Recorded in the audit log after trimming whitespace.
+      minLength: 5
+      maxLength: 300
+    AdminOperationReasonRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { $ref: "#/components/schemas/AdminOperationReason" }
     AdminReasonRequest:
       type: object
       required: [reason]
@@ -11222,7 +11282,7 @@ components:
       type: object
       required: [reason]
       properties:
-        reason: { type: string, minLength: 5, maxLength: 300 }
+        reason: { $ref: "#/components/schemas/AdminOperationReason" }
     EntitlementGrantRequest:
       type: object
       required: [kind, feature, value, reason]
@@ -11232,7 +11292,7 @@ components:
         value: { type: integer, minimum: 0, description: Add-ons enable a flag with 1. Zero means unlimited for history days, export days and key count. }
         starts_at: { $ref: "#/components/schemas/Timestamp" }
         ends_at: { $ref: "#/components/schemas/Timestamp" }
-        reason: { type: string, minLength: 5, maxLength: 300 }
+        reason: { $ref: "#/components/schemas/AdminOperationReason" }
         reference_no: { type: string, maxLength: 128 }
         amount_cents: { type: integer, minimum: 0 }
     EntitlementRecord:
@@ -11651,7 +11711,7 @@ components:
         starts_at: { $ref: "#/components/schemas/Timestamp" }
         ends_at: { $ref: "#/components/schemas/Timestamp" }
         duration_months: { type: integer, minimum: 1, description: 仅适用于服务合同或人工纠正 }
-        reason: { type: string, minLength: 5 }
+        reason: { $ref: "#/components/schemas/AdminOperationReason" }
     TrafficPackGrantRequest:
       type: object
       required: [bytes, reason]
@@ -11659,7 +11719,7 @@ components:
         bytes: { type: integer, format: int64, minimum: 1 }
         price_cents: { type: integer, format: int64, minimum: 0 }
         reference_no: { type: string }
-        reason: { type: string, minLength: 5 }
+        reason: { $ref: "#/components/schemas/AdminOperationReason" }
     RoleSummary:
       type: object
       required:

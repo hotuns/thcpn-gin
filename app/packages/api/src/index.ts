@@ -339,12 +339,8 @@ const jsonRequest = <T>(path: string, method: string, body?: unknown) =>
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
-const adminReasonRequest = <T>(path: string, method: string, reason: string, body?: unknown) =>
-  request<T>(path, {
-    method,
-    headers: { "X-Admin-Reason": reason },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+const adminReasonRequest = <T>(path: string, method: string, reason: string, body?: JsonRecord) =>
+  jsonRequest<T>(path, method, { ...body, reason: reason.trim() });
 
 export class ApiError extends Error {
   readonly status: number;
@@ -1395,7 +1391,7 @@ export const api = {
       billing: (id: string) => request<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing`),
       billingHistory: (id: string) => request<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/history`),
       grantEntitlement: (id: string, reason: string, payload: JsonRecord) => adminReasonRequest<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/entitlements`, "POST", reason, payload),
-      revokeEntitlement: (id: string, grantId: string, reason: string) => adminReasonRequest<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/entitlements/${encodeURIComponent(grantId)}/revoke`, "POST", reason, { reason }),
+      revokeEntitlement: (id: string, grantId: string, reason: string) => adminReasonRequest<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/entitlements/${encodeURIComponent(grantId)}/revoke`, "POST", reason),
       grantProfessional: (id: string, reason: string, payload: JsonRecord) => adminReasonRequest<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/grants`, "POST", reason, payload),
       addTrafficPack: (id: string, reason: string, payload: JsonRecord) => adminReasonRequest<JsonRecord>(`/api/v1/admin/workspaces/${encodeURIComponent(id)}/billing/traffic-packs`, "POST", reason, payload),
       billingRisks: (risk?: string) => request<ListResponse<JsonRecord>>(`/api/v1/admin/billing/workspaces${queryString({ risk })}`),
