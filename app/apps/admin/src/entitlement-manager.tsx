@@ -64,9 +64,10 @@ export function EntitlementManager({ workspaceId, summary, grants, refresh }: Pr
       <Button onClick={() => open("override")}>特殊授权</Button>
       <Button type="primary" onClick={() => open("addon")}>开通增值服务</Button>
     </Space>}>
-      {summary.unlimited ? <Alert type="info" message="当前组织免套餐限制，授权仍按登记的有效期计算。" /> :
-        <Space wrap>{Object.entries(summary.entitlements).map(([key, value]) =>
-          <Tag key={key} color={services[key] && value ? "green" : undefined}>{name(key)} · {format(key, value)}</Tag>)}</Space>}
+      {summary.unlimited && <Alert type="info" message="当前组织免套餐限制。开放 API 仍按组织授权、密钥上限和调用频率执行。" />}
+      <Space wrap>{Object.entries(summary.entitlements)
+        .filter(([key]) => !summary.unlimited || ["api_read", "api_keys", "api_per_minute"].includes(key))
+        .map(([key, value]) => <Tag key={key} color={services[key] && value ? "green" : undefined}>{name(key)} · {format(key, value)}</Tag>)}</Space>
       <Table<Grant> size="small" rowKey="id" dataSource={grants} pagination={{ pageSize: 6, hideOnSinglePage: true }} scroll={{ x: 900 }}
         columns={[
           { title: "类型", render: (_, g) => kinds[g.kind] },

@@ -5,7 +5,7 @@ import { Link, useOutletContext } from "react-router-dom";
 import { useAuth } from "@thcpn/auth";
 import { LanguageSwitcher, useLocale, useTheme } from "@thcpn/i18n";
 import { useWorkspace } from "@thcpn/workspace";
-import { BarChart3, Building2, ChevronRight, CreditCard, Download, Globe2, HelpCircle, Leaf, LogOut, MapPinned, Settings, ShieldCheck, Table2, Workflow } from "lucide-react";
+import { BarChart3, Building2, ChevronRight, CreditCard, Download, Globe2, HelpCircle, KeyRound, Leaf, LogOut, MapPinned, Settings, ShieldCheck, Table2, Workflow } from "lucide-react";
 import { useSystemPolicy } from "../shared/config/system-policy";
 import { Button, PageHeader, SelectInput } from "../shared/ui";
 import { platformEdition } from "./edition";
@@ -43,6 +43,7 @@ export function MorePage() {
       ]
     : [
         { to: "/workspaces", title: "platform:navigation.workspaces", description: "mobile.workspacesDescription", icon: Building2 },
+        { to: "/open-api", title: "platform:navigation.openApi", description: "mobile.openApiDescription", icon: KeyRound },
         { to: "/settings", title: "platform:navigation.settings", description: "mobile.settingsDescription", icon: Settings },
       ];
   if (!platformEdition.lite && policy.data?.billing_enabled) workspaceEntries.push({ to: "/subscription", title: "platform:navigation.subscription", description: "mobile.subscriptionDescription", icon: CreditCard });

@@ -2002,7 +2002,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** List Workspace API Keys without secret values */
+        /**
+         * List masked keys, monthly usage and effective Open API authorization
+         * @description Requires workspace.manage. Listing and revocation remain available to managers after authorization expires. Creation and API calls require api_read even when billing is off.
+         */
         get: operations["listWorkspaceApiKeys"];
         put?: never;
         /** Create an authorized Workspace API Key */
@@ -9571,6 +9574,31 @@ export interface components {
         AlertEventListResponse: {
             items: components["schemas"]["AlertEvent"][];
         };
+        WorkspaceApiKeyList: {
+            workspace_id: components["schemas"]["UUID"];
+            total: number;
+            page: number;
+            page_size: number;
+            /** @description Unexpired and unrevoked keys in this workspace. */
+            active_count: number;
+            /**
+             * Format: int64
+             * @description Monthly authentications across all keys, including revoked keys.
+             */
+            requests_this_month: number;
+            next_key_expiry?: components["schemas"]["Timestamp"];
+            access: {
+                /** @enum {string} */
+                status: "active" | "expired" | "not_enabled" | "disabled";
+                api_read: boolean;
+                /** @description Requests per key per minute. */
+                api_per_minute: number;
+                /** @description Maximum active keys. Zero means unlimited. */
+                api_keys: number;
+                expires_at?: components["schemas"]["Timestamp"];
+            };
+            items: components["schemas"]["WorkspaceApiKey"][];
+        };
         WorkspaceApiKey: {
             id: components["schemas"]["UUID"];
             workspace_id: components["schemas"]["UUID"];
@@ -9592,6 +9620,7 @@ export interface components {
             secret: string;
         };
         CreateWorkspaceApiKeyRequest: {
+            /** @description Maximum length is set by the api_key_name policy. */
             name: string;
             expires_at?: components["schemas"]["Timestamp"];
         };
@@ -13588,7 +13617,10 @@ export interface operations {
     };
     listWorkspaceApiKeys: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
             header?: never;
             path: {
                 workspace_id: components["schemas"]["UUID"];
@@ -13597,13 +13629,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description API Key list. */
+            /** @description API Key list without secrets. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WorkspaceApiKeyList"];
+                };
             };
+            400: components["responses"]["InvalidArgument"];
+            403: components["responses"]["PermissionDenied"];
         };
     };
     createWorkspaceApiKey: {
@@ -13652,6 +13688,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            403: components["responses"]["PermissionDenied"];
             404: components["responses"]["NotFound"];
         };
     };

@@ -35,7 +35,8 @@ func (s *Service) rights(ctx context.Context, pro, unlimited bool, grants Rights
 			prefix = "pro_"
 		}
 		r[key] = systemsettings.Int(ctx, prefix+key, fallback)
-		if unlimited {
+		// Unlimited billing or a demo account does not grant access to the external API.
+		if unlimited && key != "api_read" {
 			r[key] = 1
 		}
 	}
@@ -43,12 +44,13 @@ func (s *Service) rights(ctx context.Context, pro, unlimited bool, grants Rights
 		r["history_days"] = 0
 		r["export_days"] = 0
 	}
-	if unlimited {
-		r["api_keys"] = 0
-		return r
-	}
 	for k, v := range grants {
-		r[k] = v
+		if !unlimited || k == "api_read" || k == "api_keys" || k == "api_per_minute" {
+			r[k] = v
+		}
+	}
+	if unlimited {
+		return r
 	}
 	if _, ok := grants["monthly_download_gb"]; !ok && (pro || r["original"] == 1 || r["processing"] == 1 || r["batch_export"] == 1) {
 		r["monthly_download_gb"] = int(s.monthlyLimit(ctx) / (1 << 30))
@@ -67,21 +69,46 @@ func (s *Service) quota(ctx context.Context, pro bool, r, grants Rights) int64 {
 
 // Effective avoids aggregating download usage on the API, telemetry and alert hot paths.
 func (s *Service) Effective(ctx context.Context, id uuid.UUID) (Rights, error) {
+	return s.effective(ctx, id, nil)
+}
+
+// Only the key management page needs the dates. Read them in the same snapshot
+// as the permission, with the same precedence as activeRights.
+func (s *Service) effective(ctx context.Context, id uuid.UUID, access *OpenAPIAccess) (Rights, error) {
 	ctx, err := s.policyContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !s.Enabled(ctx) {
-		return s.rights(ctx, false, true, nil), nil
-	}
-	var pro, demo, gifted bool
+	var now time.Time
+	var started, paidEnd, giftEnd, grantEnd, previousEnd *time.Time
+	var demo bool
 	var grants Rights
-	err = s.db.QueryRow(ctx, `SELECT coalesce(a.professional_started_at<=now() AND a.professional_expires_at>now(),false),w.is_demo_workspace,coalesce(`+giftExpiry+`>now(),false),`+activeRights+`
- FROM workspaces w LEFT JOIN workspace_billing_accounts a ON a.workspace_id=w.id WHERE w.id=$1`, id).Scan(&pro, &demo, &gifted, &grants)
-	if err != nil {
+	query := `SELECT now(), a.professional_started_at, a.professional_expires_at,
+ w.is_demo_workspace,` + giftExpiry + `,` + activeRights
+	args := []any{&now, &started, &paidEnd, &demo, &giftEnd, &grants}
+	if access != nil {
+		query += `,
+ (SELECT g.ends_at FROM workspace_entitlement_grants g
+  WHERE g.workspace_id=w.id AND g.feature='api_read' AND g.revoked_at IS NULL
+   AND g.starts_at<=now() AND (g.ends_at IS NULL OR g.ends_at>now())
+  ORDER BY (g.kind='override') DESC,g.created_at DESC,g.id DESC LIMIT 1),
+ (SELECT max(g.ends_at) FROM workspace_entitlement_grants g
+  WHERE g.workspace_id=w.id AND g.feature='api_read' AND g.value=1
+   AND g.revoked_at IS NULL AND g.ends_at<=now())`
+		args = append(args, &grantEnd, &previousEnd)
+	}
+	query += ` FROM workspaces w LEFT JOIN workspace_billing_accounts a ON a.workspace_id=w.id WHERE w.id=$1`
+	if err = s.db.QueryRow(ctx, query, id).Scan(args...); err != nil {
 		return nil, apperr.Wrap(apperr.KindInternal, "load effective workspace rights", err)
 	}
-	r, _ := s.planRights(ctx, pro, gifted, demo, grants)
+	paid, gifted := active(started, paidEnd, now), giftEnd != nil && giftEnd.After(now)
+	r, _ := s.planRights(ctx, paid, gifted, demo || !s.Enabled(ctx), grants)
+	if access != nil {
+		if started == nil || started.After(now) {
+			paidEnd = nil
+		}
+		*access = resolveOpenAPI(ctx, r, grants, now, paidEnd, giftEnd, grantEnd, previousEnd)
+	}
 	return r, nil
 }
 

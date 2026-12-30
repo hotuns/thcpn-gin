@@ -51,6 +51,7 @@ func parseID(c *gin.Context, name string) (uuid.UUID, bool) {
 	return id, true
 }
 func (h *Handler) authorizeManage(c *gin.Context) (uuid.UUID, auth.Actor, bool) {
+	c.Header("Cache-Control", "private, no-store")
 	workspaceID, ok := parseID(c, "workspace_id")
 	if !ok {
 		return uuid.Nil, auth.Actor{}, false
@@ -76,12 +77,22 @@ func (h *Handler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
-	items, err := h.service.List(c.Request.Context(), workspaceID)
+	page, err := intParam(c, "page", 1, 1, 1000000)
 	if err != nil {
 		httpx.WriteAppError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"items": items})
+	pageSize, err := intParam(c, "page_size", 20, 1, 100)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	result, err := h.service.List(c.Request.Context(), workspaceID, page, pageSize)
+	if err != nil {
+		httpx.WriteAppError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 func (h *Handler) Create(c *gin.Context) {
 	workspaceID, actor, ok := h.authorizeManage(c)

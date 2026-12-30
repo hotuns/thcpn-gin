@@ -1703,10 +1703,16 @@ paths:
     get:
       tags: [Workspaces]
       operationId: listWorkspaceApiKeys
-      summary: List Workspace API Keys without secret values
+      summary: List masked keys, monthly usage and effective Open API authorization
+      description: Requires workspace.manage. Listing and revocation remain available to managers after authorization expires. Creation and API calls require api_read even when billing is off.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, maximum: 1000000, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       security: [{ bearerAuth: [] }]
       responses:
-        "200": { description: API Key list. }
+        "200": { description: API Key list without secrets., content: { application/json: { schema: { $ref: "#/components/schemas/WorkspaceApiKeyList" } } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
     post:
       tags: [Workspaces]
       operationId: createWorkspaceApiKey
@@ -1731,6 +1737,7 @@ paths:
         - { name: key_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
       responses:
         "204": { description: API Key revoked. }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
         "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/open/devices:
     get:
@@ -11532,6 +11539,27 @@ components:
       type: object
       required: [items]
       properties: { items: { type: array, items: { $ref: "#/components/schemas/AlertEvent" } } }
+    WorkspaceApiKeyList:
+      type: object
+      required: [workspace_id, access, items, total, page, page_size, active_count, requests_this_month]
+      properties:
+        workspace_id: { $ref: "#/components/schemas/UUID" }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
+        active_count: { type: integer, description: Unexpired and unrevoked keys in this workspace. }
+        requests_this_month: { type: integer, format: int64, description: "Monthly authentications across all keys, including revoked keys." }
+        next_key_expiry: { $ref: "#/components/schemas/Timestamp" }
+        access:
+          type: object
+          required: [status, api_read, api_per_minute, api_keys]
+          properties:
+            status: { type: string, enum: [active, expired, not_enabled, disabled] }
+            api_read: { type: boolean }
+            api_per_minute: { type: integer, minimum: 1, description: Requests per key per minute. }
+            api_keys: { type: integer, minimum: 0, description: Maximum active keys. Zero means unlimited. }
+            expires_at: { $ref: "#/components/schemas/Timestamp" }
+        items: { type: array, items: { $ref: "#/components/schemas/WorkspaceApiKey" } }
     WorkspaceApiKey:
       type: object
       required: [id, workspace_id, name, key_prefix, created_by, created_at]
@@ -11557,7 +11585,7 @@ components:
       type: object
       required: [name]
       properties:
-        name: { type: string, minLength: 1, maxLength: 100 }
+        name: { type: string, minLength: 1, description: Maximum length is set by the api_key_name policy. }
         expires_at: { $ref: "#/components/schemas/Timestamp" }
     ProfessionalPlanGrant:
       type: object

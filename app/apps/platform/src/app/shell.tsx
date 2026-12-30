@@ -18,6 +18,7 @@ import {
   CreditCard,
   Download,
   HelpCircle,
+  KeyRound,
   MapPinned,
   PanelLeftClose,
   PanelLeftOpen,
@@ -83,6 +84,7 @@ const fullNavGroups = [
     key: "management",
     items: [
       { to: "/workspaces", key: "workspaces", icon: Building2 },
+      { to: "/open-api", key: "openApi", icon: KeyRound },
       { to: "/subscription", key: "subscription", icon: CreditCard },
     ],
   },

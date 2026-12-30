@@ -31,6 +31,7 @@ export type WorkspaceWithMembership = Schema<"WorkspaceWithMembership">;
 export type WorkspaceMember = Schema<"WorkspaceMember">;
 export type WorkspaceBillingSummary = Schema<"WorkspaceBillingSummary">;
 export type WorkspaceApiKey = Schema<"WorkspaceApiKey">;
+export type WorkspaceApiKeyList = Schema<"WorkspaceApiKeyList">;
 export type WorkspaceApiKeyCreated = Schema<"CreatedWorkspaceApiKey">;
 
 export type AccessibleWorkspace = Workspace & {
@@ -390,6 +391,8 @@ const isAdminContext = () => typeof window !== "undefined" && window.location.pa
 const baseUrl =
   (import.meta as ImportMeta & { env?: Record<string, string> }).env
     ?.VITE_API_BASE_URL ?? "";
+
+export const openApiDocsUrl = `${baseUrl}/api/v1/open/docs`;
 
 export const authStorage = {
   read(): TokenPair | null {
@@ -803,8 +806,8 @@ export const api = {
     update: (workspaceId: string, payload: { name: string }) =>
       jsonRequest<WorkspaceWithMembership>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}`, "PATCH", payload),
     billing: (workspaceId: string) => request<WorkspaceBillingSummary>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/billing`),
-    apiKeys: (workspaceId: string) => request<ListResponse<WorkspaceApiKey>>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/api-keys`),
-    createApiKey: (workspaceId: string, payload: JsonRecord) => jsonRequest<WorkspaceApiKeyCreated>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/api-keys`, "POST", payload),
+    apiKeys: (workspaceId: string, page = 1, signal?: AbortSignal) => request<WorkspaceApiKeyList>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/api-keys?page=${page}`, { signal, cache: "no-store" }),
+    createApiKey: (workspaceId: string, payload: Schema<"CreateWorkspaceApiKeyRequest">) => jsonRequest<WorkspaceApiKeyCreated>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/api-keys`, "POST", payload),
     revokeApiKey: (workspaceId: string, keyId: string) => request<void>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/api-keys/${encodeURIComponent(keyId)}`, { method: "DELETE" }),
     adminList: (filters: JsonRecord = {}) =>
       request<ListResponse<JsonRecord>>(`/api/v1/admin/workspaces${queryString(filters as Record<string, string | number | boolean>)}`),

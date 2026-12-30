@@ -57,6 +57,7 @@ func newPullFixture(t *testing.T, r *records) *pullFixture {
 	owner := uuid.New()
 	f.exec(`INSERT INTO users(id,name,email) VALUES($1,'Owner','pull@test.example')`, owner)
 	f.exec(`INSERT INTO workspaces(id,type,name,owner_user_id) VALUES($1,'personal','Test',$2)`, f.org, owner)
+	f.exec(`INSERT INTO workspace_entitlement_grants(workspace_id,kind,feature,value,reason,actor_admin_id) VALUES($1,'addon','api_read',1,'test API access',$2)`, f.org, f.admin)
 	f.exec(`INSERT INTO devices(id,name,device_type) VALUES($1,'Gateway','gateway')`, f.gateway)
 	f.exec(`INSERT INTO device_assignments(device_id,workspace_id) VALUES($1,$2)`, f.gateway, f.org)
 	f.exec(`INSERT INTO data_sources(id,name,type,source_family,dsn_secret_ref,created_by) VALUES($1,'v2','http_api','lorawan_v2','env:TEST_OPEN_PULL',$2)`, f.source, f.admin)

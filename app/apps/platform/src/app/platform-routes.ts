@@ -35,6 +35,7 @@ const routes: Record<string, RouteMetadata> = {
   "/atlas/:id": { key: "atlasView", parent: "/atlas", presentation: "immersive" },
   "/workspaces": { key: "workspaces", mobileParent: "/more" },
   "/settings": { key: "settings", parent: "/workspaces" },
+  "/open-api": { key: "openApi", parent: "/workspaces", mobileParent: "/more", mobileSection: "more" },
   "/subscription": { key: "subscription", parent: "/workspaces" },
   "/notifications": { key: "notifications", parent: "/dashboard", mobileSection: "alerts" },
   "/account": { key: "account", mobileParent: "/more" },

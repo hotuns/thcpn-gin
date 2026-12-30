@@ -45,6 +45,7 @@ const FULL_ROUTE_KEYS = [
   "atlasView",
   "workspaces",
   "settings",
+  "openApi",
   "subscription",
   "notifications",
   "account",
@@ -76,6 +77,7 @@ const FULL_NAV_KEYS = [
   "exports",
   "wallboards",
   "workspaces",
+  "openApi",
   "subscription",
 ] as const;
 

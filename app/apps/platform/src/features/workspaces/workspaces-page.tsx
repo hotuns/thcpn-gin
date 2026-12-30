@@ -10,6 +10,7 @@ import {
 } from "@thcpn/workspace";
 import {
   Building2,
+  KeyRound,
   SlidersHorizontal
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -55,9 +56,9 @@ export function WorkspacesPage() {
     next.delete("action");
     setParams(next, { replace: true });
   }, [params, setParams]);
-  const manageWorkspace = (workspaceId: string) => {
+  const manageWorkspace = (workspaceId: string, path = "/settings?tab=resources") => {
     if (workspaceId !== currentId) setCurrentId(workspaceId);
-    navigate("/settings?tab=resources");
+    navigate(path);
   };
   const submit = async () => {
     if (!name.trim() || busy) return;
@@ -214,6 +215,10 @@ export function WorkspacesPage() {
                             切换
                           </Button>
                         )}
+                        <Button variant="secondary" onClick={() => manageWorkspace(item.id, "/open-api")}>
+                          <KeyRound size={14} />
+                          开放 API
+                        </Button>
                         <Button onClick={() => manageWorkspace(item.id)}>
                           <SlidersHorizontal size={14} />
                           管理

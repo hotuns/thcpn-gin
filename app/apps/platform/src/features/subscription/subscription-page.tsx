@@ -1,32 +1,23 @@
 import "./subscription-mobile.css";
-import { policyLimit } from "../../shared/config/system-policy";
-import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, ExternalLink, KeyRound, Sparkles, Trash2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Sparkles } from "lucide-react";
 import { api, formatApiError } from "@thcpn/api";
 import { useWorkspace, workspaceQueryKey } from "@thcpn/workspace";
-import { Badge, Button, Input, PageHeader, Panel, StateView } from "../../shared/ui";
+import { Badge, PageHeader, Panel, StateView } from "../../shared/ui";
 
-const text = (value: unknown, fallback = "—") => value === undefined || value === null || value === "" ? fallback : String(value);
 const GB = 1024 ** 3;
 const bytes = (value: unknown) => `${(Number(value ?? 0) / GB).toFixed(1)} GB`;
 const date = (value: unknown) => value ? new Date(String(value)).toLocaleDateString("zh-CN") : "—";
 
 export function SubscriptionPage() {
   const { currentId, current } = useWorkspace();
-  const client = useQueryClient();
-  const [keyName, setKeyName] = useState("");
-  const [createdSecret, setCreatedSecret] = useState("");
-  const [message, setMessage] = useState("");
   const billing = useQuery({ queryKey: workspaceQueryKey(currentId, "billing"), queryFn: () => api.workspaces.billing(currentId!), enabled: Boolean(currentId) });
-  const keys = useQuery({ queryKey: workspaceQueryKey(currentId, "api-keys"), queryFn: () => api.workspaces.apiKeys(currentId!), enabled: Boolean(currentId) });
   if (!currentId) return <Panel><StateView type="empty" title="请选择组织" description="订阅权益归属于组织，请先选择一个组织。" /></Panel>;
   if (billing.isLoading) return <Panel><StateView type="loading" title="正在加载订阅" description="正在汇总套餐、权益和本月用量。" /></Panel>;
   if (billing.error || !billing.data) { const error = formatApiError(billing.error); return <Panel><StateView type="error" title="订阅信息加载失败" description={error.message} requestId={error.requestId} /></Panel>; }
   const value = billing.data;
   const professional = value.subscribed_plan === "professional";
   const rights = value.entitlements;
-  const apiEnabled = rights.api_read === 1;
   const features = { original: "原图下载", batch_export: "批量及数据集导出", processing: "数据处理", advanced_alerts: "高级预警", api_read: "开放 API" };
   const benefits = (plan: Record<string, number>) => Object.entries(features).filter(([key]) => plan[key] === 1).map(([key, label]) => <li key={key}><Check size={16} /><span>{label}</span></li>);
   const windowText = (days: number) => days ? `最近 ${days} 天` : "全部保留期";
@@ -35,10 +26,8 @@ export function SubscriptionPage() {
   const packOnly = value.gift_only && !value.unlimited && !limit;
   const percent = limit > 0 ? Math.min(100, used * 100 / limit) : 0;
   const price = `¥${(Number(value.professional_annual_price_cents ?? 0) / 100).toLocaleString("zh-CN")}`;
-  const createKey = async () => { if (!keyName.trim()) return; try { const item = await api.workspaces.createApiKey(currentId, { name: keyName.trim() }); setCreatedSecret(text(item.secret, "")); setKeyName(""); setMessage(""); await client.invalidateQueries({ queryKey: workspaceQueryKey(currentId, "api-keys") }); } catch (error) { setMessage(formatApiError(error).message); } };
-  const revokeKey = async (keyId: string) => { try { await api.workspaces.revokeApiKey(currentId, keyId); await client.invalidateQueries({ queryKey: workspaceQueryKey(currentId, "api-keys") }); } catch (error) { setMessage(formatApiError(error).message); } };
   return <>
-    <PageHeader eyebrow="组织 / 订阅" title="订阅与用量" description={`${current?.name ?? "当前组织"}的套餐权益、下载用量与开放 API。`} />
+    <PageHeader eyebrow="组织 / 订阅" title="订阅与用量" description={`${current?.name ?? "当前组织"}的套餐权益与下载用量。`} />
     <div className="subscription-page">
       {(value.notices ?? []).map((notice) => <div key={notice.code} className={`notice ${notice.level}`}>{notice.message}{notice.code === "professional_expiring" ? `，剩余 ${value.days_until_expiry} 天` : ""}</div>)}
       <section className={`subscription-hero ${professional ? "is-pro" : ""}`}>
@@ -55,7 +44,7 @@ export function SubscriptionPage() {
       {limit > 0 && <Panel className="subscription-usage"><div className="panel-header"><div><h2 className="panel-title">下载流量</h2></div><strong>{percent.toFixed(1)}%</strong></div><div className="billing-usage-track"><span style={{ width: `${percent}%` }} /></div><div className="billing-usage-meta"><span>{bytes(used)} 已使用</span><span>{bytes(limit)} 月度额度</span></div></Panel>}
       <Panel>
         <div className="panel-header"><h2 className="panel-title">组织当前权益</h2></div>
-        <div className="api-key-list">
+        <div className="subscription-rights-list">
           <div><strong>历史查询</strong><span>{windowText(rights.history_days)}</span></div>
           <div><strong>数据导出</strong><span>{windowText(rights.export_days)}</span></div>
           {Object.entries(features).map(([key, label]) => <div key={key}><strong>{label}</strong><Badge tone={rights[key] ? "success" : "neutral"}>{rights[key] ? "已开通" : "未开通"}</Badge></div>)}
@@ -93,13 +82,6 @@ export function SubscriptionPage() {
         </div>
         <div className="pricing-footnote"><strong>开放 API 等增值服务可独立开通</strong><span>联系服务人员按组织签约，私有化部署和定制服务单独报价。</span></div>
       </section>
-      <Panel><div className="panel-header"><div><h2 className="panel-title">开放 API</h2></div><div className="api-key-heading-actions"><a href="/api/v1/open/docs" target="_blank" rel="noreferrer"><Button variant="secondary"><ExternalLink size={14} />API 文档</Button></a><Badge tone={apiEnabled ? "success" : "neutral"}>{apiEnabled ? "可用" : "未开通"}</Badge></div></div>
-        {apiEnabled && <p>每个密钥 {rights.api_per_minute} 次 / 分钟 · 有效密钥数量 {rights.api_keys ? `上限 ${rights.api_keys} 个` : "不限"}</p>}
-        {createdSecret && <div className="api-key-secret"><div><strong>请立即保存此密钥</strong><span>关闭后将无法再次查看完整值</span></div><code>{createdSecret}</code><Button variant="secondary" onClick={() => void navigator.clipboard.writeText(createdSecret)}><Copy size={14} />复制</Button></div>}
-        {apiEnabled && <div className="api-key-create"><Input value={keyName} maxLength={policyLimit("api_key_name",100)} placeholder="输入密钥名称，例如：实验室数据服务" onChange={(event) => setKeyName(event.target.value)} /><Button onClick={() => void createKey()} disabled={!keyName.trim()}><KeyRound size={14} />创建密钥</Button></div>}
-        {message && <div className="notice warning">{message}</div>}
-        <div className="api-key-list">{(keys.data?.items ?? []).map((item) => <div key={text(item.id)}><div><strong>{text(item.name)}</strong><span><code>{text(item.key_prefix)}...</code> · 本月 {Number(item.requests_this_month ?? 0).toLocaleString("zh-CN")} 次 · {item.revoked_at ? "已撤销" : item.last_used_at ? `最近使用 ${new Date(String(item.last_used_at)).toLocaleString()}` : "尚未使用"}</span></div>{!item.revoked_at && <Button variant="secondary" onClick={() => void revokeKey(text(item.id))}><Trash2 size={14} />撤销</Button>}</div>)}{!keys.isLoading && !(keys.data?.items ?? []).length && <StateView type="empty" title={apiEnabled ? "暂无 API Key" : "开放 API 尚未启用"} description={apiEnabled ? "创建密钥后可供第三方系统访问当前组织数据。" : "组织开通开放 API 服务后可创建密钥。"} />}</div>
-      </Panel>
     </div>
   </>;
 }

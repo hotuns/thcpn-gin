@@ -52,7 +52,7 @@ export function AdminSystemSettings() {
     finally { setSaving(false); }
   };
   const fieldHelp = (field: SystemSettingField) => {
-    if (field.key === "billing_enabled") return "关闭后取消套餐门槛和下载额度限制，查询、上传等系统参数仍生效。";
+    if (field.key === "billing_enabled") return "关闭后取消套餐门槛和下载额度限制。开放 API 的授权、密钥上限和调用频率，以及查询、上传等系统参数仍生效。";
     if (field.key === "password_max_bytes") return "bcrypt 最大支持 72 字节；英文和数字各占 1 字节，中文通常占 3 字节。";
     if (field.key === "export_points" || field.key === "query_points") return "数值越大，查询耗时和内存占用越高。";
     if (field.key.endsWith("ttl_seconds")) return "只影响新发送的验证码，已发送验证码的过期时间不变。";
@@ -74,7 +74,7 @@ export function AdminSystemSettings() {
         <Select aria-label="参数组" value={currentGroup} onChange={setActive} style={{ minWidth: 180 }}
           options={groups.map(group => ({ value: group, label: group }))} />
       </Space>
-      {currentGroup === "套餐参数" && <Alert type="info" message={query.data?.billing_enabled ? "套餐限制已启用。组织特殊授权优先于增值服务和套餐默认值。" : "当前未启用套餐限制。启用并保存后，以下套餐窗口和额度将对用户生效。"} style={{ marginBottom: 16 }} />}
+      {currentGroup === "套餐参数" && <Alert type="info" message={query.data?.billing_enabled ? "套餐限制已启用。组织特殊授权优先于增值服务和套餐默认值。" : "当前未启用套餐限制。开放 API 的授权和密钥上限仍生效。"} style={{ marginBottom: 16 }} />}
       <Form form={form} layout="vertical" preserve onValuesChange={values => Object.keys(values).forEach(name => edited.current.add(name))}>
         <Row gutter={[24, 0]}>{currentFields.map(field => <Col key={field.key} xs={24} xl={12}><Form.Item name={field.key} label={`${field.label}（${field.unit}）`} extra={fieldHelp(field)} getValueProps={field.kind === "switch" ? (value: number) => ({ checked: value === 1 }) : undefined} getValueFromEvent={field.kind === "switch" ? (checked: boolean) => checked ? 1 : 0 : undefined} rules={[{ required: true, message: "请输入配置值" }, { type: "integer", min: field.min, max: field.max, message: `请输入 ${field.min}–${field.max} 的整数` }]}>
           {field.kind === "switch" ? <Switch checkedChildren="启用" unCheckedChildren="关闭" /> : <InputNumber min={field.min} max={field.max} precision={0} controls style={{ width: "100%" }} />}

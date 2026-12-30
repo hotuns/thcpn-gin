@@ -61,6 +61,9 @@ const DataComparisonPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("../features/settings/settings").then((module) => ({ default: module.SettingsPage })),
 );
+const OpenApiPage = lazy(() =>
+  import("../features/workspaces/open-api-page").then((module) => ({ default: module.OpenApiPage })),
+);
 const SubscriptionPage = lazy(() =>
   import("../features/subscription/subscription-page").then((module) => ({ default: module.SubscriptionPage })),
 );
@@ -152,6 +155,7 @@ export function PlatformApp() {
             )}
             <Route path="/atlas/:id" element={<AtlasPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            {!platformEdition.lite && <Route path="/open-api" element={<OpenApiPage />} />}
             {!platformEdition.lite && billingEnabled ? (
               <Route path="/subscription" element={<SubscriptionPage />} />
             ) : null}

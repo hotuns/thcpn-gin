@@ -1,0 +1,28 @@
+.open-api-page { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.open-api-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.open-api-summary .panel { display: grid; align-content: start; grid-template-rows: auto minmax(32px, auto) auto; align-items: center; gap: 6px; padding: 18px; min-width: 0; overflow-wrap: anywhere; }
+.open-api-summary .panel > span, .open-api-summary small { color: var(--muted); font-size: var(--font-size-small); }
+.open-api-summary strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.open-api-keys { min-width: 0; }
+.open-api-keys .panel-header, .open-api-keys .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.open-api-keys .panel-header { justify-content: space-between; }
+.open-api-keys .cell-title { max-width: 26ch; white-space: normal; overflow-wrap: anywhere; }
+.open-api-pages { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.open-api-pages span { margin-right: auto; font-size: var(--font-size-small); color: var(--muted); }
+.open-api-note { color: var(--muted); margin: 12px 0; line-height: 1.6; }
+.open-api-dialog, .open-api-dialog form, .open-api-dialog label { min-width: 0; overflow-wrap: anywhere; }
+.open-api-dialog form, .open-api-dialog label { display: grid; gap: 16px; }
+.open-api-dialog label { gap: 8px; }
+.open-api-dialog input { width: 100%; min-width: 0; }
+.open-api-dialog [role=alert] { color: var(--danger); margin: 0; }
+.open-api-secret { min-width: 0; padding: 14px; border-radius: 6px; background: var(--surface-muted); line-height: 1.6; overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 1000px) {
+  .open-api-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+  .open-api-summary { gap: 8px; }
+  .open-api-summary .panel { padding: 12px; }
+  .open-api-summary strong { font-size: 16px; }
+  .open-api-keys .cell-title { max-width: none; }
+  .open-api-keys .header-actions { gap: 6px; }
+}

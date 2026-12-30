@@ -75,11 +75,25 @@ type OpenDataStream struct {
 }
 
 func NewService(db *pgxpool.Pool, billingService *billing.Service) *Service {
+	if billingService == nil {
+		billingService = billing.NewService(db, billing.Policy{})
+	}
 	return &Service{db: db, billing: billingService, windows: map[uuid.UUID]rateWindow{}}
 }
 func hashSecret(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(sum[:])
+}
+
+func (s *Service) apiRights(ctx context.Context, workspaceID uuid.UUID) (billing.Rights, error) {
+	rights, err := s.billing.Effective(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if rights["api_read"] != 1 {
+		return nil, apperr.New(apperr.KindPermissionDenied, "当前组织未开通开放 API 或授权已到期")
+	}
+	return rights, nil
 }
 
 func (s *Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, name string, expiresAt *time.Time) (CreatedAPIKey, error) {
@@ -93,17 +107,11 @@ func (s *Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, nam
 	if expiresAt != nil && !expiresAt.After(time.Now().UTC()) {
 		return CreatedAPIKey{}, apperr.New(apperr.KindInvalidArgument, "expires_at must be in the future")
 	}
-	maxKeys := 0
-	if s.billing != nil {
-		rights, err := s.billing.Effective(ctx, workspaceID)
-		if err != nil {
-			return CreatedAPIKey{}, err
-		}
-		if rights["api_read"] != 1 {
-			return CreatedAPIKey{}, apperr.New(apperr.KindPermissionDenied, "当前组织未开通开放 API")
-		}
-		maxKeys = rights["api_keys"]
+	rights, err := s.apiRights(ctx, workspaceID)
+	if err != nil {
+		return CreatedAPIKey{}, err
 	}
+	maxKeys := rights["api_keys"]
 	random := make([]byte, 32)
 	if _, err := rand.Read(random); err != nil {
 		return CreatedAPIKey{}, apperr.Wrap(apperr.KindInternal, "generate api key", err)
@@ -137,24 +145,45 @@ func (s *Service) Create(ctx context.Context, workspaceID, userID uuid.UUID, nam
 	}
 	return CreatedAPIKey{APIKey: item, Secret: secret}, nil
 }
-func (s *Service) List(ctx context.Context, workspaceID uuid.UUID) ([]APIKey, error) {
-	rows, err := s.db.Query(ctx, `SELECT k.id,k.workspace_id,k.name,k.key_prefix,k.created_by,k.expires_at,k.last_used_at,k.revoked_at,k.created_at,
-		COALESCE((SELECT sum(u.request_count) FROM workspace_api_usage_daily u WHERE u.api_key_id=k.id AND u.usage_date>=date_trunc('month',CURRENT_DATE)::date),0)
-		FROM workspace_api_keys k WHERE k.workspace_id=$1 ORDER BY k.created_at DESC`, workspaceID)
-	if err != nil {
-		return nil, apperr.Wrap(apperr.KindInternal, "list api keys", err)
-	}
-	defer rows.Close()
-	items := []APIKey{}
-	for rows.Next() {
-		var item APIKey
-		if err = rows.Scan(&item.ID, &item.WorkspaceID, &item.Name, &item.KeyPrefix, &item.CreatedBy, &item.ExpiresAt, &item.LastUsedAt, &item.RevokedAt, &item.CreatedAt, &item.RequestsThisMonth); err != nil {
-			return nil, apperr.Wrap(apperr.KindInternal, "scan api key", err)
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+
+type KeyPage struct {
+	WorkspaceID       uuid.UUID             `json:"workspace_id"`
+	Access            billing.OpenAPIAccess `json:"access"`
+	Items             []APIKey              `json:"items"`
+	Page              int                   `json:"page"`
+	PageSize          int                   `json:"page_size"`
+	Total             int                   `json:"total"`
+	ActiveCount       int                   `json:"active_count"`
+	RequestsThisMonth int64                 `json:"requests_this_month"`
+	NextKeyExpiry     *time.Time            `json:"next_key_expiry,omitempty"`
 }
+
+// Managers can review usage and revoke keys even after access expires.
+// Select only public fields. The totals and page come from the same snapshot.
+func (s *Service) List(ctx context.Context, workspaceID uuid.UUID, page, pageSize int) (KeyPage, error) {
+	access, err := s.billing.OpenAPIAccess(ctx, workspaceID)
+	if err != nil {
+		return KeyPage{}, err
+	}
+	result := KeyPage{WorkspaceID: workspaceID, Access: access, Page: page, PageSize: pageSize}
+	err = s.db.QueryRow(ctx, `WITH scoped AS (
+		SELECT k.id,k.workspace_id,k.name,k.key_prefix,k.created_by,k.expires_at,k.last_used_at,k.revoked_at,k.created_at,
+			COALESCE((SELECT sum(u.request_count) FROM workspace_api_usage_daily u
+			 WHERE u.api_key_id=k.id AND u.usage_date>=date_trunc('month',CURRENT_DATE)::date),0)::bigint AS requests_this_month
+		FROM workspace_api_keys k WHERE k.workspace_id=$1
+	), page_items AS (
+		SELECT * FROM scoped ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3
+	)
+	SELECT count(*), count(*) FILTER (WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())),
+		COALESCE(sum(requests_this_month),0)::bigint,min(expires_at) FILTER (WHERE revoked_at IS NULL AND expires_at>now()),
+		COALESCE((SELECT jsonb_agg(p ORDER BY p.created_at DESC,p.id DESC) FROM page_items p),'[]'::jsonb)
+	FROM scoped`, workspaceID, pageSize, (page-1)*pageSize).Scan(&result.Total, &result.ActiveCount, &result.RequestsThisMonth, &result.NextKeyExpiry, &result.Items)
+	if err != nil {
+		return KeyPage{}, apperr.Wrap(apperr.KindInternal, "list api keys", err)
+	}
+	return result, nil
+}
+
 func (s *Service) Revoke(ctx context.Context, workspaceID, keyID uuid.UUID) error {
 	tag, err := s.db.Exec(ctx, `UPDATE workspace_api_keys SET revoked_at=COALESCE(revoked_at,now()),updated_at=now() WHERE id=$1 AND workspace_id=$2`, keyID, workspaceID)
 	if err != nil {
@@ -182,17 +211,11 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (APIKey, erro
 	if item.RevokedAt != nil || (item.ExpiresAt != nil && !item.ExpiresAt.After(now)) {
 		return APIKey{}, apperr.New(apperr.KindUnauthorized, "api key is inactive")
 	}
-	rate := systemsettings.Int(ctx, "api_per_minute", 600)
-	if s.billing != nil {
-		rights, err := s.billing.Effective(ctx, item.WorkspaceID)
-		if err != nil {
-			return APIKey{}, err
-		}
-		if rights["api_read"] != 1 {
-			return APIKey{}, apperr.New(apperr.KindPermissionDenied, "当前组织未开通开放 API 或授权已到期")
-		}
-		rate = rights["api_per_minute"]
+	rights, err := s.apiRights(ctx, item.WorkspaceID)
+	if err != nil {
+		return APIKey{}, err
 	}
+	rate := rights["api_per_minute"]
 	if !s.allow(item.ID, now, rate) {
 		return APIKey{}, apperr.New(apperr.KindRateLimited, fmt.Sprintf("每个 API 密钥每分钟最多调用 %d 次，请稍后重试", rate))
 	}
