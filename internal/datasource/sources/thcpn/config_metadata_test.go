@@ -248,7 +248,11 @@ func TestTHCPNTemplateSplitsProtocolAndPlatformMetrics(t *testing.T) {
 	params := map[string]any{"wait_time": 0, "command": nil, "contents": []any{
 		map[string]any{"key": "bat2", "decode": "5.0,0.0,3.61", "info": map[string]any{"name": "电池电压", "unit": "V", "index": 0}, "extension": "keep"},
 	}}
+	if _, err := db.Exec(ctx, `INSERT INTO standard_metrics (code,name,unit,short_key) VALUES ('battery_voltage','电池电压','V','bat')`); err != nil {
+		t.Fatal(err)
+	}
 	in := platform.SensorTemplateWriteInput{ActorID: testdb.Admin(t, db), SensorType: "电压采集", Port: "ad", Driver: "ad", PortNum: 5, Params: params}
+	in.Metrics = []map[string]any{{"key": "bat2", "name": "电池电压", "standard_code": "battery_voltage"}}
 	in.Variants = SourceTemplateVariant(in)
 	item, err := svc.CreateSensorTemplate(ctx, in)
 	if err != nil {
@@ -269,7 +273,7 @@ func TestTHCPNTemplateSplitsProtocolAndPlatformMetrics(t *testing.T) {
 		t.Fatalf("unexpected storage %s %s %s", protocol, metrics, variant)
 	}
 	// Updating a template cannot alter the copy already used by a device.
-	in.Metrics = []map[string]any{{"key": "bat2", "name": "电压"}}
+	in.Metrics = []map[string]any{{"key": "bat2", "name": "电压", "standard_code": "battery_voltage"}}
 	renamed, err := svc.UpdateSensorTemplate(ctx, item.ID, in)
 	if err != nil || renamed.Metrics[0].Name != "电压" || renamed.Metrics[0].Unit != "V" || !platform.JsonSemanticallyEqual(platform.MustJSON(renamed.ConfigEntry), wire) {
 		t.Fatalf("platform template edit: %v %+v", err, renamed)

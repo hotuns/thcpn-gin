@@ -20,3 +20,15 @@ export function allocateKey(preferred: string, used: Set<string>, fallback = "m"
   }
   throw new Error("无法分配唯一 Key，请检查设备数据流");
 }
+
+// A selection may release this row's last suggestion, never a manually entered
+// key or a matching key still occupied by another protocol item.
+export function suggestMetricKey(shortKey: string, occupied: Iterable<string>, key?: string, generated?: string) {
+  if (key && key !== generated) return undefined;
+  const keys = Array.from(occupied);
+  if (key) {
+    const index = keys.indexOf(key);
+    if (index >= 0) keys.splice(index, 1);
+  }
+  return allocateKey(shortKey, new Set(keys));
+}

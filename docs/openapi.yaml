@@ -4295,6 +4295,7 @@ paths:
       tags: [Admin]
       operationId: adminCreateSensorTemplate
       summary: Create a platform sensor template
+      description: Select an enabled standard observation metric for every new field. This also applies to template copies and JSON edits. A standard may be used repeatedly with different reporting keys.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -4445,6 +4446,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/SensorTemplate" }
         "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Admin]
+      operationId: adminUpdateSensorTemplate
+      summary: Replace a platform sensor template
+      description: New and renamed keys must use enabled standard metrics. Existing keys may retain their previous classifications, including disabled references or legacy unclassified fields.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SensorTemplateRequest" }
+      responses:
+        "200":
+          description: Updated sensor template.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SensorTemplate" }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteSensorTemplate
+      summary: Delete a platform sensor template
+      security: [{ bearerAuth: [] }]
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/admin/sensor-templates/import:
     post:
       tags: [Admin]
@@ -4476,32 +4504,6 @@ paths:
         "400": { $ref: "#/components/responses/InvalidArgument" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Internal" }
-    put:
-      tags: [Admin]
-      operationId: adminUpdateSensorTemplate
-      summary: Replace a platform sensor template
-      security: [{ bearerAuth: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/SensorTemplateRequest" }
-      responses:
-        "200":
-          description: Updated sensor template.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SensorTemplate" }
-        "400": { $ref: "#/components/responses/InvalidArgument" }
-        "404": { $ref: "#/components/responses/NotFound" }
-    delete:
-      tags: [Admin]
-      operationId: adminDeleteSensorTemplate
-      summary: Delete a platform sensor template
-      security: [{ bearerAuth: [] }]
-      responses:
-        "204": { description: Deleted. }
-        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/admin/devices/{device_id}/telemetry/earliest:
     parameters:
       - $ref: "#/components/parameters/DeviceID"
@@ -14284,6 +14286,8 @@ components:
         port_num: { type: integer, format: int64 }
         driver: { type: string }
         port_nums:
+          deprecated: true
+          description: Always empty for older admin clients. Use port_num as the default port.
           type: array
           items: { type: integer }
         params:
@@ -14300,7 +14304,7 @@ components:
             additionalProperties: true
         config_entry:
           type: object
-          description: THCPN V1 uses port, sensor (driver), port_num and params. The template's port_nums choices and platform labels are excluded. Port number zero is valid.
+          description: THCPN V1 uses port, sensor (driver), port_num and params. Platform labels are excluded. Port number zero is valid.
           additionalProperties: true
         valid: { type: boolean }
         warnings:
@@ -14309,18 +14313,15 @@ components:
         created_at: { $ref: "#/components/schemas/Timestamp" }
         updated_at: { $ref: "#/components/schemas/Timestamp" }
     SensorTemplateRequest:
-      description: One immutable source family per template. THCPN V1 requires port, driver (sensor on the wire), a nonnegative port_num and params with at least one contents entry. Command and decode may be absent depending on the driver. The port_nums list is for selection only. Send platform labels and units in metrics[].info, and optionally metrics[].standard_code. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (required address 0-255, function 3 or 4, register, count 1-125, optional crc_order) generates the native request with CRC16 for 485 ports regardless of driver name. Omit modbus_read to keep a raw or custom command unchanged. crc_order accepts low_high (default, low byte first) or high_low (high byte first). It affects only the two checksum bytes and is not sent as a device field.
+      description: One immutable source family per template. THCPN V1 requires port, driver (sensor on the wire), a nonnegative port_num and params with at least one contents entry. Command and decode may be absent depending on the driver. The default port number can be changed when adding the sensor to a device. Send platform labels and units in metrics[].info. Include an enabled metrics[].standard_code for each new field. Reporting keys must be unique across the whole template, including all protocol items. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (required address 0-255, function 3 or 4, register, count 1-125, optional crc_order) generates the native request with CRC16 for 485 ports regardless of driver name. Omit modbus_read to keep a raw or custom command unchanged. crc_order accepts low_high (default, low byte first) or high_low (high byte first). It affects only the two checksum bytes and is not sent as a device field.
       type: object
-      required: [sensor_type, port_num, port_nums, params, status, variants]
+      required: [sensor_type, port_num, params, status, variants]
       properties:
         sensor_type: { type: string, minLength: 1 }
         description: { type: string }
         port: { type: string }
         port_num: { type: integer, format: int64 }
         driver: { type: string }
-        port_nums:
-          type: array
-          items: { type: integer }
         params:
           type: object
           additionalProperties: true

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { Alert, Descriptions, Form, Input, InputNumber, Table, Tabs } from "@thcpn/admin-ui";
-import type { FormInstance } from "antd";
+import { Alert, Descriptions, Form, Input, InputNumber, Tabs } from "@thcpn/admin-ui";
+import { Collapse, type FormInstance } from "antd";
+import { CarbonSensorList } from "./carbon-sensor-fields";
 import { validateConfigField, type DeviceConfigFields } from "@thcpn/api";
 import { carbonControlFields, isCarbonObject, parseCarbonConfigContent, validateCarbonConfig } from "./carbon-config-model";
 
@@ -15,23 +16,23 @@ export function CarbonConfigEditor({ form,initialPart }: { initialPart?:string;f
     } catch (error) { return { draft: null, errors: [error instanceof Error ? error.message : "Carbon 配置 JSON 无效"] }; }
   }, [data, image, control]);
   const sensors = (parsed.draft?.data ?? []).filter(isCarbonObject);
-  return <section aria-label="Carbon 配置编辑器">
+  const visual = parsed.draft && sensors.length === parsed.draft.data.length && sensors.every(sensor => {
+    const params = sensor.params;
+    return isCarbonObject(params) && (params.contents === undefined ||
+      (Array.isArray(params.contents) && params.contents.every(isCarbonObject)));
+  });
+  return <section aria-label="Carbon 配置编辑器" className="visual-config-editor">
     <Form.Item name="expected_config_id" hidden><InputNumber /></Form.Item>
-    <Alert type="info" showIcon title="Carbon 原生配置"
-      description="采集项使用 sensor_id、hardware_interface_type/channel 和 software_interface_type。直接编辑原生 JSON，保留协议参数、未知字段和空的控制计划。" />
     {parsed.errors.length ? <Alert type="error" showIcon title="请修正 Carbon 配置" description={parsed.errors.join("；")} style={{ marginBlock: 12 }} /> : null}
     <Tabs tabBarStyle={initialPart?{display:"none"}:undefined} defaultActiveKey={initialPart==="images"?"image":initialPart==="control"?"control":"data"} items={[
-      { key: "data", label: `采集配置 ${sensors.length}`, forceRender: true, children: <>
-        <Table size="small" pagination={false} rowKey={sensor => `${String(sensor.sensor_id)}-${sensors.indexOf(sensor)}`} dataSource={sensors} scroll={{ x: 650 }} columns={[
-          { title: "传感器 ID", dataIndex: "sensor_id", width: 110 },
-          { title: "说明", dataIndex: "description" },
-          { title: "硬件接口", dataIndex: "hardware_interface_type", width: 100 },
-          { title: "通道", dataIndex: "hardware_interface_channel", width: 80 },
-          { title: "协议", dataIndex: "software_interface_type", width: 120 },
-        ]} />
-        <Form.Item name="data_json" label="Carbon 采集配置 · data_json" rules={[{ required: true }, { validator: (_, value) => validateConfigField(value, "array") }]} style={{ marginTop: 16 }}>
-          <Input.TextArea aria-label="Carbon 采集配置 JSON" rows={18} className="code-input" spellCheck={false} />
-        </Form.Item>
+      { key: "data", label: `传感器 ${sensors.length}`, forceRender: true, children: <>
+        {visual &&
+          <CarbonSensorList items={sensors} onChange={items => form.setFieldValue("data_json", JSON.stringify(items, null, 2))} />}
+        <Collapse ghost items={[{key: "raw", label: "高级设置 · 原生 JSON", forceRender: true, children:
+          <Form.Item name="data_json" label="碳汇站采集配置" rules={[{ required: true }, { validator: (_, value) => validateConfigField(value, "array") }]}>
+            <Input.TextArea aria-label="Carbon 采集配置 JSON" rows={18} className="code-input" spellCheck={false} />
+          </Form.Item>
+        }]} />
       </> },
       { key: "image", label: "图片配置", forceRender: true, children: <Form.Item name="image_json" label="Carbon 图片配置 · image_json" extra="无图片配置时保留 []。" rules={[{ required: true }, { validator: (_, value) => validateConfigField(value, "array") }]}>
         <Input.TextArea aria-label="Carbon 图片配置 JSON" rows={12} className="code-input" spellCheck={false} />

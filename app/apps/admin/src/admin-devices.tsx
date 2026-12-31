@@ -1,7 +1,7 @@
 import { isDerivedCapability as automatic } from "@thcpn/api";
 import { channelIdentity, saveChannelDrafts, type ChannelDraft } from "./channel-config";
 import { sensorMetrics } from "./thcpn-config-model";
-import { checkPositionKeys, savePositions, type PositionDraft } from "./sensor-positions";
+import { checkPositionKeys, observationSummary, savePositions, type PositionDraft } from "./sensor-positions";
 import { ImageChannels } from "./admin-image-channels";
 import { DeviceAbilities } from "./admin-image-types";
 import { AdminSIMUsage } from "./admin-sim-usage";
@@ -86,6 +86,7 @@ import { AdminDeviceInstallation, AdminDeviceNodes } from "./admin-device-instal
 import { DeviceOperations, ReturnToStock } from "./admin-device-operations";
 import { AdminDeviceCarbon } from "./admin-device-carbon";
 import { AdminDeviceCamera } from "./admin-device-camera";
+import { AdvancedSamplingFields, SamplingDrawerBody } from "./admin-sampling-editor";
 import { StationSections } from "./device-config-sections";
 import { AdminExportsPage } from "./admin-exports";
 import { adminEdition } from "./edition";
@@ -188,6 +189,8 @@ export function AdminDevicesPage() {
   const [selected, setSelected] = useState<JsonRecord | null>(null);
   const [mode, setMode] = useState<Mode>(null);
   const [configPart,setConfigPart]=useState("sensors");
+  const [advancedPlan,setAdvancedPlan]=useState(false);
+  const editingPlan = mode==="config" && configPart==="control";
   const sourceQuery = useQuery({
     queryKey: ["admin", "sources", "device-create"],
     queryFn: api.admin.sources,
@@ -260,6 +263,7 @@ export function AdminDevicesPage() {
   const open = (next: Exclude<Mode, null>, record: JsonRecord) => {
     if (next === "firmware") { setFirmwareDevice(record); return; }
     setSelected(record);
+    setAdvancedPlan(false);
     setMode(next);
     setDetail(null);
     setFeedback("");
@@ -459,7 +463,7 @@ export function AdminDevicesPage() {
       if (mode === "config") {
         const thcpn = selected?.source_family === "thcpn";
         // Advanced JSON fields may never have mounted while editing visually.
-        const draft: DeviceConfigFields = thcpn ? form.getFieldsValue(true) : fields;
+        const draft: DeviceConfigFields = form.getFieldsValue(true);
         // Visual editors can reserialize other sections. Keep the loaded values for those.
         const config = configPart === "full" ? draft : configFieldsFromDetail(detail as JsonRecord);
         if (configPart !== "full") {
@@ -478,7 +482,7 @@ export function AdminDevicesPage() {
           : prepareDeviceConfigSave(String(selected?.source_family ?? ""), config, (detail ?? {}) as JsonRecord);
         if (positions.length) {
           checkPositionKeys(positions, (review.payload.data_json as JsonRecord[]).flatMap(sensorMetrics).map(m => String(m.key)));
-          review.changes.push(`更新 ${positions.length} 项观测位置，仅平台生效`);
+          review.changes.push(observationSummary(positions) + "，仅平台生效");
         }
         if (observations.length && !platformOnly) {
           review.payload.observations = observations;
@@ -498,13 +502,13 @@ export function AdminDevicesPage() {
         // Defaults for new keys go through the source write's recovery path. Existing rows require revision checks.
         const updates = platformOnly ? positions : positions.filter(d => d.base);
         if (updates.length) {
-          if (!synced) positionResult = "平台同步失败，原指标的位置未修改。恢复同步后请重新设置。";
+          if (!synced) positionResult = "平台同步失败，原指标的观测资料未修改。恢复同步后请重新设置。";
           else try {
             await savePositions(id, updates);
           } catch (error) {
             const reason = formatApiError(error).message;
-            if (platformOnly) throw new Error("观测位置未保存。" + reason);
-            positionResult = (review.payload.platform_only ? "平台资料已保存，原指标的位置未修改。" : "设备配置已保存，原指标的位置未修改。") + reason;
+            if (platformOnly) throw new Error("观测资料未保存。" + reason);
+            positionResult = (review.payload.platform_only ? "平台资料已保存，原指标的观测资料未修改。" : "设备配置已保存，原指标的观测资料未修改。") + reason;
           }
         }
         let imageResult="";
@@ -514,7 +518,7 @@ export function AdminDevicesPage() {
             await saveChannelDrafts(id,drafts);
           }catch(error){
             if(platformOnly && !updates.length) throw error;
-            imageResult=(platformOnly ? "观测位置已保存，影像类型未保存。" : review.payload.platform_only ? "平台资料已保存，影像类型未保存。" : "设备配置已保存，影像类型未保存。")+(error instanceof Error?error.message:"请在图片通道中重新设置");
+            imageResult=(platformOnly ? "观测资料已保存，影像类型未保存。" : review.payload.platform_only ? "平台资料已保存，影像类型未保存。" : "设备配置已保存，影像类型未保存。")+(error instanceof Error?error.message:"请在图片通道中重新设置");
           }
         }
         setConfigResult({deviceName:value(selected?.name,id), response:{...response,imageResult,positionResult}});
@@ -706,12 +710,19 @@ export function AdminDevicesPage() {
     <>
       {firmwareDevice ? <DeviceFirmwareDialog key={String(firmwareDevice.id)} deviceId={String(firmwareDevice.id)} deviceName={value(firmwareDevice.name)} assetNo={value(firmwareDevice.asset_no)} onClose={() => setFirmwareDevice(null)} /> : null}
       {configResult ? <ConfigApplyResult result={configResult} onClose={() => setConfigResult(null)} /> : null}
-      <Drawer title={mode==="config"&&configPart!=="full" ? `编辑${configPart==="images"?"图片配置":configPart==="control"?"控制计划":"传感器配置"} · ${selected?.name??""}` : drawerTitle(mode, selected)} open={Boolean(mode)} onClose={close} size={mode === "config" ? 1180 : 620} footer={<Space orientation="vertical" style={{ width: "100%" }}>{feedback && <Alert role="alert" type="error" showIcon title={feedback} />}{mode === "attributes" ? <Button onClick={close}>关闭</Button> : <Space><Button onClick={close}>取消</Button><Button type="primary" danger={mode === "config"} disabled={mode==="config"&&(!detail||configConflict)} loading={busy} onClick={() => void (mode === "create-device" && createdSourceDevice?.sync_error ? retryCreatedSourceDevice() : submit())}>{mode === "create-device" && createdSourceDevice?.sync_error ? (createdSourceDevice.source_kind === "lorawan_v2" ? "重试默认配置" : "重试同步") : mode === "create-device" ? "创建设备" : "保存"}</Button></Space>}</Space>}>
+      <Drawer title={mode==="config"&&configPart!=="full" ? `编辑${configPart==="images"?"图片配置":configPart==="control"?"采集与上传计划":"传感器配置"} · ${selected?.name??""}` : drawerTitle(mode, selected)} open={Boolean(mode)} onClose={close} size={mode === "config" ? 1180 : 620} footer={editingPlan&&!advancedPlan?null:<Space orientation="vertical" style={{ width: "100%" }}>{feedback && <Alert role="alert" type="error" showIcon title={feedback} />}{mode === "attributes" ? <Button onClick={close}>关闭</Button> : <Space><Button onClick={close}>取消</Button><Button type="primary" danger={mode === "config"} disabled={mode==="config"&&(!detail||configConflict)} loading={busy} onClick={() => void (mode === "create-device" && createdSourceDevice?.sync_error ? retryCreatedSourceDevice() : submit())}>{mode === "create-device" && createdSourceDevice?.sync_error ? (createdSourceDevice.source_kind === "lorawan_v2" ? "重试默认配置" : "重试同步") : mode === "create-device" ? "创建设备" : "保存"}</Button></Space>}</Space>}>
         {mode === "config" && configConflict ? <Alert className="config-conflict-alert" type="warning" showIcon title="配置未保存，已保留当前草稿" description="可先复制草稿，再重新加载设备配置和平台资料。" action={<Space orientation="vertical"><Button size="small" onClick={() => void navigator.clipboard.writeText(JSON.stringify(parseDeviceConfig(form.getFieldsValue(true) as DeviceConfigFields), null, 2))}>复制草稿</Button><Button size="small" type="primary" onClick={() => { setConfigConflict(false); void loadDetail("config", selected); }}>重新加载</Button></Space>} /> : null}
-        <Form form={form} layout="vertical" disabled={busy || Boolean(createdSourceDevice?.sync_error)}>{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm configPart={configPart} mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>
+        {editingPlan && !advancedPlan && Boolean(detail) && form.getFieldValue("control_json") !== configFieldsFromDetail(detail as JsonRecord).control_json && <Alert type="warning" title="高级设置有未保存的修改。保存常规计划会放弃这些修改，展开可返回高级设置。" />}
+        {editingPlan ? <SamplingDrawerBody key={id} deviceId={id} carbon={selected?.source_family==="carbon"}
+          advanced={advancedPlan} onToggle={setAdvancedPlan} busy={busy} onSaved={close}>
+          <Form form={form} layout="vertical" disabled={busy || !detail}>
+            <AdvancedSamplingFields carbon={selected?.source_family==="carbon"}/>
+          </Form>
+        </SamplingDrawerBody> :
+        <Form form={form} layout="vertical" disabled={busy || Boolean(createdSourceDevice?.sync_error)}>{mode === "create-device" ? <DeviceCreateForm form={form} sources={sourceQuery.data?.items ?? []} sourcesLoading={sourceQuery.isLoading} /> : <DeviceForm configPart={configPart} mode={mode} form={form} devices={allRows} deviceId={id} busy={busy} onGetEarliestData={() => void getEarliestDeviceData()} earliestLoading={earliestLoading} earliestFeedback={earliestFeedback} />}</Form>}
         {mode === "create-device" && createdSourceDevice?.sync_error ? <Alert type="warning" showIcon title={createdSourceDevice.source_kind === "lorawan_v2" ? "网关已创建，默认配置写入失败" : "源库设备已创建，但平台同步失败"} description={<div>SN {value(createdSourceDevice.sn)}<br />{value(createdSourceDevice.sync_error)}</div>} /> : null}
         <StructuredDetail mode={mode} detail={detail} busy={busy} onRemove={(childId) => selected && void removeChild(value(selected.id, ""), childId)} />
-        {mode === "config" && detail ? <ConfigContext detail={detail as JsonRecord} /> : null}
+        {mode === "config" && !editingPlan && detail ? <ConfigContext detail={detail as JsonRecord} /> : null}
         <div className="drawer-note"><Settings2 size={15} />{mode === "config" ? "仅设备采集协议或采集计划发生变化时才会写入数据源。" : mode === "create-device" ? "设备会先在对应数据源创建，再登记为平台设备；LoRa V2 网关会自动生成采集标识。" : "所有操作都作用于标题中显示的当前设备；完成后设备列表会自动刷新。"}</div>
       </Drawer>
     </>
@@ -1439,7 +1450,7 @@ function DeviceForm({
           type="info"
           showIcon
           title="设备配置编辑"
-          description="仅修改指标资料、相机名称、说明、型号、观测位置或影像类型时，不生成新设备配置。"
+          description={family === "carbon" ? "碳汇站使用原生配置。选择标准指标会填入名称和单位，保存前请核对设备参数。" : "仅修改标准指标关联、显示名称、说明、型号、观测位置或影像类型时，不生成新设备配置。"}
         />
         {configPart==="full" && <ConfigCopyPicker key={deviceId} targetDeviceId={deviceId} configKind="设备完整配置"
           disabled={busy || !(Number(configVersion) > 0)}

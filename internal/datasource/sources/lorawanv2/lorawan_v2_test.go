@@ -241,6 +241,9 @@ func TestCompileLoRaWANV2TemplatesSupportsAllSensorKinds(t *testing.T) {
 	ctx := t.Context()
 	admin := testdb.Admin(t, db)
 	service := newTestService(db)
+	if _, err := db.Exec(ctx, `INSERT INTO standard_metrics (code,name,unit,short_key) VALUES ('voltage','模拟量电压','V','volt')`); err != nil {
+		t.Fatal(err)
+	}
 	templates := []struct {
 		name, key string
 		content   []any
@@ -253,10 +256,8 @@ func TestCompileLoRaWANV2TemplatesSupportsAllSensorKinds(t *testing.T) {
 	instances := []any{}
 	for _, fixture := range templates {
 		metric := map[string]any{"key": fixture.key, "info": map[string]any{"name": fixture.name, "unit": ""}}
-		semantic := map[string]any{"key": fixture.key, "info": metric["info"]}
-		if fixture.key == "temp" {
-			semantic["standard_code"] = "air_temp"
-		}
+		standard := map[string]string{"adc1": "voltage", "temp": "air_temp", "SM": "soil_water", "humidity": "humidity"}[fixture.key]
+		semantic := map[string]any{"key": fixture.key, "info": metric["info"], "standard_code": standard}
 		created, err := service.CreateSensorTemplate(ctx, platform.SensorTemplateWriteInput{SensorType: fixture.name, Params: map[string]any{"contents": []any{metric}}, Metrics: []map[string]any{semantic}, Variants: map[string]map[string]any{"lorawan_v2": {"wait_time": float64(5), "content": fixture.content}}, Status: "active", ActorID: admin})
 		if err != nil {
 			t.Fatal(err)
@@ -294,7 +295,7 @@ func TestCompileLoRaWANV2TemplateWaitTimeCanBeOverridden(t *testing.T) {
 	service := newTestService(db)
 	metric := map[string]any{"key": "temp", "info": map[string]any{"name": "温度", "unit": "℃"}}
 	template, err := service.CreateSensorTemplate(ctx, platform.SensorTemplateWriteInput{
-		SensorType: "温度", Params: map[string]any{"contents": []any{metric}}, Metrics: []map[string]any{metric},
+		SensorType: "温度", Params: map[string]any{"contents": []any{metric}}, Metrics: []map[string]any{{"key": "temp", "info": metric["info"], "standard_code": "air_temp"}},
 		Variants: map[string]map[string]any{"lorawan_v2": {"wait_time": float64(60), "content": []any{[]any{"iic", []any{"SHT30", "0x44", []any{"temp"}}}}}}, Status: "active",
 	})
 	if err != nil {

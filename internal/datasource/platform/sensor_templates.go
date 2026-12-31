@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/standardmetric"
@@ -37,7 +38,6 @@ type SensorTemplateWriteInput struct {
 	Port        string
 	PortNum     int64
 	Driver      string
-	PortNums    []int
 	Params      map[string]any
 	Metrics     []map[string]any
 	Variants    map[string]map[string]any
@@ -68,7 +68,7 @@ type SensorTemplate struct {
 	Port        string                    `json:"port,omitempty"`
 	PortNum     int64                     `json:"port_num"`
 	Driver      string                    `json:"driver,omitempty"`
-	PortNums    []int                     `json:"port_nums"`
+	PortNums    []int                     `json:"port_nums"` // Deprecated: cached clients expect an array.
 	Params      map[string]any            `json:"params"`
 	Status      string                    `json:"status"`
 	Metrics     []SensorMetric            `json:"metrics"`
@@ -108,7 +108,7 @@ func (s *Service) ListSensorTemplates(ctx context.Context, input SensorTemplateL
 	}
 	args = append(args, pageSize, (page-1)*pageSize)
 	limitPosition := len(args) - 1
-	rows, err := s.DB.Query(ctx, `SELECT id, sensor_type, description, port, port_num, driver, port_nums, params, metrics, status, created_at, updated_at
+	rows, err := s.DB.Query(ctx, `SELECT id, sensor_type, description, port, port_num, driver, params, metrics, status, created_at, updated_at
 FROM sensor_templates`+where+fmt.Sprintf(` ORDER BY sensor_type, id LIMIT $%d OFFSET $%d`, limitPosition, limitPosition+1), args...)
 	if err != nil {
 		return SensorTemplateListResponse{}, apperr.Wrap(apperr.KindInternal, "list sensor templates", err)
@@ -133,7 +133,7 @@ FROM sensor_templates`+where+fmt.Sprintf(` ORDER BY sensor_type, id LIMIT $%d OF
 	return SensorTemplateListResponse{Items: items, Total: total, Page: page, PageSize: pageSize}, nil
 }
 func (s *Service) GetSensorTemplate(ctx context.Context, id int64) (SensorTemplate, error) {
-	item, err := scanPlatformSensorTemplate(s.DB.QueryRow(ctx, `SELECT id, sensor_type, description, port, port_num, driver, port_nums, params, metrics, status, created_at, updated_at
+	item, err := scanPlatformSensorTemplate(s.DB.QueryRow(ctx, `SELECT id, sensor_type, description, port, port_num, driver, params, metrics, status, created_at, updated_at
 FROM sensor_templates WHERE id = $1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SensorTemplate{}, apperr.New(apperr.KindNotFound, "sensor template not found")
@@ -148,27 +148,29 @@ FROM sensor_templates WHERE id = $1`, id))
 	return item, nil
 }
 func (s *Service) CreateSensorTemplate(ctx context.Context, input SensorTemplateWriteInput) (SensorTemplate, error) {
-	if err := s.prepareTemplate(ctx, &input); err != nil {
+	if err := s.prepareTemplate(&input); err != nil {
 		return SensorTemplate{}, err
 	}
-	portNums, _ := json.Marshal(input.PortNums)
-	params, _ := json.Marshal(input.Params)
-	metrics := input.Metrics
-	if len(metrics) == 0 {
-		metrics = MetricMapsFromParams(input.Params)
+	codes, err := templateStandardCodes(input.Metrics, nil)
+	if err != nil {
+		return SensorTemplate{}, err
 	}
-	metricsRaw, _ := json.Marshal(metrics)
+	params, _ := json.Marshal(input.Params)
+	metricsRaw, _ := json.Marshal(input.Metrics)
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return SensorTemplate{}, apperr.Wrap(apperr.KindInternal, "begin sensor template create", err)
 	}
 	defer tx.Rollback(context.Background())
+	if err := standardmetric.ValidateCodes(ctx, tx, codes...); err != nil {
+		return SensorTemplate{}, err
+	}
 	var id int64
 	err = tx.QueryRow(ctx, `INSERT INTO sensor_templates
-(sensor_type, description, port, port_num, driver, port_nums, params, metrics, status, created_by, updated_by)
-VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, NULLIF($5, ''), $6, $7, $8, $9, $10, $10)
+(sensor_type, description, port, port_num, driver, params, metrics, status, created_by, updated_by)
+VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, NULLIF($5, ''), $6, $7, $8, $9, $9)
 RETURNING id`, strings.TrimSpace(input.SensorType), strings.TrimSpace(input.Description), strings.TrimSpace(input.Port),
-		input.PortNum, strings.TrimSpace(input.Driver), string(portNums), string(params), string(metricsRaw), normalizeSensorTemplateStatus(input.Status), NullableUUID(input.ActorID)).Scan(&id)
+		input.PortNum, strings.TrimSpace(input.Driver), string(params), string(metricsRaw), normalizeSensorTemplateStatus(input.Status), NullableUUID(input.ActorID)).Scan(&id)
 	if err != nil {
 		return SensorTemplate{}, apperr.Wrap(apperr.KindInternal, "create sensor template", err)
 	}
@@ -181,23 +183,22 @@ RETURNING id`, strings.TrimSpace(input.SensorType), strings.TrimSpace(input.Desc
 	return s.GetSensorTemplate(ctx, id)
 }
 func (s *Service) UpdateSensorTemplate(ctx context.Context, id int64, input SensorTemplateWriteInput) (SensorTemplate, error) {
-	if err := s.prepareTemplate(ctx, &input); err != nil {
+	if err := s.prepareTemplate(&input); err != nil {
 		return SensorTemplate{}, err
 	}
-	portNums, _ := json.Marshal(input.PortNums)
 	params, _ := json.Marshal(input.Params)
-	metrics := input.Metrics
-	if len(metrics) == 0 {
-		metrics = MetricMapsFromParams(input.Params)
-	}
-	metricsRaw, _ := json.Marshal(metrics)
+	metricsRaw, _ := json.Marshal(input.Metrics)
 	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return SensorTemplate{}, apperr.Wrap(apperr.KindInternal, "begin sensor template update", err)
 	}
 	defer tx.Rollback(context.Background())
 	var currentFamily string
-	if err := tx.QueryRow(ctx, `SELECT source_family FROM sensor_template_variants WHERE template_id=$1 FOR UPDATE`, id).Scan(&currentFamily); err != nil {
+	var previous []map[string]any
+	if err := tx.QueryRow(ctx, `SELECT v.source_family,
+ CASE WHEN jsonb_typeof(t.metrics)='array' AND t.metrics<>'[]'::jsonb THEN t.metrics ELSE t.params->'contents' END
+ FROM sensor_templates t JOIN sensor_template_variants v ON v.template_id=t.id
+ WHERE t.id=$1 FOR UPDATE OF t,v`, id).Scan(&currentFamily, &previous); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return SensorTemplate{}, apperr.New(apperr.KindNotFound, "sensor template not found")
 		}
@@ -210,12 +211,19 @@ func (s *Service) UpdateSensorTemplate(ctx context.Context, id int64, input Sens
 	if currentFamily != nextFamily {
 		return SensorTemplate{}, apperr.New(apperr.KindInvalidArgument, "sensor template version cannot be changed")
 	}
+	codes, err := templateStandardCodes(input.Metrics, previous)
+	if err != nil {
+		return SensorTemplate{}, err
+	}
+	if err := standardmetric.ValidateCodes(ctx, tx, codes...); err != nil {
+		return SensorTemplate{}, err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE sensor_templates SET
 sensor_type = $2, description = NULLIF($3, ''), port = NULLIF($4, ''), port_num = $5,
-driver = NULLIF($6, ''), port_nums = $7, params = $8, metrics = $9, status = $10,
-updated_by = $11, updated_at = now()
+driver = NULLIF($6, ''), params = $7, metrics = $8, status = $9,
+updated_by = $10, updated_at = now()
 WHERE id = $1`, id, strings.TrimSpace(input.SensorType), strings.TrimSpace(input.Description), strings.TrimSpace(input.Port),
-		input.PortNum, strings.TrimSpace(input.Driver), string(portNums), string(params), string(metricsRaw), normalizeSensorTemplateStatus(input.Status), NullableUUID(input.ActorID))
+		input.PortNum, strings.TrimSpace(input.Driver), string(params), string(metricsRaw), normalizeSensorTemplateStatus(input.Status), NullableUUID(input.ActorID))
 	if err != nil {
 		return SensorTemplate{}, apperr.Wrap(apperr.KindInternal, "update sensor template", err)
 	}
@@ -289,10 +297,10 @@ type sensorTemplateScanner interface {
 func scanPlatformSensorTemplate(scanner sensorTemplateScanner) (SensorTemplate, error) {
 	var item SensorTemplate
 	var description, port, driver sql.NullString
-	var portNumsRaw, paramsRaw, metricsRaw []byte
+	var paramsRaw, metricsRaw []byte
 	var createdAt, updatedAt time.Time
 	if err := scanner.Scan(&item.ID, &item.SensorType, &description, &port, &item.PortNum, &driver,
-		&portNumsRaw, &paramsRaw, &metricsRaw, &item.Status, &createdAt, &updatedAt); err != nil {
+		&paramsRaw, &metricsRaw, &item.Status, &createdAt, &updatedAt); err != nil {
 		return SensorTemplate{}, err
 	}
 	item.Description = NullableString(description)
@@ -302,10 +310,6 @@ func scanPlatformSensorTemplate(scanner sensorTemplateScanner) (SensorTemplate, 
 	item.Valid = true
 	item.PortNums = []int{}
 	item.Params = map[string]any{}
-	if err := json.Unmarshal(portNumsRaw, &item.PortNums); err != nil {
-		item.Valid = false
-		item.Warnings = append(item.Warnings, QueryWarning{Code: "invalid_port_nums", Message: "sensor template port_nums is invalid JSON"})
-	}
 	if err := json.Unmarshal(paramsRaw, &item.Params); err != nil {
 		item.Valid = false
 		item.Warnings = append(item.Warnings, QueryWarning{Code: "invalid_params", Message: "sensor template params is invalid JSON"})
@@ -320,7 +324,7 @@ func scanPlatformSensorTemplate(scanner sensorTemplateScanner) (SensorTemplate, 
 	item.ConfigEntry = map[string]any{}
 	return item, nil
 }
-func (s *Service) prepareTemplate(ctx context.Context, input *SensorTemplateWriteInput) error {
+func (s *Service) prepareTemplate(input *SensorTemplateWriteInput) error {
 	if err := ValidateSensorTemplateWrite(*input, s.TemplateValidators); err != nil {
 		return err
 	}
@@ -331,15 +335,35 @@ func (s *Service) prepareTemplate(ctx context.Context, input *SensorTemplateWrit
 			}
 		}
 	}
-	codes := []string{}
-	metrics := input.Metrics
-	if len(metrics) == 0 {
-		metrics = MetricMapsFromParams(input.Params)
+	if len(input.Metrics) == 0 {
+		input.Metrics = MetricMapsFromParams(input.Params)
 	}
+	return nil
+}
+
+// Only a previously saved Key may keep its unclassified or disabled standard.
+// Copying creates a new template, so it never inherits this exception.
+func templateStandardCodes(metrics, previous []map[string]any) ([]string, error) {
+	old := make(map[string]string, len(previous))
+	for _, m := range previous {
+		old[StringValue(m["key"])] = StringValue(m["standard_code"])
+	}
+	codes := make([]string, 0, len(metrics))
 	for _, m := range metrics {
-		codes = append(codes, StringValue(m["standard_code"]))
+		key := StringValue(m["key"])
+		code, ok := m["standard_code"].(string)
+		if !ok && m["standard_code"] != nil {
+			return nil, apperr.New(apperr.KindInvalidArgument, "标准观测指标编码须为字符串，请检查 Key "+key)
+		}
+		if prior, exists := old[key]; exists && prior == code {
+			continue
+		}
+		if strings.TrimSpace(code) == "" {
+			return nil, apperr.New(apperr.KindInvalidArgument, "请为上报 Key "+key+" 选择标准观测指标")
+		}
+		codes = append(codes, code)
 	}
-	return standardmetric.ValidateCodes(ctx, s.DB, codes...)
+	return codes, nil
 }
 
 func ValidateSensorTemplateWrite(input SensorTemplateWriteInput, validators ...map[string]TemplateValidator) error {
@@ -378,10 +402,10 @@ func validateSensorTemplateVariants(input SensorTemplateWriteInput, choices ...m
 			return apperr.New(apperr.KindInvalidArgument, "指标 Key 不能有首尾空格")
 		}
 		if key == "" || name == "" {
-			return apperr.New(apperr.KindInvalidArgument, "every sensor metric requires key and name")
+			return apperr.New(apperr.KindInvalidArgument, "每个指标都需要填写上报 Key 和显示名称")
 		}
 		if defined[key] {
-			return apperr.New(apperr.KindInvalidArgument, "duplicate sensor metric key: "+key)
+			return apperr.New(apperr.KindInvalidArgument, "上报 Key "+key+" 重复，请使用不同的 Key，例如添加数字后缀")
 		}
 		defined[key] = true
 	}
@@ -494,6 +518,7 @@ func (s *Service) loadSensorTemplateVariants(ctx context.Context, item *SensorTe
 		if err := json.Unmarshal(raw, &config); err != nil {
 			return apperr.Wrap(apperr.KindInternal, "decode sensor template variant", err)
 		}
+		delete(config, "port_nums")
 		item.Variants[family] = config
 	}
 	return rows.Err()
@@ -506,6 +531,10 @@ type sensorTemplateVariantExecer interface {
 func UpsertSensorTemplateVariants(ctx context.Context, db sensorTemplateVariantExecer, id int64, input SensorTemplateWriteInput) error {
 	variants := input.Variants
 	for family, config := range variants {
+		if _, ok := config["port_nums"]; ok {
+			config = maps.Clone(config)
+			delete(config, "port_nums")
+		}
 		raw, _ := json.Marshal(config)
 		if _, err := db.Exec(ctx, `INSERT INTO sensor_template_variants(template_id,source_family,config) VALUES($1,$2,$3) ON CONFLICT(template_id,source_family) DO UPDATE SET config=EXCLUDED.config,status='active',updated_at=now()`, id, family, raw); err != nil {
 			return apperr.Wrap(apperr.KindInternal, "upsert sensor template variant", err)

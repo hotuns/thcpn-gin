@@ -26,7 +26,7 @@ export function templateDraft(item: JsonRecord) {
   const contents = templateFields(params, (item.metrics ?? []) as JsonRecord[])
     .map(({ standard_code, ...field }) => field);
   return {
-    sensorType: item.sensor_type, description: item.description, port_nums: item.port_nums,
+    sensorType: item.sensor_type, description: item.description,
     port: entry.port, sensor: entry.sensor, port_num: entry.port_num,
     params: { ...params, contents },
   };

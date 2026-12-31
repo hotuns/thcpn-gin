@@ -1,28 +1,16 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Checkbox, Form, Input, Modal, Select, Space, Table, Tabs, Tag } from "@thcpn/admin-ui";
+import { Alert, App, Button, Form, Input, Modal, Select, Space, Table, Tabs, Tag } from "@thcpn/admin-ui";
 import { api, formatApiError, type StandardMetric, type ObservationDetails, type ObservationField } from "@thcpn/api";
 import { PageHeader, Panel } from "@thcpn/ui";
-import { PositionFields, standardKey, StandardSelect, useStandards } from "./standard-fields";
+import { PositionFields, StandardMetricEditor, StandardSelect, useStandards } from "./standard-fields";
 
 const empty: StandardMetric = { code: "", name: "", unit: "", short_key: "", enabled: true, revision: 0 };
 
 function Catalog({ items }: { items: StandardMetric[] }) {
   const [editor, edit] = useState<StandardMetric>();
   const [query, search] = useState("");
-  const client = useQueryClient();
-  const { message } = App.useApp();
-  const save = useMutation({
-    mutationFn: api.admin.saveStandardMetric,
-    onSuccess: () => {
-      edit(undefined);
-      void client.invalidateQueries({ queryKey: standardKey });
-      void client.invalidateQueries({ queryKey: ["admin", "stream-observations"] });
-      message.success("已保存标准指标");
-    },
-    onError: error => message.error(formatApiError(error).message),
-  });
   return <>
     <div className="admin-list-toolbar">
       <Input allowClear style={{ maxWidth: 340 }} placeholder="搜索名称、标准编码或推荐 Key" onChange={e => search(e.target.value.trim().toLowerCase())} />
@@ -37,17 +25,7 @@ function Catalog({ items }: { items: StandardMetric[] }) {
         { title: "状态", render: (_, x) => <Tag color={x.enabled ? "green" : undefined}>{x.enabled ? "启用" : "停用"}</Tag> },
         { title: "操作", render: (_, x) => <Button size="small" onClick={() => edit(x)}>编辑</Button> },
       ]} />
-    {editor && <Modal open title={editor.revision ? "编辑标准指标" : "新增标准指标"}
-      onCancel={() => edit(undefined)} okText="保存" confirmLoading={save.isPending}
-      okButtonProps={{ form: "standard-editor", htmlType: "submit" }}>
-      <Form id="standard-editor" layout="vertical" initialValues={editor} onFinish={v => save.mutate({ ...editor, ...v })}>
-        <Form.Item name="name" label="指标名称" rules={[{ required: true, whitespace: true }]}><Input maxLength={100} /></Form.Item>
-        <Form.Item name="code" label="标准编码" rules={[{ required: true, pattern: /^[a-z][a-z0-9_]{0,63}$/, message: "请用小写字母开头，可含数字及下划线" }]}><Input disabled={!!editor.revision} maxLength={64} placeholder="soil_temperature" /></Form.Item>
-        <Form.Item name="unit" label="参考单位" rules={[{ required: true, whitespace: true }]}><Input disabled={!!editor.revision} maxLength={40} /></Form.Item>
-        <Form.Item name="short_key" label="推荐 Key" rules={[{ required: true, pattern: /^[a-z][a-z0-9]{0,7}$/, message: "以小写字母开头，最多 8 位小写字母或数字" }]}><Input maxLength={8} /></Form.Item>
-        <Form.Item name="enabled" valuePropName="checked"><Checkbox>启用</Checkbox></Form.Item>
-      </Form>
-    </Modal>}
+    {editor && <StandardMetricEditor initial={editor} onClose={() => edit(undefined)} />}
   </>;
 }
 

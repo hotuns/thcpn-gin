@@ -63,7 +63,6 @@ type sensorTemplateRequest struct {
 	Port        string                    `json:"port"`
 	PortNum     int64                     `json:"port_num"`
 	Driver      string                    `json:"driver"`
-	PortNums    []int                     `json:"port_nums"`
 	Params      map[string]any            `json:"params"`
 	Metrics     []map[string]any          `json:"metrics"`
 	Variants    map[string]map[string]any `json:"variants"`
@@ -1014,7 +1013,7 @@ func (h *Handler) AdminImportSensorTemplates(c *gin.Context) {
 func sensorTemplateInput(req sensorTemplateRequest, actorID uuid.UUID) platform.SensorTemplateWriteInput {
 	return platform.SensorTemplateWriteInput{
 		SensorType: req.SensorType, Description: req.Description, Port: req.Port, PortNum: req.PortNum,
-		Driver: req.Driver, PortNums: req.PortNums, Params: req.Params, Metrics: req.Metrics, Variants: req.Variants, Status: req.Status, ActorID: actorID,
+		Driver: req.Driver, Params: req.Params, Metrics: req.Metrics, Variants: req.Variants, Status: req.Status, ActorID: actorID,
 	}
 }
 func (h *Handler) AdminUpdateDeviceConfig(c *gin.Context) {

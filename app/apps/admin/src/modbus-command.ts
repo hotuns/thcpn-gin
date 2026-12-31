@@ -175,3 +175,45 @@ export function parseRead(value: unknown, preferred?: CRCOrder): RegisterRead | 
   return { address: Number(draft.address), function: Number(draft.fn), register: Number(draft.start),
     count: Number(draft.data), crc_order: draft.check === "high_low" ? "high_low" : "low_high" };
 }
+
+// The template records only how to recognise a custom addressed frame. This
+// is never part of params.command or the node's native protocol array.
+export type AddressRule = { payload: string; check: Checksum };
+
+export function addressRule(draft: Draft): AddressRule | undefined {
+  if (draft.mode === "hex") return;
+  const result = generate(draft);
+  if (!result.body) return;
+  // A normal RTU frame can be recovered from its CRC, except when both bytes
+  // are identical. Preserve the configured order in that case.
+  if (draft.mode === "rtu" && result.trailer.slice(0, 2) !== result.trailer.slice(2)) return;
+  return { payload: result.body.slice(2), check: draft.check };
+}
+
+export function matchingRule(command: unknown, rule: unknown): AddressRule | undefined {
+  const { payload, check } = (rule ?? {}) as Partial<AddressRule>;
+  if (!payload || typeof payload !== "string" || payload.length > 506 || !validHex(payload) ||
+    !check || !["low_high", "high_low", "sum", "xor", "none"].includes(check)) return;
+  const wire = compact(command);
+  if (!validHex(wire) || wire.length < 4) return;
+  if (frame(wire.slice(0, 2) + payload, check).command === wire) return { payload, check };
+}
+
+export function deviceAddressDraft(command: unknown, rule?: AddressRule, preferred?: CRCOrder): Draft | undefined {
+  const known = matchingRule(command, rule);
+  if (known) {
+    const { payload, check } = known;
+    return { mode: "custom", fn: payload.slice(0, 2), data: payload.slice(2), check,
+      address: String(parseInt(compact(command).slice(0, 2), 16)), start: "" };
+  }
+  // A checksum-free or malformed legacy command must stay opaque. In particular
+  // never infer SUM8 or XOR8 from a single coincidentally matching byte.
+  const parsed = inspectCommand(command, preferred);
+  if (parsed.crc === "valid") return parsed.draft;
+}
+
+export function addressedCommand(original: string, base: Draft, address: string): Preview {
+  const result = generate({ ...base, address });
+  if (result.command && result.command === compact(original)) return { ...result, command: original };
+  return result;
+}

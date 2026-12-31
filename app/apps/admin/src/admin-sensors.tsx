@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { AutoComplete, Collapse } from "antd";
+import { AutoComplete } from "antd";
 import { connectionLabel, protocolLabel, readV1TemplateJSON, splitTemplateFields, templateFields } from "./thcpn-template";
 import { MergeTemplates } from "./sensor-address";
 import { CommandEditor, SDIAddress } from "./command-editor";
-import { is485, parseRead, templateCRCOrder, type CRCOrder } from "./modbus-command";
-import { StandardSelect } from "./standard-fields";
-import { keyValidator, allocateKey } from "./sensor-key";
+import { is485, matchingRule, parseRead, templateCRCOrder, type AddressRule, type CRCOrder } from "./modbus-command";
+import { SensorStandardField } from "./sensor-standard-field";
 import { LoRaProtocolFields, attachMetricInfo, collectMetricInfo, splitLoRaContent, buildLoRaContent, type LoRaVisualItem } from './lora-protocol-fields';
 export { attachMetricInfo, collectMetricInfo } from './lora-protocol-fields';
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,7 +53,6 @@ const initialValues = {
   port: "485",
   port_num: 0,
   driver: "modbusrtu",
-  port_nums: [],
   status: "active",
   command: undefined,
   wait_time: 60,
@@ -125,8 +123,13 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
   const [importSource, setImportSource] = useState<string>();
   const [paramsMode, setParamsMode] = useState("visual");
   const [crcOrder, setCRCOrder] = useState<CRCOrder>("low_high");
+  const [commandRule, setCommandRule] = useState<AddressRule>();
   const [paramExtras, setParamExtras] = useState<JsonObject>({});
   const [form] = Form.useForm();
+  const legacyKeys = new Set(editor?.mode === "edit"
+    ? editor.source.metrics.filter(x => !x.standard_code).map(x => x.key)
+    : []);
+  const metricKeys = (): string[] => (form.getFieldValue("metrics") ?? []).map((x: JsonObject) => String(x?.key ?? ""));
   const driver = Form.useWatch("driver", form);
   const port = Form.useWatch("port", { form, preserve: true });
   const query = useQuery({
@@ -156,20 +159,20 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
     const item = source;
     const params = (item?.params ?? {}) as JsonObject;
     const visual = splitParams(params);
-    if (version === "v1") {
-      visual.metrics = templateFields(params, item?.metrics ?? []);
-    } else {
-      const metadata = new Map(item?.metrics.map(x => [x.key, x.standard_code]));
-      visual.metrics = visual.metrics.map((field: JsonObject) => ({ ...field, standard_code: metadata.get(String(field.key)) }));
-    }
+    // Some V2 templates only store their labels in the platform metrics list.
+    const contents = version === "v2" && item?.metrics.length && !visual.metrics.length
+      ? item.metrics.map(m => ({ key: m.key })) : visual.metrics;
+    visual.metrics = templateFields({ contents }, item?.metrics ?? []);
     form.resetFields();
     const editable = { ...params, contents: visual.metrics };
     const variants = ((item as unknown as JsonObject)?.variants ??
       {}) as JsonObject;
     const lora = (variants.lorawan_v2 ?? {}) as JsonObject;
+    const rule = matchingRule(visual.command, (variants.thcpn as JsonObject)?.command_rule);
+    setCommandRule(rule);
     setCRCOrder(parseRead(visual.command, templateCRCOrder(variants))?.crc_order ?? templateCRCOrder(variants));
     const loraContent = Array.isArray(lora.content) ? lora.content : targetV2 && version === "v1" && item ? v1ToV2Content(item) : [];
-    const loraItems = attachMetricInfo(splitLoRaContent(loraContent), visual.metrics);
+    const loraItems = attachMetricInfo(splitLoRaContent(loraContent, version === "v1" ? [rule] : lora.command_rules), visual.metrics);
     form.setFieldsValue(
       item
         ? {
@@ -178,7 +181,6 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
             port: item.port ?? "",
             port_num: item.port_num,
             driver: item.driver ?? "",
-            port_nums: item.port_nums.map(String),
             status: item.status,
             command: visual.command,
             wait_time: visual.wait_time,
@@ -202,6 +204,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
 
   const save = async () => {
     try {
+      setFeedback("");
       await form.validateFields();
       const values = form.getFieldsValue(true);
       let params: Record<string, unknown>;
@@ -243,30 +246,36 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
       const { contents, metrics } = isV2
         ? { contents: entries.map(({ standard_code, ...raw }) => raw), metrics: entries }
         : splitTemplateFields(entries);
+      if (!metrics.length) {
+        setFeedback("请至少添加一个指标，并选择标准观测指标");
+        return;
+      }
+      const missing = metrics.find(m => !m?.standard_code && !legacyKeys.has(String(m?.key)));
+      if (missing) {
+        setFeedback(`请为上报 Key ${missing.key || "（未填写）"} 选择标准观测指标。可在可视化编辑中新建并选用。`);
+        return;
+      }
       params = { ...params, contents };
-      const read = !isV2 && is485(values.port)
+      const rule = matchingRule(params.command, commandRule);
+      const read = !isV2 && is485(values.port) && (!rule || rule.check === "low_high" || rule.check === "high_low")
         ? parseRead(params.command, crcOrder) : undefined;
+      const rules = loraContent.map((row, index) => Array.isArray(row) && row[0] === "485"
+        ? matchingRule(row[1]?.[0], values.lora_items?.[index]?.commandRule) ?? null : null);
       const payload: SensorTemplateRequest = {
         sensor_type: values.sensor_type.trim(),
         description: values.description?.trim() ?? "",
         port: isV2 ? "" : values.port?.trim() ?? "",
         port_num: isV2 ? 0 : values.port_num ?? 0,
         driver: isV2 ? "" : values.driver?.trim() ?? "",
-        port_nums: (isV2 ? [] : values.port_nums ?? [])
-          .map((value: string | number) => Number(value))
-          .filter(Number.isInteger),
         params: isV2 ? { contents: params.contents ?? [] } : params,
         metrics,
         variants: isV2 ? {
-          lorawan_v2: { content: loraContent },
+          lorawan_v2: { content: loraContent, ...(rules.some(Boolean) ? { command_rules: rules } : {}) },
         } : {
           thcpn: {
-            ...(read ? { modbus_read: read } : {}),
+            ...(read ? { modbus_read: read } : rule ? { command_rule: rule } : {}),
             port: values.port?.trim() ?? "",
             port_num: values.port_num ?? 0,
-            port_nums: (values.port_nums ?? [])
-              .map(Number)
-              .filter(Number.isInteger),
             driver: values.driver?.trim() ?? "",
             params,
           },
@@ -286,7 +295,11 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
       await queryClient.invalidateQueries({ predicate: q => q.queryKey.includes("sensor-templates") });
       if (copyToV2) setFeedback("已复制到传感器模板 V2，原 V1 模板保持不变。请前往传感器模板 V2 查看。");
     } catch (error) {
-      if ((error as { errorFields?: unknown }).errorFields) return;
+      const failed = (error as { errorFields?: { name: (string | number)[] }[] }).errorFields;
+      if (failed?.length) {
+        form.scrollToField(failed[0].name, { block: "center" });
+        return;
+      }
       const detail = formatApiError(error);
       setFeedback(
         `${detail.message}${detail.requestId ? ` · request id ${detail.requestId}` : ""}`,
@@ -298,6 +311,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
 
   const changeParamsMode = (nextMode: string) => {
     if (nextMode === paramsMode) return;
+    setFeedback("");
     if (nextMode === "json") {
       const values = form.getFieldsValue(true);
       const params = {
@@ -324,7 +338,8 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
       if (isV2) {
         const content = JSON.parse(String(form.getFieldValue("lora_content_json") ?? "[]"));
         if (!Array.isArray(content)) throw new Error("Invalid protocol array");
-        loraItems = attachMetricInfo(splitLoRaContent(content), visual.metrics);
+        const rules = (form.getFieldValue("lora_items") ?? []).map((row: LoRaVisualItem) => row.commandRule);
+        loraItems = attachMetricInfo(splitLoRaContent(content, rules), visual.metrics);
         if (loraItems.length !== content.length) throw new Error("Unsupported protocol");
       }
       form.setFieldsValue({
@@ -433,7 +448,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
             刷新
           </Button>
         </div>
-        {feedback && (
+        {!editor && feedback && (
           <Alert
             type="error"
             showIcon
@@ -554,10 +569,10 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
         title={copyToV2 ? "复制到传感器模板 V2" : `${editor?.mode === "edit" ? "编辑" : "新增"}${title}`}
         open={Boolean(editor)}
         width={920}
-        onClose={() => { setEditor(null); setCopyToV2(false); }}
+        onClose={() => { setEditor(null); setCopyToV2(false); setFeedback(""); }}
         extra={
           <Space>
-            <Button onClick={() => { setEditor(null); setCopyToV2(false); }}>取消</Button>
+            <Button onClick={() => { setEditor(null); setCopyToV2(false); setFeedback(""); }}>取消</Button>
             <Button type="primary" loading={busy} onClick={() => void save()}>
               保存
             </Button>
@@ -565,6 +580,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
         }
       >
         {copyToV2 && <Alert type="warning" showIcon title="另存为独立的 V2 模板，不修改原模板或设备配置" description="已带入指标资料。485、AD、SDI 配置会生成转换草稿，请核对命令、解析规则、端口及地址；SDI 会带入原地址和数据项序号。其他协议需手动填写 V2 协议项，可在 JSON 模式查看原指标资料。V1 等待时间不会复制。" />}
+        {feedback && <Alert type="error" showIcon title={feedback} className="sensor-template-error" closable onClose={() => setFeedback("")} />}
         <Form form={form} layout="vertical" initialValues={initialValues}>
           <Form.Item
             name="sensor_type"
@@ -597,7 +613,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
           </div>}
           <div className="sensor-template-params">
             <Tabs
-              destroyOnHidden={!isV2}
+              destroyOnHidden
               activeKey={paramsMode}
               onChange={changeParamsMode}
               items={[
@@ -609,81 +625,48 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                       {!isV2 && <div className="config-form-grid">
                         <Form.Item name="command" label={port === "sdi" ? "SDI 地址" : "设备采集命令"} style={{gridColumn:"1 / -1"}}>
                           {port === "sdi" ? <SDIAddress /> : <CommandEditor modbus={is485(port) || String(driver).toLowerCase() === "modbusrtu"}
-                            crcOrder={crcOrder} onOrderChange={setCRCOrder} />}
+                            rule={commandRule} onRuleChange={setCommandRule} crcOrder={crcOrder} onOrderChange={setCRCOrder} />}
                         </Form.Item>
                         <Form.Item name="wait_time" label="等待时间">
                           <InputNumber min={0} style={{ width: "100%" }} />
                         </Form.Item>
                       </div>}
-                      {!isV2 && <><div className="visual-subsection-head"><strong>上报字段与平台指标</strong></div>
+                      {!isV2 && <><div className="visual-subsection-head"><strong>采集指标</strong></div>
                       <Form.List name="metrics">
                         {(fields, { add, remove, move }) => (
                           <div className="metric-editor-list">
                             {fields.map((field, index) => (
                               <div
-                                className="metric-editor-row"
+                                className="metric-editor-row template-metric-row"
                                 key={field.key}
                               >
                                 <div className="metric-editor-index">
                                   {index + 1}
                                 </div>
-                                <div className="metric-editor-fields">
-                                  <Form.Item
-                                    name={[field.name, "key"]}
-                                    label="上报 Key"
-                                    rules={[
-                                      { required: true, message: "必填" }, keyValidator,
-                                    ]}
-                                  >
-                                    <Input />
-                                  </Form.Item>
-                                  <Form.Item
-                                    name={[field.name, "decode"]}
-                                    label="解码规则"
-                                    className="v1-decode"
-                                  >
+                                <div className="template-metric-fields">
+                                  <SensorStandardField template path={["metrics", field.name]} name={[field.name, "standard_code"]}
+                                    occupied={metricKeys} legacyKeys={legacyKeys} />
+                                  <Form.Item name={[field.name, "decode"]} label="解码规则">
                                     <Input className="code-input" />
                                   </Form.Item>
-                                  <Form.Item name={[field.name, "standard_code"]} label="标准观测指标" className="v1-standard">
-                                    <StandardSelect onPick={m => {
-                                      const path = ["metrics", field.name];
-                                      const current = form.getFieldValue(path) ?? {};
-                                      const keys = (form.getFieldValue("metrics") ?? []).map((x: JsonObject) => x?.key);
-                                      if (!current.key) form.setFieldValue([...path, "key"], allocateKey(m.short_key, new Set(keys)));
-                                      if (!current.info?.name) form.setFieldValue([...path, "info", "name"], m.name);
-                                      if (!current.info?.unit) form.setFieldValue([...path, "info", "unit"], m.unit);
-                                    }} />
-                                  </Form.Item>
-                                  <Form.Item
-                                    name={[field.name, "info", "name"]}
-                                    label="平台名称"
-                                    rules={[
-                                      { required: true, message: "必填" },
-                                    ]}
-                                  >
-                                    <Input />
-                                  </Form.Item>
-                                  <Form.Item
-                                    name={[field.name, "info", "unit"]}
-                                    label="平台单位"
-                                  >
-                                    <Input />
-                                  </Form.Item>
                                 </div>
-                                <Space orientation="vertical" size={0}>
+                                <Space size={0}>
                                   <Button
+                                    aria-label="上移指标"
                                     type="text"
                                     icon={<ChevronUp size={13} />}
                                     disabled={index === 0}
                                     onClick={() => move(index, index - 1)}
                                   />
                                   <Button
+                                    aria-label="下移指标"
                                     type="text"
                                     icon={<ChevronDown size={13} />}
                                     disabled={index === fields.length - 1}
                                     onClick={() => move(index, index + 1)}
                                   />
                                   <Button
+                                    aria-label="移除指标"
                                     type="text"
                                     danger
                                     icon={<Trash2 size={13} />}
@@ -708,17 +691,10 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                           </div>
                         )}
                       </Form.List>
-                      <Collapse ghost items={[{key:"advanced",label:"高级设置",forceRender:true,children:
-                        <div className="config-form-grid">
-                          <Form.Item name="port_nums" label="可选端口编号" style={{gridColumn:"1 / -1"}}>
-                            <Select mode="tags" tokenSeparators={[",", " "]} />
-                          </Form.Item>
-                        </div>,
-                      }]} />
                       </>}
                       {isV2 && <>
                         <div className="visual-subsection-head"><strong>协议配置</strong></div>
-<LoRaProtocolFields template />
+                        <LoRaProtocolFields template legacyKeys={legacyKeys} />
                       </>}
                       {Object.keys(paramExtras).length > 0 && (
                         <Alert
@@ -739,7 +715,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                     <Form.Item
                       label={isV2 ? "数据指标 JSON" : "设备采集协议 JSON"}
                       name="params_json"
-                      extra={isV2 ? "维护 contents 中的指标 Key、名称和单位。" : undefined}
+                      extra={isV2 ? "新增指标请填写 Key、standard_code、名称和单位。" : undefined}
                       rules={[{ required: true, message: "请输入参数 JSON" }]}
                     >
                       <Input.TextArea
@@ -748,7 +724,7 @@ export function AdminSensorsPage({ version = "v1" }: { version?: "v1" | "v2" }) 
                         spellCheck={false}
                       />
                     </Form.Item>
-                    {!isV2 && <Form.Item label="平台指标 JSON" name="metrics_json" rules={[{ required: true, message: "请输入平台指标" }]}>
+                    {!isV2 && <Form.Item label="平台指标 JSON" extra="新增指标请填写标准观测指标编码 standard_code。" name="metrics_json" rules={[{ required: true, message: "请输入平台指标" }]}>
                       <Input.TextArea rows={12} className="mono" spellCheck={false} />
                     </Form.Item>}
                     {isV2 && (

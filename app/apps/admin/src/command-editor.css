@@ -7,6 +7,20 @@
 }
 .sensor-command .ant-typography { min-width: 0; }
 .sensor-command code { white-space: pre-wrap; word-break: break-all; }
+.device-command-field { grid-column: 1 / -1; min-width: 0; }
+.device-connection { display: grid; grid-template-columns: 136px minmax(0, 1fr); column-gap: 16px; }
+.device-connection > .device-command-field { grid-column: auto; padding-top: 28px; }
+.device-command { display: grid; gap: 8px; min-width: 0; }
+.device-command-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.device-command-line .device-command-address { width: 150px; font-variant-numeric: tabular-nums; }
+.device-command-line .device-command-raw, .device-command-preview { flex: 1 1 240px; min-width: 0; }
+.device-command-preview code { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .device-connection { grid-template-columns: minmax(0, 1fr); }
+  .device-connection > .device-command-field { padding-top: 0; }
+  .device-command-line .device-command-address { flex: 1 1 132px; }
+  .device-command-line .device-command-raw, .device-command-preview { flex-basis: 100%; }
+}
 .command-builder, .command-fields, .command-fields label {
   display: grid;
   gap: 14px;

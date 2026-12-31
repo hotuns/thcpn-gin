@@ -88,6 +88,10 @@ func TestAdminCopyS2431SDITemplatePreservesExistingVersions(t *testing.T) {
 	service := NewService(db)
 	const sensorType = "S2-431红光传感器"
 	const unit = "μmol·m⁻²·s⁻¹"
+	if _, err := db.Exec(t.Context(), `INSERT INTO standard_metrics (code,name,unit,short_key)
+ VALUES ('red_pfd','红光光子通量密度',$1,'rpfd'),('far_red_pfd','远红光光子通量密度',$1,'frpfd')`, unit); err != nil {
+		t.Fatal(err)
+	}
 	metrics := []map[string]any{
 		{"key": "RPFD", "decode": "0", "info": map[string]any{"name": "红光光子通量密度", "unit": unit, "type": "wfv", "min": 0, "max": 3000, "index": 0}},
 		{"key": "FRPFD", "decode": "1", "info": map[string]any{"name": "远红光光子通量密度", "unit": unit, "type": "sct", "min": 0, "max": 3000, "index": 1}},
@@ -96,6 +100,10 @@ func TestAdminCopyS2431SDITemplatePreservesExistingVersions(t *testing.T) {
 		return []any{[]any{"sdi", []any{address, []any{[]any{"RPFD", "0"}, []any{"FRPFD", "1"}}}}}
 	}
 	v1Params := map[string]any{"command": "1", "wait_time": 30, "contents": metrics}
+	standards := []map[string]any{
+		{"key": "RPFD", "standard_code": "red_pfd", "info": metrics[0]["info"]},
+		{"key": "FRPFD", "standard_code": "far_red_pfd", "info": metrics[1]["info"]},
+	}
 	create := func(input platform.SensorTemplateWriteInput) platform.SensorTemplate {
 		t.Helper()
 		input.SensorType, input.Status, input.ActorID = sensorType, "active", admin
@@ -106,11 +114,11 @@ func TestAdminCopyS2431SDITemplatePreservesExistingVersions(t *testing.T) {
 		return result
 	}
 	v1 := create(platform.SensorTemplateWriteInput{
-		Port: "sdi", PortNum: 0, PortNums: []int{0, 1, 2, 3}, Driver: "sdi12", Params: v1Params, Metrics: metrics,
+		Port: "sdi", PortNum: 0, Driver: "sdi12", Params: v1Params, Metrics: standards,
 		Variants: map[string]map[string]any{"thcpn": {"port": "sdi", "port_num": 0, "port_nums": []int{0, 1, 2, 3}, "driver": "sdi12", "params": v1Params}},
 	})
 	existingV2 := create(platform.SensorTemplateWriteInput{
-		PortNums: []int{}, Params: map[string]any{"contents": metrics}, Metrics: metrics,
+		Params: map[string]any{"contents": metrics}, Metrics: standards,
 		Variants: map[string]map[string]any{"lorawan_v2": {"content": content("0")}},
 	})
 	snapshot := func(id int64) []byte {
@@ -130,7 +138,7 @@ func TestAdminCopyS2431SDITemplatePreservesExistingVersions(t *testing.T) {
 	}
 	input := map[string]any{
 		"sensor_type": sensorType, "port": "", "port_num": 0, "port_nums": []int{}, "driver": "",
-		"params": map[string]any{"contents": copiedMetrics}, "metrics": copiedMetrics, "status": "active",
+		"params": map[string]any{"contents": copiedMetrics}, "metrics": standards, "status": "active",
 		"variants": map[string]any{"lorawan_v2": map[string]any{"content": content("1")}},
 	}
 	body, err := json.Marshal(input)
@@ -170,7 +178,7 @@ func TestAdminCopyS2431SDITemplatePreservesExistingVersions(t *testing.T) {
 	}
 	for i, metric := range created.Metrics {
 		got, _ := json.Marshal(metric.Raw)
-		want, _ := json.Marshal(copiedMetrics[i])
+		want, _ := json.Marshal(standards[i])
 		info := metrics[i]["info"].(map[string]any)
 		if !bytes.Equal(got, want) || metric.Unit != unit || metric.Key != metrics[i]["key"] || metric.Name != info["name"] || metric.Type != info["type"] {
 			t.Errorf("metric %d lost its key, name, type, range, index or unit: %s", i, got)

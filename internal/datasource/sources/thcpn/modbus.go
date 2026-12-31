@@ -104,8 +104,8 @@ type queryer interface {
 func candidates(ctx context.Context, db queryer, ids []int64) ([][]Candidate, error) {
 	sql := `SELECT t.id,t.sensor_type,coalesce(t.description,''),t.params->>'command',t.updated_at,
  coalesce(v.config#>>'{modbus_read,crc_order}',''),
- jsonb_build_array(t.sensor_type,t.port,t.port_num,t.port_nums,t.driver,t.params-'command',t.metrics,
- (v.config - 'modbus_read') #- '{params,command}')::text
+ jsonb_build_array(t.sensor_type,t.port,t.port_num,t.driver,t.params-'command',t.metrics,
+ (v.config - 'modbus_read' - 'port_nums') #- '{params,command}')::text
  FROM sensor_templates t JOIN sensor_template_variants v ON v.template_id=t.id
  WHERE t.status='active' AND v.status='active' AND v.source_family='thcpn'
  AND lower(t.driver)='modbusrtu' AND t.port='485' AND jsonb_typeof(t.params->'command')='string'

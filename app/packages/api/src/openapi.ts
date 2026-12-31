@@ -4473,7 +4473,10 @@ export interface paths {
          */
         get: operations["adminListSensorTemplates"];
         put?: never;
-        /** Create a platform sensor template */
+        /**
+         * Create a platform sensor template
+         * @description Select an enabled standard observation metric for every new field. This also applies to template copies and JSON edits. A standard may be used repeatedly with different reporting keys.
+         */
         post: operations["adminCreateSensorTemplate"];
         delete?: never;
         options?: never;
@@ -4577,9 +4580,14 @@ export interface paths {
         };
         /** Get a platform sensor template */
         get: operations["adminGetSensorTemplate"];
-        put?: never;
+        /**
+         * Replace a platform sensor template
+         * @description New and renamed keys must use enabled standard metrics. Existing keys may retain their previous classifications, including disabled references or legacy unclassified fields.
+         */
+        put: operations["adminUpdateSensorTemplate"];
         post?: never;
-        delete?: never;
+        /** Delete a platform sensor template */
+        delete: operations["adminDeleteSensorTemplate"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4593,15 +4601,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace a platform sensor template */
-        put: operations["adminUpdateSensorTemplate"];
+        put?: never;
         /**
          * Import sensor templates from a THCPN data source
          * @description Explicit one-time import from the source sensors table. Existing equivalent platform templates are skipped.
          */
         post: operations["adminImportSensorTemplates"];
-        /** Delete a platform sensor template */
-        delete: operations["adminDeleteSensorTemplate"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -11429,6 +11435,10 @@ export interface components {
             /** Format: int64 */
             port_num: number;
             driver?: string;
+            /**
+             * @deprecated
+             * @description Always empty for older admin clients. Use port_num as the default port.
+             */
             port_nums: number[];
             params: {
                 [key: string]: unknown;
@@ -11441,7 +11451,7 @@ export interface components {
                     [key: string]: unknown;
                 };
             };
-            /** @description THCPN V1 uses port, sensor (driver), port_num and params. The template's port_nums choices and platform labels are excluded. Port number zero is valid. */
+            /** @description THCPN V1 uses port, sensor (driver), port_num and params. Platform labels are excluded. Port number zero is valid. */
             config_entry: {
                 [key: string]: unknown;
             };
@@ -11450,7 +11460,7 @@ export interface components {
             created_at?: components["schemas"]["Timestamp"];
             updated_at?: components["schemas"]["Timestamp"];
         };
-        /** @description One immutable source family per template. THCPN V1 requires port, driver (sensor on the wire), a nonnegative port_num and params with at least one contents entry. Command and decode may be absent depending on the driver. The port_nums list is for selection only. Send platform labels and units in metrics[].info, and optionally metrics[].standard_code. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (required address 0-255, function 3 or 4, register, count 1-125, optional crc_order) generates the native request with CRC16 for 485 ports regardless of driver name. Omit modbus_read to keep a raw or custom command unchanged. crc_order accepts low_high (default, low byte first) or high_low (high byte first). It affects only the two checksum bytes and is not sent as a device field. */
+        /** @description One immutable source family per template. THCPN V1 requires port, driver (sensor on the wire), a nonnegative port_num and params with at least one contents entry. Command and decode may be absent depending on the driver. The default port number can be changed when adding the sensor to a device. Send platform labels and units in metrics[].info. Include an enabled metrics[].standard_code for each new field. Reporting keys must be unique across the whole template, including all protocol items. THCPN keys must fit 8 UTF-8 bytes. Optional variants.thcpn.modbus_read (required address 0-255, function 3 or 4, register, count 1-125, optional crc_order) generates the native request with CRC16 for 485 ports regardless of driver name. Omit modbus_read to keep a raw or custom command unchanged. crc_order accepts low_high (default, low byte first) or high_low (high byte first). It affects only the two checksum bytes and is not sent as a device field. */
         SensorTemplateRequest: {
             sensor_type: string;
             description?: string;
@@ -11458,7 +11468,6 @@ export interface components {
             /** Format: int64 */
             port_num: number;
             driver?: string;
-            port_nums: number[];
             params: {
                 [key: string]: unknown;
             };
@@ -17956,7 +17965,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                template_id: number;
+            };
             cookie?: never;
         };
         requestBody: {
@@ -17975,6 +17986,27 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidArgument"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminDeleteSensorTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                template_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             404: components["responses"]["NotFound"];
         };
     };
@@ -18009,25 +18041,6 @@ export interface operations {
             400: components["responses"]["InvalidArgument"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["Internal"];
-        };
-    };
-    adminDeleteSensorTemplate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            404: components["responses"]["NotFound"];
         };
     };
     adminGetEarliestDeviceTelemetry: {

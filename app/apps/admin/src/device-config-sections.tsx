@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Collapse, Descriptions, Drawer, Empty, Space, Table, Tabs, Tag, Typography } from "antd";
 import { api, formatApiError, type JsonRecord } from "@thcpn/api";
 import { opsTime } from "./admin-device-ops-model";
-import { AdminSamplingEditor } from "./admin-sampling-editor";
 import { carbonControlFields, isCarbonObject } from "./carbon-config-model";
 import { sensorMetrics } from "./thcpn-config-model";
 
@@ -59,7 +58,6 @@ const list=(v:unknown)=>Array.isArray(v)?v.filter(isCarbonObject):[];
 
 export function StationSections({id,carbon,detail,onEdit}:{id:string;carbon:boolean;detail:JsonRecord;onEdit:(part:string)=>void}){
   const [part,setPart]=useState("sensors");
-  const [sampling,setSampling]=useState(false);
   const current=(detail.latest_config??{}) as JsonRecord;
   const sensors=list(detail.editable_data_json??current.data_json);
   const cameras=list(detail.editable_image_json??current.image_json);
@@ -73,23 +71,19 @@ export function StationSections({id,carbon,detail,onEdit}:{id:string;carbon:bool
       {key:"images",label:`图片配置（${cameras.length}）`},
       {key:"control",label:"采集与上传计划"}
     ]}/>
-    <ConfigActions disabled={!current.id} onEdit={()=>part==="control"?setSampling(true):onEdit(part)}
-      title="配置历史 · 设备完整配置" history={<StationHistory id={id} current={Number(current.id)}/>}>
-      {part==="control"&&<Button onClick={()=>onEdit("control")}>高级控制</Button>}
-    </ConfigActions>
+    <ConfigActions disabled={!current.id} onEdit={()=>onEdit(part)}
+      title="配置历史 · 设备完整配置" history={<StationHistory id={id} current={Number(current.id)}/>}/>
     {part==="control"?<Descriptions bordered size="small" column={{xs:1,md:2}} items={fields}/>:
       !items.length?<Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无配置"/>:
       <Table size="small" pagination={false} scroll={{x:560}} rowKey="index"
         dataSource={items.map((item,index)=>({index:index+1,item}))} columns={[
           {title:"序号",dataIndex:"index",width:60},
           {title:part==="images"?"图片通道":"传感器",render:(_,{item})=>label(item.name??item.description,item.model??item.sensor??item.sensor_id??item.key)},
-          {title:"接口 / 通道",render:(_,{item})=>label(item.port??item.hardware_interface_type,item.port_num??item.hardware_interface_channel)},
-          {title:part==="images"?"Key":carbon?"协议":"采集指标",render:(_,{item})=>part==="images"?label(item.key):carbon?label(item.software_interface_type):
+          {title:"接口 / 通道",render:(_,{item})=><>{label(item.port??item.hardware_interface_type,item.port_num??item.hardware_interface_channel)}
+            {carbon && part==="sensors" && <div className="cell-sub">{label(item.software_interface_type)}</div>}</>},
+          {title:part==="images"?"Key":"采集指标",render:(_,{item})=>part==="images"?label(item.key):
             <Space wrap size={4}>{sensorMetrics(item).filter(isCarbonObject).map((m,i)=><Tag key={i}>{label(m.name??(m.info as JsonRecord)?.name,m.key,m.unit)}</Tag>)}</Space>}
         ]}/>}
     <Collapse key={part} ghost items={[{key:"raw",label:"查看源端原始配置",children:<ConfigJSON data={raw}/>}]}/>
-    <Drawer title="编辑采集与上传计划" size={960} open={sampling} destroyOnHidden onClose={()=>setSampling(false)}>
-      <AdminSamplingEditor deviceId={id} carbon={carbon} onSaved={()=>setSampling(false)}/>
-    </Drawer>
   </>;
 }

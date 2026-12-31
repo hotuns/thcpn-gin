@@ -264,7 +264,7 @@ func TestRegisterTemplateMerging(t *testing.T) {
 	admin, ctx, svc := testdb.Admin(t, db), t.Context(), newTestService(db)
 	mk := func(address byte, key, code string) (platform.SensorTemplate, error) {
 		params := map[string]any{"command": "", "contents": []any{map[string]any{"key": key, "info": map[string]any{"name": "温度"}}}}
-		input := platform.SensorTemplateWriteInput{ActorID: admin, SensorType: "TH-01", Port: "485", Driver: "modbusrtu", PortNums: []int{1}, Params: params, Metrics: []map[string]any{{"key": key, "name": "温度", "standard_code": code}}}
+		input := platform.SensorTemplateWriteInput{ActorID: admin, SensorType: "TH-01", Port: "485", Driver: "modbusrtu", Params: params, Metrics: []map[string]any{{"key": key, "name": "温度", "standard_code": code}}}
 		input.Variants = SourceTemplateVariant(input)
 		read := RegisterRead{Address: address, Function: 3, Count: 2}
 		if address == 4 {
@@ -289,6 +289,17 @@ func TestRegisterTemplateMerging(t *testing.T) {
 			t.Fatal(x)
 		}
 		items = append(items, x)
+	}
+	// Historical lists of possible ports no longer distinguish identical templates.
+	if _, err := db.Exec(ctx, `UPDATE sensor_templates SET port_nums='[0,1,3]' WHERE id=$1`, items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE sensor_template_variants SET config=config || '{"port_nums":[0,1,3]}' WHERE template_id=$1`, items[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	old, err := svc.GetSensorTemplate(ctx, items[0].ID)
+	if err != nil || !old.Valid || old.PortNum != 0 || len(old.PortNums) != 0 || old.Variants["thcpn"]["port_nums"] != nil {
+		t.Fatalf("legacy port list affected template: %+v, %v", old, err)
 	}
 	groups, err := svc.DuplicateTemplates(ctx)
 	if err != nil || len(groups) != 1 || len(groups[0]) != 2 || groups[0][1].Command != "020300000002C438" {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blankDraft, generate, inspectCommand, is485, parseRead } from "../../apps/admin/src/modbus-command";
+import { addressedCommand, addressRule, blankDraft, deviceAddressDraft, generate, inspectCommand, is485, matchingRule, parseRead } from "../../apps/admin/src/modbus-command";
 
 describe("sensor command builder", () => {
   it.each([
@@ -28,6 +28,32 @@ describe("sensor command builder", () => {
       address: 255, function: 3, register: 1, count: 3, crc_order: "low_high",
     });
     expect(parseRead("FF0300010003D541")?.crc_order).toBe("high_low");
+  });
+
+  it("changes only the address and CRC, preserving byte order and the original on restore", () => {
+    for (const wire of ["ff 03 00 01 00 03 41 d5", "ff 03 00 01 00 03 d5 41"]) {
+      const base = deviceAddressDraft(wire)!;
+      const result = addressedCommand(wire, base, "0x02");
+      expect(result.body).toBe("020300010003");
+      expect(inspectCommand(result.command)).toMatchObject({ crc: "valid", draft: { check: base.check } });
+      expect(addressedCommand(wire, base, "255").command).toBe(wire);
+      for (const address of ["", "256", "0x"]) expect(addressedCommand(wire, base, address).error).toBeTruthy();
+    }
+    for (const wire of ["FF0300010003", "FF03000100030000", "READ"]) expect(deviceAddressDraft(wire)).toBeUndefined();
+  });
+
+  it("uses a matching template rule for custom commands without guessing the checksum", () => {
+    for (const check of ["sum", "xor", "none"] as const) {
+      const d = { ...blankDraft(), mode: "custom" as const, fn: "41", address: "1", data: "00 01", check };
+      const wire = generate(d).command!;
+      const rule = addressRule(d);
+      expect(deviceAddressDraft(wire)).toBeUndefined();
+      expect(matchingRule(wire, { ...rule, payload: "410002" })).toBeUndefined();
+      const base = deviceAddressDraft(wire, rule)!;
+      const next = addressedCommand(wire, base, "5");
+      expect(next.command).toBe(generate({ ...d, address: "5" }).command);
+      expect(matchingRule(next.command, rule)).toEqual(rule);
+    }
   });
 
   it("allows explicit repair without declaring the original valid", () => {

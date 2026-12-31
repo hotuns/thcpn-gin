@@ -90,21 +90,18 @@ func SplitTemplate(input *platform.SensorTemplateWriteInput) error {
 	if len(platform.MetricMapsFromParams(input.Params)) == 0 {
 		return apperr.New(apperr.KindInvalidArgument, "THCPN 模板须配置至少一个上报 Key")
 	}
-	if input.PortNums == nil {
-		input.PortNums = []int{}
-	}
 	input.Metrics = templateMetrics(*input)
 	input.Params = protocolParams(input.Params)
 	input.Variants = maps.Clone(input.Variants)
 	variant := maps.Clone(input.Variants[platform.SourceFamilyTHCPN])
 	if variant != nil {
 		variant["port"], variant["driver"] = input.Port, input.Driver
-		variant["port_num"], variant["port_nums"] = input.PortNum, input.PortNums
+		variant["port_num"] = input.PortNum
 		variant["params"] = input.Params
 		input.Variants[platform.SourceFamilyTHCPN] = variant
 	}
 	return nil
 }
 func SourceTemplateVariant(input platform.SensorTemplateWriteInput) map[string]map[string]any {
-	return map[string]map[string]any{"thcpn": {"port": input.Port, "port_num": input.PortNum, "port_nums": input.PortNums, "driver": input.Driver, "params": input.Params}}
+	return map[string]map[string]any{"thcpn": {"port": input.Port, "port_num": input.PortNum, "driver": input.Driver, "params": input.Params}}
 }

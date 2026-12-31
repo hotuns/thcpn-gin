@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { AutoComplete } from "antd";
 import { Alert, Button, Checkbox, Input, Modal, Select, Space, Tabs, Tag, Typography } from "@thcpn/admin-ui";
-import { blankDraft, compact, functionCode, functionNames, generate, inspectCommand, isWrite,
-  type Checksum, type CRCOrder, type Draft } from "./modbus-command";
+import { addressRule, blankDraft, compact, deviceAddressDraft, functionCode, functionNames, generate, inspectCommand, isWrite, matchingRule,
+  type AddressRule, type Checksum, type CRCOrder, type Draft } from "./modbus-command";
 import "./command-editor.css";
 
 const functions = Object.entries(functionNames).sort(([a], [b]) => a.localeCompare(b))
@@ -18,6 +18,7 @@ const modes = [
 ];
 type Mode = Draft["mode"] | "raw";
 type Props = { value?: string; onChange?: (v: string) => void; modbus?: boolean;
+  rule?: AddressRule; onRuleChange?: (rule?: AddressRule) => void;
   crcOrder?: CRCOrder; onOrderChange?: (order: CRCOrder) => void };
 
 const addressOptions = Array.from("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", value => ({ value }));
@@ -27,17 +28,26 @@ export function SDIAddress({ value, onChange }: Pick<Props, "value" | "onChange"
 }
 
 function summary(d: Draft) {
+  if (d.mode === "custom") return d.fn + " 自定义功能码 · 地址 " + d.address;
   const name = functionNames[d.fn] ?? "自定义功能码";
   const details = ["01","02","03","04"].includes(d.fn) ? "起始 " + d.start + " · 读取 " + d.data :
     d.fn === "06" ? "寄存器 " + d.start + " · 写入 " + d.data : "";
   return [d.fn + " " + name, "地址 " + d.address, details].filter(Boolean).join(" · ");
 }
 
-export function CommandEditor({ value, onChange, modbus = true, crcOrder, onOrderChange }: Props) {
+function inspectTemplate(value: unknown, preferred: CRCOrder, rule?: AddressRule) {
+  const known = matchingRule(value, rule);
+  const order = known?.check === "high_low" || known?.check === "low_high" ? known.check : preferred;
+  const parsed = inspectCommand(value, order);
+  if (!known || (parsed.crc === "valid" && parsed.draft.check === known.check)) return parsed;
+  return { draft: deviceAddressDraft(value, known)!, crc: "valid" as const, reason: undefined };
+}
+
+export function CommandEditor({ value, onChange, modbus = true, crcOrder, onOrderChange, rule, onRuleChange }: Props) {
   const [open, setOpen] = useState(false);
   const [localOrder, setLocalOrder] = useState<CRCOrder>(crcOrder ?? "low_high");
   const preferred = onOrderChange ? crcOrder ?? localOrder : localOrder;
-  const current = inspectCommand(value, preferred);
+  const current = inspectTemplate(value, preferred, rule);
   if (!modbus && !current.draft) return <Input className="code-input" aria-label="原始请求命令"
     value={value ?? ""} onChange={e => onChange?.(e.target.value)} />;
   return <>
@@ -49,8 +59,9 @@ export function CommandEditor({ value, onChange, modbus = true, crcOrder, onOrde
       {current.crc && current.crc !== "valid" && <Tag color="warning">CRC16 {current.crc === "missing" ? "不完整" : "不匹配"}</Tag>}
       {current.reason && <Typography.Text type="secondary">{current.reason}</Typography.Text>}
     </div>
-    {open && <CommandBuilder original={value ?? ""} preferred={preferred} close={() => setOpen(false)}
-      apply={(command, order) => {
+    {open && <CommandBuilder original={value ?? ""} preferred={preferred} rule={rule} close={() => setOpen(false)}
+      apply={(command, order, nextRule) => {
+        onRuleChange?.(nextRule);
         if (order) (onOrderChange ?? setLocalOrder)(order);
         onChange?.(command);
         setOpen(false);
@@ -58,10 +69,11 @@ export function CommandEditor({ value, onChange, modbus = true, crcOrder, onOrde
   </>;
 }
 
-function CommandBuilder({ original, preferred, close, apply }: {
-  original: string; preferred: CRCOrder; close: () => void; apply: (wire: string, order?: CRCOrder) => void;
+function CommandBuilder({ original, preferred, rule, close, apply }: {
+  original: string; preferred: CRCOrder; rule?: AddressRule; close: () => void;
+  apply: (wire: string, order?: CRCOrder, rule?: AddressRule) => void;
 }) {
-  const parsed = inspectCommand(original, preferred);
+  const parsed = inspectTemplate(original, preferred, rule);
   const [mode, setMode] = useState<Mode>(parsed.draft?.mode ?? (original ? "raw" : "rtu"));
   const [raw, setRaw] = useState(original);
   const [confirmed, setConfirmed] = useState(false);
@@ -72,7 +84,7 @@ function CommandBuilder({ original, preferred, close, apply }: {
     const input = compact(original);
     return {
       rtu: parsed.draft?.mode === "rtu" ? parsed.draft : { ...base, address: parsed.draft?.address ?? base.address },
-      custom: { ...base, mode: "custom" as const, address: parsed.draft?.address ?? base.address,
+      custom: parsed.draft?.mode === "custom" ? parsed.draft : { ...base, mode: "custom" as const, address: parsed.draft?.address ?? base.address,
         fn: parsed.draft?.fn ?? "", data: body?.slice(4) ?? "" },
       hex: { ...base, mode: "hex" as const, data: body ?? input, check: body ? order : "none" as Checksum },
     };
@@ -96,7 +108,9 @@ function CommandBuilder({ original, preferred, close, apply }: {
   const same = mode !== "raw" && command === compact(original);
   const wire = same ? original : command;
   const order = mode === "raw" ? incoming.draft?.check : d.check;
-  const changed = wire !== original || (parsed.draft && (order === "low_high" || order === "high_low") && order !== parsed.draft.check);
+  const nextRule = mode === "raw" ? undefined : addressRule(d);
+  const changed = wire !== original || (parsed.draft && (order === "low_high" || order === "high_low") && order !== parsed.draft.check)
+    || (mode === "custom" && nextRule?.check !== matchingRule(original, rule)?.check);
   const disabled = command === undefined || !changed || (risk && !confirmed);
   function loadRaw() {
     const draft = incoming.draft;
@@ -108,7 +122,7 @@ function CommandBuilder({ original, preferred, close, apply }: {
   return <Modal open width={680} title="采集命令生成器" onCancel={close} maskClosable={false}
     okText={mode === "rtu" && parsed.crc && parsed.crc !== "valid" ? "重算 CRC16 并填入" : "填入配置"} cancelText="取消" okButtonProps={{ disabled }}
     onOk={() => {
-      if (!disabled && wire !== undefined) apply(wire, order === "low_high" || order === "high_low" ? order : undefined);
+      if (!disabled && wire !== undefined) apply(wire, order === "low_high" || order === "high_low" ? order : undefined, nextRule);
     }}>
     <div className="command-builder">
       <Tabs items={modes} activeKey={mode} onChange={key => { setConfirmed(false); setMode(key as Mode); }} />
