@@ -1978,6 +1978,8 @@ export const api = {
       update: (userId: string, payload: { name?: string; status?: string }) => jsonRequest<DemoAccount>(`/api/v1/admin/demo-accounts/${encodeURIComponent(userId)}`, "PATCH", payload),
       resetPassword: (userId: string, password: string) => jsonRequest<void>(`/api/v1/admin/demo-accounts/${encodeURIComponent(userId)}/reset-password`, "POST", { password }),
       devices: (userId: string, q = "", limit = 20, offset = 0) => request<ListResponse<DemoAccountDevice>>(`/api/v1/admin/demo-accounts/${encodeURIComponent(userId)}/devices${queryString({ q, limit, offset })}`),
+      poolSummary: (userId: string) => request<Schema<"DemoPoolSummary">>(`/api/v1/admin/demo-accounts/${encodeURIComponent(userId)}/pool-selection`),
+      selectPool: (userId: string) => request<Schema<"DemoPoolSelectionResult">>(`/api/v1/admin/demo-accounts/${encodeURIComponent(userId)}/pool-selection`, { method: "POST" }),
       addDevice: (userId: string, id: string) => request<void>(`/api/v1/admin/demo-accounts/${encodeURIComponent(userId)}/devices/${encodeURIComponent(id)}`, { method: "PUT" }),
       removeDevice: (userId: string, id: string) => request<void>(`/api/v1/admin/demo-accounts/${encodeURIComponent(userId)}/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
     },

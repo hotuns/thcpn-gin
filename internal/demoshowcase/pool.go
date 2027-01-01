@@ -2,9 +2,12 @@ package demoshowcase
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"thcpn-gin/internal/apperr"
 	"thcpn-gin/internal/audit"
@@ -84,8 +87,80 @@ func (s *Service) catalog(ctx context.Context, admin bool, userID, workspaceID u
 	return items, total, rows.Err()
 }
 
-// A pool selection inherits the authorizing administrator. Its user_id records
-// who selected it. ON CONFLICT never converts a private grant into a pool link.
+type poolSummary struct {
+	Total    int `json:"total"`
+	Selected int `json:"selected"`
+}
+
+type poolSelectionResult struct {
+	Total int `json:"total"`
+	Added int `json:"added"`
+}
+
+func (s *Service) poolSummary(ctx context.Context, userID uuid.UUID) (poolSummary, error) {
+	var result poolSummary
+	account, err := s.Get(ctx, userID)
+	if err != nil {
+		return result, err
+	}
+	// Already selected includes private assignments that happen to be in the pool.
+	err = s.db.QueryRow(ctx, `
+		SELECT count(*), count(x.device_id)
+		FROM demo_device_pool p
+		LEFT JOIN demo_showcase_devices x ON x.workspace_id=$1 AND x.device_id=p.device_id`,
+		account.WorkspaceID).Scan(&result.Total, &result.Selected)
+	if err != nil {
+		return result, apperr.Wrap(apperr.KindInternal, "count demo pool selections", err)
+	}
+	return result, nil
+}
+
+func (s *Service) selectPool(ctx context.Context, userID uuid.UUID, entry audit.RecordInput) (poolSelectionResult, error) {
+	var result poolSelectionResult
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return result, err
+	}
+	defer tx.Rollback(ctx)
+
+	var workspaceID uuid.UUID
+	err = tx.QueryRow(ctx, `
+		SELECT w.id FROM users u JOIN workspaces w ON w.owner_user_id=u.id
+		WHERE u.id=$1 AND u.is_demo AND w.is_demo_workspace
+		FOR SHARE OF u,w`, userID).Scan(&workspaceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return result, apperr.New(apperr.KindNotFound, "demo account not found")
+	}
+	if err != nil {
+		return result, apperr.Wrap(apperr.KindInternal, "resolve demo workspace", err)
+	}
+
+	// Inherit the pool's approver; the operator is recorded in the audit log.
+	// Use one snapshot across all pages. Lock approvals in a stable order so a
+	// concurrent withdrawal either wins first or cascades to the new reference.
+	err = tx.QueryRow(ctx, `
+		WITH available AS (
+			SELECT device_id, added_by FROM demo_device_pool ORDER BY device_id FOR KEY SHARE
+		), added AS (
+			INSERT INTO demo_showcase_devices(user_id, workspace_id, device_id, added_by, pool_device_id)
+			SELECT $1, $2, device_id, added_by, device_id FROM available
+			ON CONFLICT (workspace_id, device_id) DO NOTHING
+			RETURNING device_id
+		)
+		SELECT (SELECT count(*) FROM available), count(*) FROM added`,
+		userID, workspaceID).Scan(&result.Total, &result.Added)
+	if err != nil {
+		return result, apperr.Wrap(apperr.KindInternal, "select demo device pool", err)
+	}
+	entry.WorkspaceID = audit.WorkspaceID(workspaceID)
+	entry.Result = audit.ResultSuccess
+	entry.Reason = fmt.Sprintf("全选公共设备池，共 %d 台，新增 %d 台", result.Total, result.Added)
+	if _, err = audit.RecordTx(ctx, tx, entry); err != nil {
+		return poolSelectionResult{}, err
+	}
+	return result, tx.Commit(ctx)
+}
+
 func (s *Service) changePool(ctx context.Context, admin, add bool, actorID, workspaceID, deviceID uuid.UUID, entry audit.RecordInput) error {
 	if !admin {
 		if err := s.requireOwner(ctx, actorID, workspaceID); err != nil {

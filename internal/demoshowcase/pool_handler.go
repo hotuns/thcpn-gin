@@ -25,6 +25,41 @@ func (h *Handler) AdminPool(c *gin.Context) {
 	h.pool(c, true, actor.UserID, uuid.Nil)
 }
 
+func (h *Handler) AdminPoolSelection(c *gin.Context) {
+	actor, ok := adminauth.ActorFromContext(c)
+	if !ok {
+		httpx.WriteAppError(c, apperr.New(apperr.KindPermissionDenied, "system administrator required"))
+		return
+	}
+	userID, ok := parseUserID(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	if c.Request.Method == http.MethodGet {
+		summary, err := h.service.poolSummary(ctx, userID)
+		if err != nil {
+			httpx.WriteAppError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, summary)
+		return
+	}
+	entry := audit.FromRequest(c, audit.RecordInput{
+		ActorType: audit.ActorSystemAdmin, ActorAdminID: audit.UserActorID(actor.UserID),
+		Action: "demo_device.select_pool", ResourceType: "user", ResourceID: audit.ResourceID(userID),
+	})
+	result, err := h.service.selectPool(ctx, userID, entry)
+	if err != nil {
+		entry.Result = audit.ResultFailure
+		entry.Reason = "全选公共设备池失败"
+		_, _ = h.audit.Record(ctx, entry)
+		httpx.WriteAppError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
 func (h *Handler) MyDevices(c *gin.Context) {
 	actor, ok := auth.ActorFromContext(c)
 	if !ok || !actor.IsDemo {

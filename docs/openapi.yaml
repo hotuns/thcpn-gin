@@ -7616,6 +7616,33 @@ paths:
       operationId: adminListDemoAccountDevices
       parameters: [{ name: q, in: query, schema: { type: string } }, { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }, { name: offset, in: query, schema: { type: integer, default: 0 } }]
       responses: { "200": { description: Account inventory with selected flag, from_pool flag and optional demo_name } }
+  /api/v1/admin/demo-accounts/{user_id}/pool-selection:
+    parameters: [{ name: user_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }]
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminGetDemoPoolSelection
+      summary: Count all approved devices and the target account's existing selections in the pool
+      responses:
+        "200":
+          description: Counts across the whole pool including privately assigned devices in it
+          content: { application/json: { schema: { $ref: "#/components/schemas/DemoPoolSummary" } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminSelectDemoPool
+      summary: Select all currently approved pool devices for one demo account
+      description: One-time, idempotent selection independent of search and pagination. Existing references and aliases are preserved. New selections are revoked when their approval is withdrawn.
+      responses:
+        "200":
+          description: Current pool size and number of new references
+          content: { application/json: { schema: { $ref: "#/components/schemas/DemoPoolSelectionResult" } } }
+        "400": { $ref: "#/components/responses/InvalidArgument" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/admin/demo-accounts/{user_id}/devices/{device_id}:
     parameters:
       - { name: user_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
@@ -12242,6 +12269,18 @@ components:
         ecosystem_term_id: { type: [string, "null"], format: uuid }
         status:
           $ref: "#/components/schemas/SiteStatus"
+    DemoPoolSummary:
+      type: object
+      required: [total, selected]
+      properties:
+        total: { type: integer, minimum: 0 }
+        selected: { type: integer, minimum: 0 }
+    DemoPoolSelectionResult:
+      type: object
+      required: [total, added]
+      properties:
+        total: { type: integer, minimum: 0 }
+        added: { type: integer, minimum: 0 }
     DemoDeviceCatalog:
       type: object
       required: [items, total, limit, offset]
@@ -12265,7 +12304,7 @@ components:
         selected: { type: boolean }
         from_pool: { type: boolean }
         demo_name: { type: string, maxLength: 100 }
-        selection_count: { type: integer, description: Admin only. Number of self-selected references. }
+        selection_count: { type: integer, description: Admin only. Number of pool-based references. }
         source_workspace_name: { type: string, description: Admin only. Current owning organization. }
     Device:
       type: object

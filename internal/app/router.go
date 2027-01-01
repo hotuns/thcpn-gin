@@ -429,6 +429,8 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.PATCH("/demo-accounts/:user_id", liteGate(lite, demoShowcaseHandler.Update))
 	admin.POST("/demo-accounts/:user_id/reset-password", liteGate(lite, demoShowcaseHandler.ResetPassword))
 	admin.GET("/demo-accounts/:user_id/devices", liteGate(lite, demoShowcaseHandler.Devices))
+	admin.GET("/demo-accounts/:user_id/pool-selection", liteGate(lite, demoShowcaseHandler.AdminPoolSelection))
+	admin.POST("/demo-accounts/:user_id/pool-selection", liteGate(lite, demoShowcaseHandler.AdminPoolSelection))
 	admin.PUT("/demo-accounts/:user_id/devices/:device_id", liteGate(lite, demoShowcaseHandler.Add))
 	admin.DELETE("/demo-accounts/:user_id/devices/:device_id", liteGate(lite, demoShowcaseHandler.Remove))
 	admin.GET("/administrators", systemAdminHandler.List)

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Alert, Button, Drawer, Form, Input, Modal, Segmented, Space, Table, Tabs, Tag } from "@thcpn/admin-ui";
 import { api, deviceTopologyRoleLabel, formatApiErrorText, type DemoAccount, type DemoAccountDevice, type DemoPoolDevice } from "@thcpn/api";
 import { PageHeader, Panel } from "@thcpn/ui";
-import { KeyRound, Plus, Settings2 } from "lucide-react";
+import { KeyRound, ListChecks, Plus, Settings2 } from "lucide-react";
 
 const accountsKey = ["admin", "demo-accounts"];
 const poolKey = ["admin", "demo-pool"];
@@ -101,6 +101,22 @@ function DeviceCatalog({ account }: {account?: DemoAccount}) {
       ? api.admin.demoAccounts.devices(account.user_id, q, pageSize, offset)
       : api.admin.demoPool.list(scope, q, pageSize, offset),
   });
+  const summary = useQuery({
+    queryKey: [...accountsKey, account?.user_id, "pool-selection"],
+    queryFn: account ? () => api.admin.demoAccounts.poolSummary(account.user_id) : skipToken,
+  });
+  const refreshCatalogs = () => Promise.all([
+    client.invalidateQueries({queryKey: accountsKey}),
+    client.invalidateQueries({queryKey: poolKey}),
+  ]);
+  const selectPool = useMutation({
+    mutationFn: api.admin.demoAccounts.selectPool,
+    onSuccess: ({ total, added }) => {
+      message.success(`公共池共 ${total} 台，新增 ${added} 台，跳过已选 ${total - added} 台`);
+    },
+    onError: error => { message.error(formatApiErrorText(error)); },
+    onSettled: refreshCatalogs,
+  });
   const change = useMutation({
     mutationFn: async (row: Row) => {
       if (account) {
@@ -114,8 +130,24 @@ function DeviceCatalog({ account }: {account?: DemoAccount}) {
       if (!account && scope === "pool" && page > 1 && data.data?.items.length === 1) setPage(page - 1);
     },
     onError: error => { message.error(formatApiErrorText(error)); },
-    onSettled: () => Promise.all([client.invalidateQueries({queryKey: accountsKey}), client.invalidateQueries({queryKey: poolKey})]),
+    onSettled: refreshCatalogs,
   });
+  const busy = change.isPending || selectPool.isPending;
+  function confirmSelectPool() {
+    if (!account || !summary.data || busy) return;
+    const { total, selected } = summary.data;
+    modal.confirm({
+      title: "全选公共设备池",
+      content: <>
+        <p>为「{account.name}（{account.username}）」选择公共池内全部设备，不受当前搜索和分页影响。</p>
+        <p>池内共 {total} 台，已选 {selected} 台，预计新增 <strong>{total - selected} 台</strong>。</p>
+        <div>保留已有分配和演示名称。本次新增的设备移出公共池后会自动撤回，以后入池的设备需另行选择。</div>
+      </>,
+      okText: "确认全选",
+      cancelText: "取消",
+      onOk: () => selectPool.mutateAsync(account.user_id),
+    });
+  }
   function action(row: Row) {
     const inPool = "in_pool" in row && row.in_pool;
     const removing = account ? row.selected : inPool;
@@ -124,9 +156,9 @@ function DeviceCatalog({ account }: {account?: DemoAccount}) {
     const content = account
       ? removing ? `仅移出“${account.name}”的演示引用和名称。若设备仍在公共池，该账号可再次选择。`
         : `仅分配给“${account.name}”。这项分配独立于公共池，移出公共池后仍会保留。`
-      : removing ? `当前有 ${count} 个账号从公共池选择了这台设备。移出后将撤回所有自选引用及其演示名称，保留管理员单独分配的记录。`
+      : removing ? `当前有 ${count} 个账号从公共池选择了这台设备。移出后将撤回所有来自公共池的引用及其演示名称，保留管理员单独分配的记录。`
         : "所有销售演示账号都可选择并查看该设备的数据、图片和当前网关节点。请确认这些内容可用于演示。";
-    return <Button danger={removing} type={removing ? "default" : "primary"} disabled={change.isPending}
+    return <Button danger={removing} type={removing ? "default" : "primary"} disabled={busy}
       onClick={() => modal.confirm({title: `${label} · ${row.name}`, content, okText: label, okButtonProps: {danger: removing},
         onOk: () => change.mutateAsync(row),
       })}>{label}</Button>;
@@ -136,12 +168,22 @@ function DeviceCatalog({ account }: {account?: DemoAccount}) {
       <Alert showIcon type="info" message={account
         ? "单独分配只对该账号生效。移出不会解绑真实设备。"
         : "加入公共池后，销售人员可自行选择。已单独分配的设备不会自动公开。"} />
-      <Space wrap style={{marginTop: 12}}>
+      <div style={{display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 12}}>
         {!account && <Segmented value={scope} options={[{label:"全部设备", value:"all"}, {label:"池内设备",value:"pool"}]}
           onChange={value => { setScope(value === "pool" ? "pool" : "all"); setPage(1); }}/>}
         <Input.Search allowClear placeholder="搜索设备名称或资产编号" style={{width:"min(320px, 72vw)"}}
           onSearch={v => { setQ(v.trim()); setPage(1); }}/>
-      </Space>
+        {account && <Space wrap style={{marginInlineStart: "auto"}}>
+          {summary.isError
+            ? <Button type="link" onClick={() => summary.refetch()}>公共池加载失败，重试</Button>
+            : summary.data && <span className="cell-sub">{summary.data.total
+              ? `池内已选 ${summary.data.selected} / ${summary.data.total} 台`
+              : "公共设备池为空"}</span>}
+          <Button type="primary" icon={<ListChecks size={15}/>} loading={summary.isLoading || selectPool.isPending}
+            disabled={busy || summary.isFetching || summary.isError || !summary.data || summary.data.selected >= summary.data.total}
+            onClick={confirmSelectPool}>全选公共设备池</Button>
+        </Space>}
+      </div>
     </div>
     {data.isError ? <Alert type="error" showIcon message={formatApiErrorText(data.error)} action={<Button onClick={() => data.refetch()}>重试</Button>}/>
       : <Table<Row> rowKey="id" loading={data.isFetching} dataSource={data.data?.items ?? []} scroll={{x: 710}}
@@ -150,8 +192,8 @@ function DeviceCatalog({ account }: {account?: DemoAccount}) {
           {title:"类型", render: (_,r) => deviceTopologyRoleLabel(r.device_type)},
           {title:"所属组织", render: (_,r) => r.source_workspace_name || "未分配"},
           {title:account ? "分配方式" : "池内状态", render: (_,r) => account
-            ? r.selected ? <Tag color={r.from_pool ? "blue" : "green"}>{r.from_pool ? "销售自选" : "单独分配"}</Tag> : "—"
-            : "in_pool" in r && r.in_pool ? <Tag color="blue">已加入 · {r.selection_count ?? 0} 人自选</Tag> : "未加入"},
+            ? r.selected ? <Tag color={r.from_pool ? "blue" : "green"}>{r.from_pool ? "公共设备池" : "单独分配"}</Tag> : "—"
+            : "in_pool" in r && r.in_pool ? <Tag color="blue">已加入 · {r.selection_count ?? 0} 人已选</Tag> : "未加入"},
           {title:"操作",width:126,fixed:"right",render:(_,r) => action(r)},
         ]}
         pagination={{current:page, pageSize, total:data.data?.total ?? 0, onChange:setPage, showSizeChanger:false, showTotal:n => `共 ${n} 台`}}/>}

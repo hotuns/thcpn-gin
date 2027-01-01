@@ -6464,6 +6464,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/demo-accounts/{user_id}/pool-selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        /** Count all approved devices and the target account's existing selections in the pool */
+        get: operations["adminGetDemoPoolSelection"];
+        put?: never;
+        /**
+         * Select all currently approved pool devices for one demo account
+         * @description One-time, idempotent selection independent of search and pagination. Existing references and aliases are preserved. New selections are revoked when their approval is withdrawn.
+         */
+        post: operations["adminSelectDemoPool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/demo-accounts/{user_id}/devices/{device_id}": {
         parameters: {
             query?: never;
@@ -10086,6 +10109,14 @@ export interface components {
             ecosystem_term_id?: string | null;
             status?: components["schemas"]["SiteStatus"];
         };
+        DemoPoolSummary: {
+            total: number;
+            selected: number;
+        };
+        DemoPoolSelectionResult: {
+            total: number;
+            added: number;
+        };
         DemoDeviceCatalog: {
             items: components["schemas"]["DemoPoolDevice"][];
             total: number;
@@ -10103,7 +10134,7 @@ export interface components {
             selected: boolean;
             from_pool: boolean;
             demo_name?: string;
-            /** @description Admin only. Number of self-selected references. */
+            /** @description Admin only. Number of pool-based references. */
             selection_count?: number;
             /** @description Admin only. Current owning organization. */
             source_workspace_name?: string;
@@ -21380,6 +21411,56 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    adminGetDemoPoolSelection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Counts across the whole pool including privately assigned devices in it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoPoolSummary"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminSelectDemoPool: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current pool size and number of new references */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoPoolSelectionResult"];
+                };
+            };
+            400: components["responses"]["InvalidArgument"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     adminAddDemoAccountDevice: {

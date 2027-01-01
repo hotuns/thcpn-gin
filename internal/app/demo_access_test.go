@@ -118,7 +118,10 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 	workspacePath := "/api/v1/workspaces/" + account.WorkspaceID.String()
 	catalog := workspacePath + "/demo-devices"
 	selected := catalog + "/" + hidden.String()
+	poolSelection := "/api/v1/admin/demo-accounts/" + account.UserID.String() + "/pool-selection"
 	request("GET", "/api/v1/admin/demo-device-pool", "", 401)
+	request("GET", poolSelection, "", 401)
+	request("POST", poolSelection, "", 401)
 	request("GET", "/api/v1/workspaces/"+uuid.NewString()+"/demo-devices", "", 403)
 	request("PUT", selected, "", 409)
 	adminLogin, err := auth.NewTokenManager(cfg.Auth.AdminJWTSecret, time.Hour).Generate(admin)
@@ -127,6 +130,10 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 	}
 	token = adminLogin.AccessToken
 	poolPath := "/api/v1/admin/demo-device-pool"
+	request("POST", "/api/v1/admin/demo-accounts/"+uuid.NewString()+"/pool-selection", "", 404)
+	if response := string(request("GET", poolSelection, "", 200)); !strings.Contains(response, `"total":0`) {
+		t.Fatalf("empty pool summary: %s", response)
+	}
 	request("PUT", poolPath+"/"+hidden.String(), "", 204)
 	if response := string(request("GET", poolPath+"?scope=pool", "", 200)); !strings.Contains(response, hidden.String()) || strings.Contains(response, gateway.String()) {
 		t.Fatalf("admin pool scope: %s", response)
@@ -138,11 +145,33 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 	request("PUT", selected, "", 204)
 	request("GET", "/api/v1/devices/"+hidden.String(), "", 200)
 	request("DELETE", selected, "", 204)
-	// Withdrawal also revokes self-selected references, while private ones stay.
 	request("PUT", selected, "", 204)
 	token = adminLogin.AccessToken
 	request("DELETE", poolPath+"/"+hidden.String(), "", 204)
 	token = login.AccessToken
+	// This device has no real assignment yet, so no workspace is resolvable.
+	request("GET", "/api/v1/devices/"+hidden.String(), "", 404)
+	// A bulk selection uses the same revocable approval as a self-selection.
+	token = adminLogin.AccessToken
+	request("PUT", poolPath+"/"+hidden.String(), "", 204)
+	if response := string(request("POST", poolSelection, "", 200)); !strings.Contains(response, `"added":1`) {
+		t.Fatalf("bulk select: %s", response)
+	}
+	if response := string(request("GET", poolSelection, "", 200)); !strings.Contains(response, `"selected":1`) {
+		t.Fatalf("updated pool summary: %s", response)
+	}
+	var logged bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM audit_logs
+		WHERE action='demo_device.select_pool' AND actor_admin_id=$1 AND resource_id=$2
+		  AND workspace_id=$3 AND result='success')`, admin, account.UserID, account.WorkspaceID).Scan(&logged); err != nil || !logged {
+		t.Fatalf("missing admin pool selection audit: %v", err)
+	}
+	token = login.AccessToken
+	request("GET", "/api/v1/devices/"+hidden.String(), "", 200)
+	token = adminLogin.AccessToken
+	request("DELETE", poolPath+"/"+hidden.String(), "", 204)
+	token = login.AccessToken
+	request("GET", "/api/v1/devices/"+hidden.String(), "", 404)
 	devicePath := "/api/v1/devices/" + gateway.String()
 	request("PATCH", devicePath, `{"name":"test","hardware_sn":"replacement"}`, 403)
 	request("PATCH", devicePath, `{"status":"disabled"}`, 403)
@@ -195,11 +224,14 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 	realOwner, realWorkspace := uuid.New(), uuid.New()
 	must(`INSERT INTO users(id,name,email) VALUES($1,'Real owner','demo-access-owner@example.test')`, realOwner)
 	must(`INSERT INTO workspaces(id,type,name,owner_user_id) VALUES($1,'personal','Real workspace',$2)`, realWorkspace, realOwner)
+	token = adminLogin.AccessToken
+	request("POST", "/api/v1/admin/demo-accounts/"+realOwner.String()+"/pool-selection", "", 404)
 	normal, err := auth.NewTokenManager(cfg.Auth.JWTSecret, time.Hour).Generate(realOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	token = normal.AccessToken
+	request("POST", poolSelection, "", 401)
 	request("GET", catalog, "", 403)
 	request("PUT", selected, "", 403)
 	request("GET", poolPath, "", 401)
