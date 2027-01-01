@@ -5407,7 +5407,7 @@ paths:
         - Devices
       operationId: updateDevice
       summary: Update a device
-      description: Requires `device.configure` permission in the owning workspace.
+      description: Requires `device.configure` in the owning workspace. For demo accounts only the selected reference can be changed, either a local name (up to 100 characters, empty restores the real name) or local project/site placement. Never changes a real device or node.
       security:
         - bearerAuth: []
         - devUserHeader: []
@@ -7493,6 +7493,84 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/Internal"
+  /api/v1/admin/demo-device-pool:
+    get:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      operationId: listAdminDemoDevices
+      summary: List inventory and shared demo pool membership
+      description: selection_count counts pool-based selections only. Existing private assignments are independent.
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: scope, in: query, schema: { type: string, enum: [all, pool], default: all } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Paginated device catalog
+          content: { application/json: { schema: { $ref: "#/components/schemas/DemoDeviceCatalog" } } }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+  /api/v1/admin/demo-device-pool/{device_id}:
+    parameters:
+      - $ref: "#/components/parameters/DeviceID"
+    put:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      operationId: addAdminDemoDevice
+      summary: Approve a device for all sales demo accounts
+      responses:
+        "204": { description: Device approved }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [Admin]
+      security: [{ bearerAuth: [] }]
+      operationId: removeAdminDemoDevice
+      summary: Withdraw approval and revoke all pool selections without touching private assignments
+      responses:
+        "204": { description: Reference removed }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/workspaces/{workspace_id}/demo-devices:
+    get:
+      tags: [Devices]
+      security: [{ bearerAuth: [] }]
+      operationId: listMyDemoDevices
+      summary: List public pool devices and the active demo owner’s own selections
+      description: Only for the active owner of this demo workspace. Private assignments are visible only to their recipient. No customer assignment details are returned.
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceID"
+        - { name: q, in: query, schema: { type: string } }
+        - { name: scope, in: query, schema: { type: string, enum: [all, pool, selected, available], default: all } }
+        - { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Paginated device catalog
+          content: { application/json: { schema: { $ref: "#/components/schemas/DemoDeviceCatalog" } } }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+  /api/v1/workspaces/{workspace_id}/demo-devices/{device_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceID"
+      - $ref: "#/components/parameters/DeviceID"
+    put:
+      tags: [Devices]
+      security: [{ bearerAuth: [] }]
+      operationId: addMyDemoDevice
+      summary: Select a device from the shared pool for this demo account
+      responses:
+        "204": { description: Device selected }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [Devices]
+      security: [{ bearerAuth: [] }]
+      operationId: removeMyDemoDevice
+      summary: Remove only the current sales account’s device reference and alias
+      responses:
+        "204": { description: Reference removed }
+        "403": { $ref: "#/components/responses/PermissionDenied" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /api/v1/admin/demo-accounts:
     get:
       tags: [Admin]
@@ -7537,7 +7615,7 @@ paths:
       security: [{ bearerAuth: [] }]
       operationId: adminListDemoAccountDevices
       parameters: [{ name: q, in: query, schema: { type: string } }, { name: limit, in: query, schema: { type: integer, default: 20, maximum: 100 } }, { name: offset, in: query, schema: { type: integer, default: 0 } }]
-      responses: { "200": { description: Selectable devices and current selection state } }
+      responses: { "200": { description: Account inventory with selected flag, from_pool flag and optional demo_name } }
   /api/v1/admin/demo-accounts/{user_id}/devices/{device_id}:
     parameters:
       - { name: user_id, in: path, required: true, schema: { $ref: "#/components/schemas/UUID" } }
@@ -12164,6 +12242,31 @@ components:
         ecosystem_term_id: { type: [string, "null"], format: uuid }
         status:
           $ref: "#/components/schemas/SiteStatus"
+    DemoDeviceCatalog:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DemoPoolDevice" }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+    DemoPoolDevice:
+      type: object
+      required: [id, name, asset_no, device_type, status, in_pool, selected, from_pool]
+      properties:
+        id: { $ref: "#/components/schemas/UUID" }
+        name: { type: string, description: Original name in the selection catalog }
+        asset_no: { type: string }
+        device_type: { type: string }
+        status: { type: string }
+        in_pool: { type: boolean }
+        selected: { type: boolean }
+        from_pool: { type: boolean }
+        demo_name: { type: string, maxLength: 100 }
+        selection_count: { type: integer, description: Admin only. Number of self-selected references. }
+        source_workspace_name: { type: string, description: Admin only. Current owning organization. }
     Device:
       type: object
       description: System-level device asset view. Assignment fields are present only when the device has an active Workspace assignment.

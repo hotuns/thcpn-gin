@@ -24,6 +24,7 @@ import {
 import { isTopLevelDevice, deviceCategory, deviceBusinessCategory, matchesDeviceType, text, deviceModelLabel, relativeTime, overviewTime } from "./device-model";
 import { DeviceVitalIndicators } from "./device-vital-indicators";
 import { DeviceChildren } from "./device-children";
+import { DemoDevicePicker } from "./demo-device-picker";
 
 type Category = "all" | ProductBusinessType;
 
@@ -124,14 +125,14 @@ function DeviceList() {
         siteId: siteId || undefined,
       }),
     enabled: Boolean(currentId),
-    staleTime: DEVICE_LIST_STALE_TIME,
+    staleTime: user?.is_demo ? 0 : DEVICE_LIST_STALE_TIME,
     gcTime: DEVICE_LIST_GC_TIME,
   });
   const mapQuery = useQuery({
     queryKey: workspaceQueryKey(currentId, "device-map", "false"),
     queryFn: () => api.devices.map(currentId!, false),
     enabled: Boolean(currentId),
-    staleTime: DEVICE_MAP_STALE_TIME,
+    staleTime: user?.is_demo ? 0 : DEVICE_MAP_STALE_TIME,
   });
   const taxonomy = useQuery({
     queryKey: ["device-taxonomy"],
@@ -150,7 +151,8 @@ function DeviceList() {
     [mapQuery.data?.items],
   );
   const all = query.data?.items ?? [];
-  const topLevelDevices = useMemo(() => all.filter(isTopLevelDevice), [all]);
+  // A demo list contains direct selections only, including separately selected nodes.
+  const topLevelDevices = useMemo(() => user?.is_demo ? all : all.filter(isTopLevelDevice), [all, user?.is_demo]);
   const productCatalog = useQuery({
     queryKey: ["product-catalog"],
     queryFn: api.devices.productCatalog,
@@ -330,6 +332,7 @@ function DeviceList() {
           <Button variant="secondary" onClick={refreshDevices} disabled={query.isFetching}>
             <RefreshCw size={15} aria-hidden="true" />{t("platform:deviceList.refresh")}
           </Button>
+          {user?.is_demo && currentId && <DemoDevicePicker workspaceId={currentId}/>}
           {platformEdition.showDeviceClaim && !user?.is_demo && <Button data-onboarding="claim-entry" onClick={() => navigate("/claim", { state: source })}>
             <ScanLine size={16} aria-hidden="true" />{t("platform:deviceList.add")}
           </Button>}
@@ -466,6 +469,7 @@ function DeviceRows({
   onOpen: (id?: string, tab?: string) => void;
 }) {
   const { t, formatDateTime } = useLocale();
+  const { user } = useAuth();
   const gateway = deviceCategory(device) === "gateway";
   const camera = deviceCategory(device) === "camera";
   const lora = device.source_family === "lorawan_v2";
@@ -487,7 +491,7 @@ function DeviceRows({
     {tags.length > 0 && <div className="device-row-tags">{tags.map(tag => <span key={tag}>{tag}</span>)}</div>}
     <div className="device-mobile-card-actions"><Button data-onboarding={camera ? undefined : "device-data-entry"} data-onboarding-route={camera ? undefined : `/devices/${encodeURIComponent(device.id)}?tab=data`} onClick={() => onOpen(undefined, camera ? "video" : "data")}><Eye size={16}/>{camera ? "查看视频" : "查看数据"}</Button>
       {gateway && <Button variant="secondary" aria-expanded={expanded} onClick={onExpand}>{expanded ? <ChevronDown size={16}/> : <ChevronRight size={16}/>}{expanded ? "收起子节点" : "展开子节点"} · {device.child_count}</Button>}
-      <DropdownMenu><DropdownMenuTrigger asChild><Button variant="secondary" aria-label={`${device.name} 更多操作`}>更多</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem onSelect={() => onOpen(undefined, "profile")}>查看设备资料</DropdownMenuItem>{!camera && <DropdownMenuItem onSelect={() => onOpen(undefined, "config")}>查看设备配置</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+      <DropdownMenu><DropdownMenuTrigger asChild><Button variant="secondary" aria-label={`${device.name} 更多操作`}>更多</Button></DropdownMenuTrigger><DropdownMenuContent><DropdownMenuItem onSelect={() => onOpen(undefined, "profile")}>查看设备资料</DropdownMenuItem>{!camera && !user?.is_demo && <DropdownMenuItem onSelect={() => onOpen(undefined, "config")}>查看设备配置</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
     </div>
     {expanded && <DeviceChildren workspaceId={workspaceId} deviceId={device.id} lora={lora} onData={(id) => onOpen(id, "data")}/>}
   </article>;
@@ -555,7 +559,7 @@ function DeviceRows({
               {camera ? "视频" : "数据"}
             </Button>
             <Button size="icon" aria-label="查看设备资料" title="查看设备资料" variant="secondary" onClick={() => onOpen(undefined,"profile")}><FileText size={13}/></Button>
-            {!camera?<Button size="icon" aria-label="查看设备配置" title="查看设备配置" variant="secondary" onClick={() => onOpen(undefined,"config")}><Settings2 size={13}/></Button>:null}
+            {!camera && !user?.is_demo?<Button size="icon" aria-label="查看设备配置" title="查看设备配置" variant="secondary" onClick={() => onOpen(undefined,"config")}><Settings2 size={13}/></Button>:null}
           </div>
         </td>
       </tr>

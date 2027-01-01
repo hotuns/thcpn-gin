@@ -236,14 +236,14 @@ func TestNodeNamingPermissionsPersistenceAndMigration(t *testing.T) {
 		must(`INSERT INTO workspace_members(workspace_id,user_id,role_id,scope_id,template_code) SELECT $1,$2,id,$1,'owner' FROM roles WHERE code='owner' AND workspace_id IS NULL LIMIT 1`, space, demo)
 		must(`INSERT INTO workspace_member_permissions(member_id,permission_id) SELECT wm.id,rp.permission_id FROM workspace_members wm JOIN role_permissions rp ON rp.role_id=wm.role_id WHERE wm.workspace_id=$1`, space)
 		must(`INSERT INTO demo_showcase_devices(user_id,workspace_id,device_id,added_by) VALUES($1,$2,$3,$4)`, demo, space, gateway, admin)
-		expect(call(gateway, "1", "共享名称", auth.Actor{UserID: demo, IsDemo: true}, false), 200)
+		expect(call(gateway, "1", "共享名称", auth.Actor{UserID: demo, IsDemo: true}, false), 403)
 		nodes, e := svc.ListGatewayNodes(ctx, gateway)
-		if e != nil || nodes[0].CustomName != "共享名称" {
-			t.Fatal("demo name not shared", e)
+		if e != nil || nodes[0].CustomName == "共享名称" {
+			t.Fatal("demo account changed a real node", e)
 		}
 		var audited int
-		if e = db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE actor_id=$1 AND workspace_id=$2 AND resource_id=$3 AND action='device.node.rename'`, demo, space, gateway).Scan(&audited); e != nil || audited != 1 {
-			t.Fatal("wrong demo audit scope", e)
+		if e = db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE actor_id=$1 AND workspace_id=$2 AND resource_id=$3 AND action='device.node.rename' AND result='success'`, demo, space, gateway).Scan(&audited); e != nil || audited != 0 {
+			t.Fatal("demo rename recorded as successful", e)
 		}
 	}
 

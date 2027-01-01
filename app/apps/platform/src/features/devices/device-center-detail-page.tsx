@@ -53,7 +53,7 @@ export function DeviceCenterDetailPage() {
   const { currentId, workspaces } = useWorkspace();
   const { user } = useAuth();
   const detail = useQuery({
-    queryKey: ["device", deviceId, "detail"],
+    queryKey: user?.is_demo ? ["device", deviceId, "detail", user.id] : ["device", deviceId, "detail"],
     queryFn: () => api.devices.get(deviceId),
     enabled: Boolean(deviceId),
   });
@@ -62,7 +62,7 @@ export function DeviceCenterDetailPage() {
     queryKey: deviceListQueryKey(detailWorkspaceId),
     queryFn: () => api.devices.list(detailWorkspaceId!),
     enabled: Boolean(detailWorkspaceId),
-    staleTime: DEVICE_LIST_STALE_TIME,
+    staleTime: user?.is_demo ? 0 : DEVICE_LIST_STALE_TIME,
     gcTime: DEVICE_LIST_GC_TIME,
   });
   const projects = useQuery({
@@ -116,7 +116,8 @@ export function DeviceCenterDetailPage() {
     );
   const carbonDevice = device.device_type === "carbon_sink";
   const camera = isCameraDevice(device);
-  const tab = deviceDetailTab(params.get("tab"), camera, carbonDevice);
+  const requestedTab = deviceDetailTab(params.get("tab"), camera, carbonDevice);
+  const tab = user?.is_demo && (requestedTab === "config" || requestedTab === "sharing") ? "overview" : requestedTab;
   if (params.get("tab") !== tab)
     return (
       <Navigate
@@ -182,7 +183,7 @@ export function DeviceCenterDetailPage() {
           { id: "activity", label: "记录" },
         ]
   ) as Array<{ id: DeviceTab; label: string }>).filter((item) =>
-    platformEdition.allowedDeviceTabs.has(item.id),
+    platformEdition.allowedDeviceTabs.has(item.id) && !(user?.is_demo && (item.id === "config" || item.id === "sharing")),
   );
   const selectTab = (nextTab: string) => setParams((current) => {
     const next = new URLSearchParams(current);
@@ -204,6 +205,7 @@ export function DeviceCenterDetailPage() {
               {deviceLifecycleLabel(device.lifecycle_status)}
             </Badge>
             <span>{deviceStatusLabel(device.status)}</span>
+            {user?.is_demo && <Badge tone="info">演示设备 · 只读</Badge>}
           </div>
         </div>
         <div className="device-detail-actions">

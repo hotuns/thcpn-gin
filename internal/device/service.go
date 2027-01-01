@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -461,8 +462,9 @@ func (s *Service) ListDemoShowcase(ctx context.Context, userID uuid.UUID, projec
 func (s *Service) GetDemoShowcase(ctx context.Context, userID, deviceID uuid.UUID) (Device, error) {
 	var workspaceID uuid.UUID
 	var projectID, siteID *uuid.UUID
-	var workspaceName, projectName, siteName string
-	err := s.db.QueryRow(ctx, `SELECT dsd.workspace_id,dsd.project_id,dsd.site_id,COALESCE(w.name,''),COALESCE(p.name,''),COALESCE(st.name,'')
+	var workspaceName, projectName, siteName, demoName string
+	err := s.db.QueryRow(ctx, `SELECT dsd.workspace_id,dsd.project_id,dsd.site_id,COALESCE(w.name,''),COALESCE(p.name,''),COALESCE(st.name,''),
+		COALESCE(CASE WHEN dsd.device_id=$2 THEN dsd.demo_name END,'')
 		FROM demo_showcase_devices dsd
 		LEFT JOIN workspaces w ON w.id=dsd.workspace_id
 		LEFT JOIN projects p ON p.id=dsd.project_id
@@ -473,7 +475,7 @@ func (s *Service) GetDemoShowcase(ctx context.Context, userID, deviceID uuid.UUI
 				AND dr.relation_type='gateway_node' AND dr.status='active'
 		))
 		ORDER BY (dsd.device_id=$2) DESC
-		LIMIT 1`, userID, deviceID).Scan(&workspaceID, &projectID, &siteID, &workspaceName, &projectName, &siteName)
+		LIMIT 1`, userID, deviceID).Scan(&workspaceID, &projectID, &siteID, &workspaceName, &projectName, &siteName, &demoName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Device{}, apperr.New(apperr.KindNotFound, "demo device not found")
 	}
@@ -487,6 +489,9 @@ func (s *Service) GetDemoShowcase(ctx context.Context, userID, deviceID uuid.UUI
 	if err != nil {
 		return Device{}, err
 	}
+	if demoName != "" {
+		item.Name = demoName
+	}
 	item.AssignmentID = nil
 	item.WorkspaceID = &workspaceID
 	item.WorkspaceName = stringPointer(workspaceName)
@@ -497,6 +502,7 @@ func (s *Service) GetDemoShowcase(ctx context.Context, userID, deviceID uuid.UUI
 	item.SourceWorkspaceName = ""
 	item.SourceProjectName = ""
 	item.SourceSiteName = ""
+	item.AssignedByName = ""
 	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM device_relations WHERE parent_device_id=$1 AND relation_type='gateway_node' AND status='active'`, deviceID).Scan(&item.ChildCount); err != nil {
 		return Device{}, apperr.Wrap(apperr.KindInternal, "count demo device children", err)
 	}
@@ -541,22 +547,29 @@ func (s *Service) UpdateDemoPlacement(ctx context.Context, input DemoPlacementIn
 			return Device{}, apperr.New(apperr.KindInvalidArgument, "site does not belong to demo project")
 		}
 	}
-	if _, err = s.db.Exec(ctx, `UPDATE demo_showcase_devices SET project_id=$3,site_id=$4 WHERE user_id=$1 AND device_id=$2`, input.UserID, input.DeviceID, projectID, siteID); err != nil {
+	updated, err := s.db.Exec(ctx, `UPDATE demo_showcase_devices SET project_id=$3,site_id=$4 WHERE user_id=$1 AND device_id=$2`, input.UserID, input.DeviceID, projectID, siteID)
+	if err != nil {
 		return Device{}, apperr.Wrap(apperr.KindInternal, "update demo device placement", err)
+	}
+	if updated.RowsAffected() == 0 {
+		return Device{}, apperr.New(apperr.KindPermissionDenied, "只能为直接选择的演示设备设置演示位置")
 	}
 	return s.GetDemoShowcase(ctx, input.UserID, input.DeviceID)
 }
 
-func (s *Service) UpdateReferencedDeviceName(ctx context.Context, userID, deviceID uuid.UUID, name string) (Device, error) {
+func (s *Service) UpdateDemoName(ctx context.Context, userID, deviceID uuid.UUID, name string) (Device, error) {
 	name = strings.TrimSpace(name)
-	if name == "" {
-		return Device{}, apperr.New(apperr.KindInvalidArgument, "device name is required")
+	if utf8.RuneCountInString(name) > 100 || strings.ContainsRune(name, 0) {
+		return Device{}, apperr.New(apperr.KindInvalidArgument, "演示名称最多 100 个字符")
 	}
-	if _, err := s.GetDemoShowcase(ctx, userID, deviceID); err != nil {
-		return Device{}, err
+	// A node inherited through a gateway cannot be renamed via its parent.
+	result, err := s.db.Exec(ctx, `UPDATE demo_showcase_devices SET demo_name=NULLIF($3,'')
+		WHERE user_id=$1 AND device_id=$2`, userID, deviceID, name)
+	if err != nil {
+		return Device{}, apperr.Wrap(apperr.KindInternal, "update demo alias", err)
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE devices SET name=$2,updated_at=now() WHERE id=$1`, deviceID, name); err != nil {
-		return Device{}, apperr.Wrap(apperr.KindInternal, "update referenced device name", err)
+	if result.RowsAffected() == 0 {
+		return Device{}, apperr.New(apperr.KindPermissionDenied, "只能为直接选择的演示设备设置演示名称")
 	}
 	return s.GetDemoShowcase(ctx, userID, deviceID)
 }

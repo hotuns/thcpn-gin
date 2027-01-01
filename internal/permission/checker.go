@@ -102,14 +102,21 @@ func (c *Checker) Can(ctx context.Context, actor Actor, action string, resource 
 		return Decision{Allowed: false, Reason: "unsupported resource type"}, nil
 	}
 
-	// A demo workspace is an administrator-curated showcase. Its owner can use
-	// every feature on its resources without maintaining copied permission rows.
+	// The owner manages the presentation, but a device (or stream) in it
+	// is a reference to someone else's asset. Default to read-only.
 	if demos, ok := c.store.(demoWorkspaceStore); ok {
 		allowed, err := demos.IsDemoWorkspaceOwner(ctx, sqlc.IsDemoWorkspaceOwnerParams{UserID: actor.UserID, WorkspaceID: scope.WorkspaceID})
 		if err != nil {
 			return Decision{}, apperr.Wrap(apperr.KindInternal, "check demo workspace access", err)
 		}
 		if allowed {
+			if scope.DeviceID != uuid.Nil {
+				switch action {
+				case "device.view", "telemetry.view_history", "telemetry.export", "media.live_view", "media.archive_view", "media.download", "dataset.create", "processing.view":
+				default:
+					return Decision{Allowed: false, Reason: "demo devices are read-only", Source: "demo_workspace"}, nil
+				}
+			}
 			return Decision{Allowed: true, Reason: "allowed by demo workspace", Source: "demo_workspace", GrantRoleCode: "owner"}, nil
 		}
 	}

@@ -58,6 +58,7 @@ type updateDeviceRequest struct {
 	ProjectIDSet      bool      `json:"-"`
 	SiteIDSet         bool      `json:"-"`
 	ProductModelIDSet bool      `json:"-"`
+	hasNonDemoFields  bool
 }
 
 func (r *updateDeviceRequest) UnmarshalJSON(data []byte) error {
@@ -74,6 +75,12 @@ func (r *updateDeviceRequest) UnmarshalJSON(data []byte) error {
 	_, r.ProjectIDSet = fields["project_id"]
 	_, r.SiteIDSet = fields["site_id"]
 	_, r.ProductModelIDSet = fields["product_model_id"]
+	for field := range fields {
+		if field != "name" && field != "project_id" && field != "site_id" {
+			r.hasNonDemoFields = true
+			break
+		}
+	}
 	return nil
 }
 
@@ -166,6 +173,9 @@ func (h *Handler) List(c *gin.Context) {
 	var items []Device
 	var err error
 	if actor.IsDemo {
+		if !h.authorize(c, "workspace", workspaceID, "workspace.view") {
+			return
+		}
 		items, err = h.service.ListDemoShowcase(c.Request.Context(), actor.UserID, projectID, siteID)
 	} else {
 		items, err = h.service.List(c.Request.Context(), ListInput{
@@ -949,16 +959,17 @@ func (h *Handler) Update(c *gin.Context) {
 		httpx.WriteAppError(c, apperr.New(apperr.KindPermissionDenied, "ICCID is managed by system administrators"))
 		return
 	}
-	if h.updateNodeDeviceName(c, deviceID, req, false) {
-		return
-	}
 	actor, _ := auth.ActorFromContext(c)
 	if actor.IsDemo {
-		if !h.authorize(c, "device", deviceID, deviceConfigureAction) {
+		if !h.authorize(c, "device", deviceID, deviceViewAction) {
+			return
+		}
+		if req.hasNonDemoFields {
+			httpx.WriteAppError(c, apperr.New(apperr.KindPermissionDenied, "演示账号只能修改演示名称和演示空间内的归属"))
 			return
 		}
 		if req.ProjectIDSet || req.SiteIDSet {
-			if req.ProductID != nil || req.Name != nil || req.Status != nil || req.DeviceType != nil || req.Capabilities != nil {
+			if req.Name != nil {
 				httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "device placement must be updated separately"))
 				return
 			}
@@ -978,16 +989,19 @@ func (h *Handler) Update(c *gin.Context) {
 			c.JSON(http.StatusOK, result)
 			return
 		}
-		if req.Name == nil || req.ProductID != nil || req.Status != nil || req.DeviceType != nil || req.Capabilities != nil {
+		if req.Name == nil {
 			httpx.WriteAppError(c, apperr.New(apperr.KindInvalidArgument, "only device name or demo placement can be updated here"))
 			return
 		}
-		result, err := h.service.UpdateReferencedDeviceName(c.Request.Context(), actor.UserID, deviceID, *req.Name)
+		result, err := h.service.UpdateDemoName(c.Request.Context(), actor.UserID, deviceID, *req.Name)
 		if err != nil {
 			httpx.WriteAppError(c, err)
 			return
 		}
 		c.JSON(http.StatusOK, result)
+		return
+	}
+	if h.updateNodeDeviceName(c, deviceID, req, false) {
 		return
 	}
 	if !h.authorize(c, "device", deviceID, deviceConfigureAction) {
@@ -1231,16 +1245,19 @@ func (h *Handler) Unbind(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !h.authorize(c, "device", deviceID, deviceUnbindAction) {
-		return
-	}
 	actor, _ := auth.ActorFromContext(c)
 	if actor.IsDemo {
+		if !h.authorize(c, "device", deviceID, deviceViewAction) {
+			return
+		}
 		if err := h.service.RemoveDemoReference(c.Request.Context(), actor.UserID, deviceID); err != nil {
 			httpx.WriteAppError(c, err)
 			return
 		}
 		c.Status(http.StatusNoContent)
+		return
+	}
+	if !h.authorize(c, "device", deviceID, deviceUnbindAction) {
 		return
 	}
 

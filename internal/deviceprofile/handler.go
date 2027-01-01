@@ -60,6 +60,11 @@ func (h *Handler) Get(c *gin.Context) {
 		c.JSON(http.StatusOK, result)
 		return
 	}
+	if actor.IsDemo {
+		result.CanConfigure = false
+		c.JSON(http.StatusOK, result)
+		return
+	}
 	configure, checkErr := h.checker.Can(c.Request.Context(), permission.Actor{UserID: actor.UserID}, "device.configure", permission.ResourceRef{Type: "device", ID: deviceID})
 	if checkErr != nil {
 		httpx.WriteAppError(c, checkErr)

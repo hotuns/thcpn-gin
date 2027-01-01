@@ -5095,7 +5095,7 @@ export interface paths {
         head?: never;
         /**
          * Update a device
-         * @description Requires `device.configure` permission in the owning workspace.
+         * @description Requires `device.configure` in the owning workspace. For demo accounts only the selected reference can be changed, either a local name (up to 100 characters, empty restores the real name) or local project/site placement. Never changes a real device or node.
          */
         patch: operations["updateDevice"];
         trace?: never;
@@ -6303,6 +6303,90 @@ export interface paths {
          *     The platform deletes the object-store object referenced by the token and writes success, denied, and deletion failure attempts to audit logs.
          */
         delete: operations["deleteMediaObject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/demo-device-pool": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List inventory and shared demo pool membership
+         * @description selection_count counts pool-based selections only. Existing private assignments are independent.
+         */
+        get: operations["listAdminDemoDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/demo-device-pool/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Approve a device for all sales demo accounts */
+        put: operations["addAdminDemoDevice"];
+        post?: never;
+        /** Withdraw approval and revoke all pool selections without touching private assignments */
+        delete: operations["removeAdminDemoDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/demo-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List public pool devices and the active demo owner’s own selections
+         * @description Only for the active owner of this demo workspace. Private assignments are visible only to their recipient. No customer assignment details are returned.
+         */
+        get: operations["listMyDemoDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/demo-devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Select a device from the shared pool for this demo account */
+        put: operations["addMyDemoDevice"];
+        post?: never;
+        /** Remove only the current sales account’s device reference and alias */
+        delete: operations["removeMyDemoDevice"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10001,6 +10085,28 @@ export interface components {
             /** Format: uuid */
             ecosystem_term_id?: string | null;
             status?: components["schemas"]["SiteStatus"];
+        };
+        DemoDeviceCatalog: {
+            items: components["schemas"]["DemoPoolDevice"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        DemoPoolDevice: {
+            id: components["schemas"]["UUID"];
+            /** @description Original name in the selection catalog */
+            name: string;
+            asset_no: string;
+            device_type: string;
+            status: string;
+            in_pool: boolean;
+            selected: boolean;
+            from_pool: boolean;
+            demo_name?: string;
+            /** @description Admin only. Number of self-selected references. */
+            selection_count?: number;
+            /** @description Admin only. Current owning organization. */
+            source_workspace_name?: string;
         };
         /** @description System-level device asset view. Assignment fields are present only when the device has an active Workspace assignment. */
         Device: {
@@ -20980,6 +21086,157 @@ export interface operations {
             500: components["responses"]["Internal"];
         };
     };
+    listAdminDemoDevices: {
+        parameters: {
+            query?: {
+                q?: string;
+                scope?: "all" | "pool";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated device catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoDeviceCatalog"];
+                };
+            };
+            403: components["responses"]["PermissionDenied"];
+        };
+    };
+    addAdminDemoDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device approved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["PermissionDenied"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeAdminDemoDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reference removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["PermissionDenied"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listMyDemoDevices: {
+        parameters: {
+            query?: {
+                q?: string;
+                scope?: "all" | "pool" | "selected" | "available";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated device catalog */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoDeviceCatalog"];
+                };
+            };
+            403: components["responses"]["PermissionDenied"];
+        };
+    };
+    addMyDemoDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device selected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["PermissionDenied"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    removeMyDemoDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Workspace UUID. */
+                workspace_id: components["parameters"]["WorkspaceID"];
+                /** @description Device UUID. */
+                device_id: components["parameters"]["DeviceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reference removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["PermissionDenied"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     adminListDemoAccounts: {
         parameters: {
             query?: never;
@@ -21116,7 +21373,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Selectable devices and current selection state */
+            /** @description Account inventory with selected flag */
             200: {
                 headers: {
                     [name: string]: unknown;

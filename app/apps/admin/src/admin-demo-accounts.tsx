@@ -1,19 +1,159 @@
-// @ts-nocheck
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Alert, Button, Drawer, Form, Input, Modal, Space, Table, Tag } from "@thcpn/admin-ui";
-import { api, formatApiError, formatApiErrorText } from "@thcpn/api";
-import { PageHeader, Panel, StateView } from "@thcpn/ui";
-import { KeyRound, Plus, Settings2, Trash2 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { App, Alert, Button, Drawer, Form, Input, Modal, Segmented, Space, Table, Tabs, Tag } from "@thcpn/admin-ui";
+import { api, deviceTopologyRoleLabel, formatApiErrorText, type DemoAccount, type DemoAccountDevice, type DemoPoolDevice } from "@thcpn/api";
+import { PageHeader, Panel } from "@thcpn/ui";
+import { KeyRound, Plus, Settings2 } from "lucide-react";
+
+const accountsKey = ["admin", "demo-accounts"];
+const poolKey = ["admin", "demo-pool"];
+const pageSize = 20;
 
 export function AdminDemoAccountsPage() {
-  const { message } = App.useApp(); const client = useQueryClient();
-  const [createOpen,setCreateOpen]=useState(false); const [selected,setSelected]=useState(null); const [passwordFor,setPasswordFor]=useState(null);
-  const [createForm]=Form.useForm(); const [passwordForm]=Form.useForm();
-  const accounts=useQuery({queryKey:["admin","demo-accounts"],queryFn:api.admin.demoAccounts.list});
-  const create=async()=>{try{const v=await createForm.validateFields();await api.admin.demoAccounts.create(v);setCreateOpen(false);createForm.resetFields();await client.invalidateQueries({queryKey:["admin","demo-accounts"]});message.success("演示账号已创建")}catch(e){if(!e?.errorFields)message.error(formatApiErrorText(e))}};
-  const status=async(row)=>{try{await api.admin.demoAccounts.update(row.user_id,{status:row.status==="active"?"disabled":"active"});await client.invalidateQueries({queryKey:["admin","demo-accounts"]})}catch(e){message.error(formatApiErrorText(e))}};
-  const reset=async()=>{try{const v=await passwordForm.validateFields();await api.admin.demoAccounts.resetPassword(passwordFor.user_id,v.password);setPasswordFor(null);passwordForm.resetFields();message.success("密码已重置，旧会话已失效")}catch(e){if(!e?.errorFields)message.error(formatApiErrorText(e))}};
-  return <><PageHeader eyebrow="SYSTEM / DEMO ACCOUNTS" title="演示账号" description="独立管理展会和客户演示账号；每个账号拥有自己的演示空间与完整业务功能。" actions={<Button type="primary" icon={<Plus size={15}/>} onClick={()=>setCreateOpen(true)}>创建演示账号</Button>}/><Panel>{accounts.isError?<StateView type="error" title="加载失败" description={formatApiError(accounts.error).message}/>:<Table rowKey="user_id" loading={accounts.isLoading} dataSource={accounts.data?.items??[]} columns={[{title:"账号",render:(_,r)=><div><strong>{r.name}</strong><div className="cell-sub mono">{r.username}</div></div>},{title:"演示空间",dataIndex:"workspace_name"},{title:"设备",render:(_,r)=>`${r.device_count} 台`},{title:"状态",render:(_,r)=><Tag color={r.status==="active"?"green":"default"}>{r.status==="active"?"启用":"停用"}</Tag>},{title:"操作",render:(_,r)=><Space><Button icon={<Settings2 size={14}/>} onClick={()=>setSelected(r)}>设备清单</Button><Button onClick={()=>status(r)}>{r.status==="active"?"停用":"启用"}</Button><Button icon={<KeyRound size={14}/>} onClick={()=>setPasswordFor(r)}>重置密码</Button></Space>}]} pagination={false}/>}</Panel><Modal title="创建演示账号" open={createOpen} onCancel={()=>setCreateOpen(false)} onOk={create}><Form form={createForm} layout="vertical"><Form.Item name="username" label="登录用户名" rules={[{required:true,min:3}]}><Input autoComplete="off"/></Form.Item><Form.Item name="name" label="显示名称" rules={[{required:true}]}><Input/></Form.Item><Form.Item name="password" label="密码" rules={[{required:true,min:8}]}><Input.Password autoComplete="new-password"/></Form.Item></Form></Modal><Modal title={`重置 ${passwordFor?.username??""} 的密码`} open={!!passwordFor} onCancel={()=>setPasswordFor(null)} onOk={reset}><Alert type="warning" showIcon message="保存后该账号的所有旧会话立即失效。"/><Form form={passwordForm} layout="vertical" style={{marginTop:16}}><Form.Item name="password" label="新密码" rules={[{required:true,min:8}]}><Input.Password/></Form.Item></Form></Modal><Drawer size="large" title={`${selected?.name??""} · 设备清单`} open={!!selected} onClose={()=>setSelected(null)} destroyOnClose>{selected&&<DemoDeviceList account={selected}/>}</Drawer></>;
+  const { message } = App.useApp();
+  const client = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<DemoAccount>();
+  const [resetFor, setResetFor] = useState<DemoAccount>();
+  const [createForm] = Form.useForm();
+  const [resetForm] = Form.useForm();
+  const accounts = useQuery({ queryKey: accountsKey, queryFn: api.admin.demoAccounts.list });
+  const reload = () => client.invalidateQueries({ queryKey: accountsKey });
+  const onError = (error: unknown) => { message.error(formatApiErrorText(error)); };
+  const create = useMutation({
+    mutationFn: api.admin.demoAccounts.create,
+    onSuccess: () => {
+      setCreating(false);
+      createForm.resetFields();
+      message.success("演示账号已创建");
+      return reload();
+    },
+    onError,
+  });
+  const reset = useMutation({
+    mutationFn: ({ userId, password }: {userId: string; password: string}) => api.admin.demoAccounts.resetPassword(userId, password),
+    onSuccess: () => {
+      setResetFor(undefined);
+      resetForm.resetFields();
+      message.success("密码已重置，旧会话已失效");
+    },
+    onError,
+  });
+  const status = useMutation({
+    mutationFn: (row: DemoAccount) => api.admin.demoAccounts.update(row.user_id, {status: row.status === "active" ? "disabled" : "active"}),
+    onSuccess: reload, onError,
+  });
+  const accountTable = accounts.isError
+    ? <Alert type="error" showIcon message={formatApiErrorText(accounts.error)} action={<Button onClick={() => accounts.refetch()}>重试</Button>} />
+    : <Table<DemoAccount> rowKey="user_id" loading={accounts.isLoading} dataSource={accounts.data?.items ?? []}
+        pagination={false} scroll={{ x: 780 }} columns={[
+          {title: "账号", render: (_, r) => <><strong>{r.name}</strong><div className="cell-sub mono">{r.username}</div></>},
+          {title: "演示空间", dataIndex: "workspace_name"},
+          {title: "已选设备", render: (_, r) => r.device_count + " 台"},
+          {title: "状态", render: (_, r) => <Tag color={r.status === "active" ? "green" : "default"}>{r.status === "active" ? "启用" : "停用"}</Tag>},
+          {title: "操作", width: 320, render: (_, r) => <Space>
+            <Button icon={<Settings2 size={14}/>} onClick={() => setSelected(r)}>设备清单</Button>
+            <Button disabled={status.isPending} onClick={() => status.mutate(r)}>{r.status === "active" ? "停用" : "启用"}</Button>
+            <Button icon={<KeyRound size={14}/>} onClick={() => setResetFor(r)}>重置密码</Button>
+          </Space>},
+        ]}/>;
+  return <>
+    <PageHeader title="演示账号" description="销售人员各自选择演示设备和设置演示名称，真实设备只读。"
+      actions={<Button type="primary" icon={<Plus size={15}/>} onClick={() => setCreating(true)}>创建演示账号</Button>}/>
+    <Panel className="demo-accounts-panel">
+      <Tabs items={[
+        {key: "accounts", label: "演示账号", children: accountTable},
+        {key: "pool", label: "公共设备池", children: <DeviceCatalog/>},
+      ]}/>
+    </Panel>
+    <Modal title="创建演示账号" open={creating} confirmLoading={create.isPending} onCancel={() => { setCreating(false); createForm.resetFields(); }} onOk={() => createForm.submit()}>
+      <Form form={createForm} layout="vertical" onFinish={v => create.mutate(v)}>
+        <Form.Item name="username" label="登录用户名" rules={[{required: true, min: 3}]}><Input autoComplete="off"/></Form.Item>
+        <Form.Item name="name" label="显示名称" rules={[{required: true, whitespace: true}]}><Input/></Form.Item>
+        <Form.Item name="password" label="密码" rules={[{required: true, min: 8}]}><Input.Password autoComplete="new-password"/></Form.Item>
+      </Form>
+    </Modal>
+    <Modal title={`重置 ${resetFor?.username ?? ""} 的密码`} open={!!resetFor} confirmLoading={reset.isPending}
+      onCancel={() => { setResetFor(undefined); resetForm.resetFields(); }} onOk={() => resetForm.submit()}>
+      <Alert type="warning" showIcon message="保存后该账号的所有旧会话立即失效。"/>
+      <Form form={resetForm} layout="vertical" style={{marginTop: 16}} onFinish={v => resetFor && reset.mutate({userId: resetFor.user_id, password: v.password})}>
+        <Form.Item name="password" label="新密码" rules={[{required: true, min: 8}]}><Input.Password autoComplete="new-password"/></Form.Item>
+      </Form>
+    </Modal>
+    <Drawer size="large" title={`${selected?.name ?? ""} · 设备清单`} open={!!selected} onClose={() => setSelected(undefined)} destroyOnHidden>
+      {selected && <DeviceCatalog key={selected.user_id} account={selected}/>}
+    </Drawer>
+  </>;
 }
-function DemoDeviceList({account}){const {message}=App.useApp();const client=useQueryClient();const [q,setQ]=useState("");const [page,setPage]=useState(1);const data=useQuery({queryKey:["admin","demo-accounts",account.user_id,"devices",q,page],queryFn:()=>api.admin.demoAccounts.devices(account.user_id,q,20,(page-1)*20)});const change=async(row)=>{try{if(row.selected)await api.admin.demoAccounts.removeDevice(account.user_id,row.id);else await api.admin.demoAccounts.addDevice(account.user_id,row.id);await Promise.all([client.invalidateQueries({queryKey:["admin","demo-accounts"]}),client.invalidateQueries({queryKey:["admin","demo-accounts",account.user_id,"devices"]})])}catch(e){message.error(formatApiErrorText(e))}};return <><Alert type="info" showIcon message="设备保持原组织归属；同一真实设备可以加入多个演示空间。移出只删除当前空间的引用。"/><Input.Search style={{margin:"16px 0",maxWidth:480}} placeholder="搜索设备名称或资产编号" allowClear onSearch={v=>{setQ(v);setPage(1)}}/><Table rowKey="id" loading={data.isLoading} dataSource={data.data?.items??[]} columns={[{title:"设备",render:(_,r)=><div><strong>{r.name}</strong><div className="cell-sub mono">{r.asset_no}</div></div>},{title:"类型",dataIndex:"device_type"},{title:"原组织",render:(_,r)=>r.source_workspace_name||"未分配"},{title:"操作",render:(_,r)=>r.selected?<Button danger icon={<Trash2 size={14}/>} onClick={()=>change(r)}>移出</Button>:<Button type="primary" onClick={()=>change(r)}>加入</Button>}]} pagination={{current:page,pageSize:20,total:data.data?.total??0,onChange:setPage,showSizeChanger:false}}/></>}
+
+type Row = DemoAccountDevice | DemoPoolDevice;
+
+function DeviceCatalog({ account }: {account?: DemoAccount}) {
+  const { message, modal } = App.useApp();
+  const client = useQueryClient();
+  const [q, setQ] = useState("");
+  const [scope, setScope] = useState<"all" | "pool">("all");
+  const [page, setPage] = useState(1);
+  const offset = (page - 1) * pageSize;
+  const data = useQuery<{items: Row[]; total?: number}>({
+    queryKey: account ? [...accountsKey, account.user_id, "devices", q, page] : [...poolKey, scope, q, page],
+    queryFn: () => account
+      ? api.admin.demoAccounts.devices(account.user_id, q, pageSize, offset)
+      : api.admin.demoPool.list(scope, q, pageSize, offset),
+  });
+  const change = useMutation({
+    mutationFn: async (row: Row) => {
+      if (account) {
+        const action = row.selected ? api.admin.demoAccounts.removeDevice : api.admin.demoAccounts.addDevice;
+        return action(account.user_id, row.id);
+      }
+      if ("in_pool" in row) return row.in_pool ? api.admin.demoPool.withdraw(row.id) : api.admin.demoPool.add(row.id);
+    },
+    onSuccess: () => {
+      message.success(account ? "账号设备清单已更新" : "公共设备池已更新");
+      if (!account && scope === "pool" && page > 1 && data.data?.items.length === 1) setPage(page - 1);
+    },
+    onError: error => { message.error(formatApiErrorText(error)); },
+    onSettled: () => Promise.all([client.invalidateQueries({queryKey: accountsKey}), client.invalidateQueries({queryKey: poolKey})]),
+  });
+  function action(row: Row) {
+    const inPool = "in_pool" in row && row.in_pool;
+    const removing = account ? row.selected : inPool;
+    const label = account ? (removing ? "移出" : "单独分配") : (removing ? "移出设备池" : "加入设备池");
+    const count = "selection_count" in row ? row.selection_count ?? 0 : 0;
+    const content = account
+      ? removing ? `仅移出“${account.name}”的演示引用和名称。若设备仍在公共池，该账号可再次选择。`
+        : `仅分配给“${account.name}”。这项分配独立于公共池，移出公共池后仍会保留。`
+      : removing ? `当前有 ${count} 个账号从公共池选择了这台设备。移出后将撤回所有自选引用及其演示名称，保留管理员单独分配的记录。`
+        : "所有销售演示账号都可选择并查看该设备的数据、图片和当前网关节点。请确认这些内容可用于演示。";
+    return <Button danger={removing} type={removing ? "default" : "primary"} disabled={change.isPending}
+      onClick={() => modal.confirm({title: `${label} · ${row.name}`, content, okText: label, okButtonProps: {danger: removing},
+        onOk: () => change.mutateAsync(row),
+      })}>{label}</Button>;
+  }
+  return <>
+    <div style={{padding: account ? "0 0 16px" : 16}}>
+      <Alert showIcon type="info" message={account
+        ? "单独分配只对该账号生效。移出不会解绑真实设备。"
+        : "加入公共池后，销售人员可自行选择。已单独分配的设备不会自动公开。"} />
+      <Space wrap style={{marginTop: 12}}>
+        {!account && <Segmented value={scope} options={[{label:"全部设备", value:"all"}, {label:"池内设备",value:"pool"}]}
+          onChange={value => { setScope(value === "pool" ? "pool" : "all"); setPage(1); }}/>}
+        <Input.Search allowClear placeholder="搜索设备名称或资产编号" style={{width:"min(320px, 72vw)"}}
+          onSearch={v => { setQ(v.trim()); setPage(1); }}/>
+      </Space>
+    </div>
+    {data.isError ? <Alert type="error" showIcon message={formatApiErrorText(data.error)} action={<Button onClick={() => data.refetch()}>重试</Button>}/>
+      : <Table<Row> rowKey="id" loading={data.isFetching} dataSource={data.data?.items ?? []} scroll={{x: 710}}
+        columns={[
+          {title:"设备", render: (_,r) => <><strong>{r.name}</strong><div className="cell-sub mono">{r.asset_no || "—"}</div>{r.demo_name && <div className="cell-sub">演示名称 · {r.demo_name}</div>}</>},
+          {title:"类型", render: (_,r) => deviceTopologyRoleLabel(r.device_type)},
+          {title:"所属组织", render: (_,r) => r.source_workspace_name || "未分配"},
+          {title:account ? "分配方式" : "池内状态", render: (_,r) => account
+            ? r.selected ? <Tag color={r.from_pool ? "blue" : "green"}>{r.from_pool ? "销售自选" : "单独分配"}</Tag> : "—"
+            : "in_pool" in r && r.in_pool ? <Tag color="blue">已加入 · {r.selection_count ?? 0} 人自选</Tag> : "未加入"},
+          {title:"操作",width:126,fixed:"right",render:(_,r) => action(r)},
+        ]}
+        pagination={{current:page, pageSize, total:data.data?.total ?? 0, onChange:setPage, showSizeChanger:false, showTotal:n => `共 ${n} 台`}}/>}
+  </>;
+}

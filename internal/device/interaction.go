@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"thcpn-gin/internal/apperr"
+	"thcpn-gin/internal/auth"
 	"thcpn-gin/internal/datastream"
 	"thcpn-gin/internal/nodeprofile"
 	"thcpn-gin/internal/standardmetric"
@@ -70,6 +71,33 @@ func (s *Service) withChildInteractions(ctx context.Context, children []DeviceCh
 	devices, err := s.withInteractions(ctx, devices)
 	if err != nil {
 		return nil, err
+	}
+	// THCPN nodes may also be selected individually. Use that account's
+	// own alias consistently in the expanded list and the gateway selector.
+	if actor, ok := auth.ActorInContext(ctx); ok && actor.IsDemo && len(devices) > 0 {
+		index := make(map[uuid.UUID]int, len(devices))
+		ids := make([]uuid.UUID, len(devices))
+		for i, d := range devices {
+			ids[i] = d.ID
+			index[d.ID] = i
+		}
+		rows, err := s.db.Query(ctx, `SELECT device_id,demo_name FROM demo_showcase_devices
+			WHERE user_id=$1 AND device_id=ANY($2::uuid[]) AND demo_name IS NOT NULL`, actor.UserID, ids)
+		if err != nil {
+			return nil, apperr.Wrap(apperr.KindInternal, "read demo node names", err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			var name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return nil, err
+			}
+			devices[index[id]].Name = name
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	for i := range children {
 		children[i].Device = devices[i]

@@ -116,7 +116,69 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 	}
 	token = login.AccessToken
 	workspacePath := "/api/v1/workspaces/" + account.WorkspaceID.String()
-	request("GET", "/api/v1/devices?workspace_id="+account.WorkspaceID.String(), "", 200)
+	catalog := workspacePath + "/demo-devices"
+	selected := catalog + "/" + hidden.String()
+	request("GET", "/api/v1/admin/demo-device-pool", "", 401)
+	request("GET", "/api/v1/workspaces/"+uuid.NewString()+"/demo-devices", "", 403)
+	request("PUT", selected, "", 409)
+	adminLogin, err := auth.NewTokenManager(cfg.Auth.AdminJWTSecret, time.Hour).Generate(admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token = adminLogin.AccessToken
+	poolPath := "/api/v1/admin/demo-device-pool"
+	request("PUT", poolPath+"/"+hidden.String(), "", 204)
+	if response := string(request("GET", poolPath+"?scope=pool", "", 200)); !strings.Contains(response, hidden.String()) || strings.Contains(response, gateway.String()) {
+		t.Fatalf("admin pool scope: %s", response)
+	}
+	token = login.AccessToken
+	if response := string(request("GET", catalog+"?scope=available", "", 200)); !strings.Contains(response, hidden.String()) || strings.Contains(response, gateway.String()) || strings.Contains(response, "selection_count") {
+		t.Fatalf("unexpected public catalog: %s", response)
+	}
+	request("PUT", selected, "", 204)
+	request("GET", "/api/v1/devices/"+hidden.String(), "", 200)
+	request("DELETE", selected, "", 204)
+	// Withdrawal also revokes self-selected references, while private ones stay.
+	request("PUT", selected, "", 204)
+	token = adminLogin.AccessToken
+	request("DELETE", poolPath+"/"+hidden.String(), "", 204)
+	token = login.AccessToken
+	devicePath := "/api/v1/devices/" + gateway.String()
+	request("PATCH", devicePath, `{"name":"test","hardware_sn":"replacement"}`, 403)
+	request("PATCH", devicePath, `{"status":"disabled"}`, 403)
+	request("PATCH", devicePath, `{"site_id":null,"product_model_id":null}`, 403)
+	request("PATCH", devicePath, `{"name":"`+strings.Repeat("站", 101)+`"}`, 400)
+	request("PATCH", devicePath, `{"name":"演示站"}`, 200)
+	for _, path := range []string{"/api/v1/devices?workspace_id=" + account.WorkspaceID.String(), devicePath, devicePath + "/context", catalog + "?scope=selected", "/api/v1/device-map?include_children=true&workspace_id=" + account.WorkspaceID.String()} {
+		response := string(request("GET", path, "", 200))
+		if !strings.Contains(response, "演示站") || strings.Contains(response, `"configure":true`) || strings.Contains(response, `"source_configure":true`) {
+			t.Fatalf("unexpected demo projection %s: %s", path, response)
+		}
+	}
+	request("PATCH", "/api/v1/devices/"+child.String(), `{"name":"Child alias"}`, 403)
+	for _, id := range []uuid.UUID{gateway, child} {
+		var profile struct {
+			CanConfigure       bool `json:"can_configure"`
+			CanManagePlacement bool `json:"can_manage_placement"`
+		}
+		if err := json.Unmarshal(request("GET", "/api/v1/devices/"+id.String()+"/profile", "", 200), &profile); err != nil || profile.CanConfigure || profile.CanManagePlacement != (id == gateway) {
+			t.Fatalf("demo device profile permissions: %+v %v", profile, err)
+		}
+	}
+	request("PATCH", devicePath, `{"name":""}`, 200)
+	if response := string(request("GET", devicePath, "", 200)); !strings.Contains(response, `"name":"Gateway"`) {
+		t.Fatalf("alias reset: %s", response)
+	}
+	for _, route := range []string{"PATCH /profile", "POST /profile/images", "PUT /tags", "PUT /metadata", "POST /computed-streams", "PATCH /nodes/1", "PATCH /nodes/1/location", "POST /nodes/1/time-config", "PATCH /nodes/1/sensor-config", "POST /config/resync", "PATCH /capture-config", "PATCH /sampling-profile", "PATCH /environment", "PATCH /public-access"} {
+		method, path, _ := strings.Cut(route, " ")
+		request(method, devicePath+path, "{}", 403)
+	}
+	request("DELETE", "/api/v1/media", "{}", 403)
+	request("POST", "/api/v1/device-claims/claim", "{}", 403)
+	var original string
+	if err := pool.QueryRow(ctx, `SELECT name FROM devices WHERE id=$1`, gateway).Scan(&original); err != nil || original != "Gateway" {
+		t.Fatalf("real name was changed: %s %v", original, err)
+	}
 	for _, id := range []uuid.UUID{gateway, child} {
 		var result telemetry.QueryResult
 		path := fmt.Sprintf("/api/v1/devices/%s/telemetry?start_time=%s&end_time=%s", id, pointAt.Add(-time.Hour).Format(time.RFC3339), pointAt.Add(time.Minute).Format(time.RFC3339))
@@ -133,11 +195,21 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 	realOwner, realWorkspace := uuid.New(), uuid.New()
 	must(`INSERT INTO users(id,name,email) VALUES($1,'Real owner','demo-access-owner@example.test')`, realOwner)
 	must(`INSERT INTO workspaces(id,type,name,owner_user_id) VALUES($1,'personal','Real workspace',$2)`, realWorkspace, realOwner)
+	normal, err := auth.NewTokenManager(cfg.Auth.JWTSecret, time.Hour).Generate(realOwner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token = normal.AccessToken
+	request("GET", catalog, "", 403)
+	request("PUT", selected, "", 403)
+	request("GET", poolPath, "", 401)
+	token = login.AccessToken
 	for _, id := range []uuid.UUID{gateway, hidden} {
 		must(`INSERT INTO device_assignments(device_id,workspace_id) VALUES($1,$2)`, id, realWorkspace)
 	}
 	request("GET", fmt.Sprintf("/api/v1/data-streams/%s/telemetry?start_time=%s&end_time=%s", childStream, oldStart.Format(time.RFC3339), oldStart.Add(time.Hour).Format(time.RFC3339)), "", 200)
 	request("GET", "/api/v1/workspaces/"+realWorkspace.String()+"/dashboard?days=7", "", 403)
+	request("PUT", "/api/v1/workspaces/"+realWorkspace.String()+"/demo-devices/"+gateway.String(), "", 403)
 	request("GET", "/api/v1/devices/"+hidden.String(), "", 403)
 	request("POST", workspacePath+"/wallboards", fmt.Sprintf(`{"name":"Outside showcase","template_code":"atlas-tech","config":{"device_ids":[%q]}}`, hidden), 400)
 	var atlas struct {
@@ -146,7 +218,8 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 	if err := json.Unmarshal(request("GET", workspacePath+"/wallboards", "", 200), &atlas); err != nil || !atlas.CanManage {
 		t.Fatalf("demo cannot use atlas: %v %+v", err, atlas)
 	}
-	board := request("POST", workspacePath+"/wallboards", fmt.Sprintf(`{"name":"Demo map","template_code":"atlas-tech","config":{"presentation":"deep-blue","device_ids":[%q],"telemetry_stream_ids":[%q],"trend_hours":24}}`, child, childStream), 201)
+	request("PATCH", devicePath, `{"name":"演示网关"}`, 200)
+	board := request("POST", workspacePath+"/wallboards", fmt.Sprintf(`{"name":"Demo map","template_code":"atlas-tech","config":{"presentation":"deep-blue","device_ids":[%q,%q],"telemetry_stream_ids":[%q],"trend_hours":24}}`, gateway, child, childStream), 201)
 	var saved struct {
 		ID uuid.UUID `json:"id"`
 	}
@@ -154,6 +227,9 @@ func TestDemoLoginUsesSelectedDevicesWithoutPermissionSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := request("GET", workspacePath+"/wallboards/"+saved.ID.String()+"/snapshot", "", 200)
+	if !strings.Contains(string(snapshot), "演示网关") {
+		t.Fatalf("missing demo alias on wallboard: %s", snapshot)
+	}
 	if !strings.Contains(string(snapshot), `"latest_value":21.5`) || !strings.Contains(string(snapshot), `"id":"`+child.String()+`"`) {
 		t.Fatalf("atlas snapshot omitted demo child device or telemetry: %s", snapshot)
 	}

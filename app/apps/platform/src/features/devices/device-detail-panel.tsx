@@ -1,6 +1,7 @@
 import { DeviceAbilities } from "./device-abilities";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@thcpn/auth";
 import { Eye, X } from "lucide-react";
 import { api, deviceLifecycleLabel, deviceStatusLabel, formatApiError } from "@thcpn/api";
 import { Badge, Button, Panel, StateView } from "../../shared/ui";
@@ -16,8 +17,9 @@ export function DeviceDetail({
   onData: () => void;
 }) {
   const [streamId, setStreamId] = useState("");
+  const { user } = useAuth();
   const detail = useQuery({
-    queryKey: ["device", deviceId, "detail"],
+    queryKey: user?.is_demo ? ["device", deviceId, "detail", user.id] : ["device", deviceId, "detail"],
     queryFn: () => api.devices.get(deviceId),
   });
   const streams = useQuery({

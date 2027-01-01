@@ -183,7 +183,7 @@ func TestCheckerAllowsSelectedDemoChildDataStreamWithoutAssignment(t *testing.T)
 	}
 }
 
-func TestCheckerUsesOwnerPermissionsForDemoDeviceActions(t *testing.T) {
+func TestCheckerRejectsDemoDeviceWrites(t *testing.T) {
 	for _, action := range []string{"device.configure", "device.calibrate", "device.maintain", "device.firmware_upgrade", "device.bind", "device.transfer", "device.unbind", "media.delete", "media.ptz_control"} {
 		t.Run(action, func(t *testing.T) {
 			store := &fakePermissionStore{demoDevice: true, deviceAssignment: sqlc.DeviceAssignment{WorkspaceID: uuid.New()}}
@@ -191,8 +191,8 @@ func TestCheckerUsesOwnerPermissionsForDemoDeviceActions(t *testing.T) {
 			if err != nil {
 				t.Fatalf("check permission: %v", err)
 			}
-			if !decision.Allowed || decision.Source != "demo_workspace" || decision.GrantRoleCode != "owner" {
-				t.Fatalf("expected %s to use demo access, got %#v", action, decision)
+			if decision.Allowed || decision.Source != "demo_workspace" {
+				t.Fatalf("expected %s to be denied, got %#v", action, decision)
 			}
 		})
 	}

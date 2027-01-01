@@ -317,14 +317,22 @@ type DatasetSource struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type DemoDevicePool struct {
+	DeviceID  uuid.UUID          `json:"device_id"`
+	AddedBy   uuid.UUID          `json:"added_by"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type DemoShowcaseDevice struct {
-	UserID      uuid.UUID          `json:"user_id"`
-	WorkspaceID uuid.UUID          `json:"workspace_id"`
-	DeviceID    uuid.UUID          `json:"device_id"`
-	AddedBy     uuid.UUID          `json:"added_by"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	ProjectID   *uuid.UUID         `json:"project_id"`
-	SiteID      *uuid.UUID         `json:"site_id"`
+	UserID       uuid.UUID          `json:"user_id"`
+	WorkspaceID  uuid.UUID          `json:"workspace_id"`
+	DeviceID     uuid.UUID          `json:"device_id"`
+	AddedBy      uuid.UUID          `json:"added_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ProjectID    *uuid.UUID         `json:"project_id"`
+	SiteID       *uuid.UUID         `json:"site_id"`
+	DemoName     *string            `json:"demo_name"`
+	PoolDeviceID *uuid.UUID         `json:"pool_device_id"`
 }
 
 // 平台设备主表，只保存稳定身份、类型和业务生命周期，不缓存源库实时运行属性或设备位置。

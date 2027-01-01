@@ -28,13 +28,19 @@ func (h *Handler) interaction(c *gin.Context, admin bool) {
 			return
 		}
 	}
-	item, err := h.service.GetAsset(c.Request.Context(), id)
-	if err != nil {
-		httpx.WriteAppError(c, err)
-		return
-	}
 	actor, ok := auth.ActorFromContext(c)
 	if !ok {
+		return
+	}
+	var item Device
+	var err error
+	if !admin && actor.IsDemo {
+		item, err = h.service.GetDemoShowcase(c.Request.Context(), actor.UserID, id)
+	} else {
+		item, err = h.service.GetAsset(c.Request.Context(), id)
+	}
+	if err != nil {
+		httpx.WriteAppError(c, err)
 		return
 	}
 	result := InteractionContext{Device: item, Actions: map[string]bool{}}
@@ -92,7 +98,7 @@ func (h *Handler) nodes(c *gin.Context, admin bool) {
 			}
 		}
 		item.CanRename = admin
-		if !admin {
+		if !admin && !actor.IsDemo {
 			targetID := id
 			if item.Target.DeviceID != nil {
 				targetID = *item.Target.DeviceID

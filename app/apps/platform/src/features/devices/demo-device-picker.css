@@ -1,0 +1,55 @@
+.shadcn-dialog-content.demo-device-picker {
+  width: min(760px, calc(100vw - 32px));
+}
+.demo-picker-toolbar, .demo-picker-actions, .demo-picker-pagination, .demo-picker-edit {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.demo-picker-toolbar { margin-top: 18px; justify-content: space-between; }
+.demo-picker-toolbar > :last-child { width: min(330px, 54%); }
+.demo-picker-feedback {
+  margin-block: 4px;
+  min-height: 20px;
+  color: var(--muted);
+  font-size: var(--font-size-small);
+}
+.demo-picker-feedback [role="alert"] { color: var(--danger); }
+.demo-device-picker .demo-picker-results {
+  margin: 0;
+  max-height: min(50dvh, 490px);
+  min-height: 130px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--soft-line);
+}
+.demo-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 6px;
+}
+.demo-picker-row + .demo-picker-row { border-top: 1px solid var(--soft-line); }
+.demo-picker-identity { min-width: 0; overflow-wrap: anywhere; }
+.demo-picker-identity strong { margin-right: 8px; }
+.demo-picker-identity > div, .demo-picker-pagination {
+  color: var(--muted);
+  font-size: var(--font-size-small);
+  margin-top: 6px;
+}
+.demo-picker-actions { flex-shrink: 0; }
+.demo-picker-edit { flex: 0 0 min(48%, 350px); }
+.demo-picker-edit input { min-width: 0; }
+.demo-picker-empty { display: grid; justify-items: center; gap: 12px; padding: 44px 0; color: var(--muted); }
+.demo-picker-pagination { margin-top: 14px; }
+.demo-picker-pagination span:first-child { margin-right: auto; }
+@media (max-width: 768px) {
+  .shadcn-dialog-content.demo-device-picker { width: 100%; }
+  .demo-picker-toolbar { flex-direction: column; align-items: stretch; }
+  .demo-picker-toolbar > :last-child { width: 100%; }
+  .demo-picker-toolbar [role="tab"] { flex: 1; }
+  .demo-picker-row { flex-wrap: wrap; gap: 8px; padding-inline: 0; }
+  .demo-picker-actions { margin-left: auto; }
+  .demo-picker-edit { flex-basis: 100%; }
+}

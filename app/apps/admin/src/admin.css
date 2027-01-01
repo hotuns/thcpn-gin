@@ -222,6 +222,7 @@
 .admin-device-detail-summary strong { overflow: hidden; color: var(--ink); font-size: var(--font-size-small); text-overflow: ellipsis; white-space: nowrap; }
 .admin-device-detail > .ant-card-body { padding: 4px var(--device-tab-inset) var(--device-tab-inset); }
 .admin-device-detail-tabs > .ant-tabs-nav { margin: 0 0 16px; }
+.demo-accounts-panel > .ant-tabs > .ant-tabs-nav,
 .standard-metrics-panel > .ant-tabs > .ant-tabs-nav {
   margin: 0;
   padding: 4px 16px 0;

@@ -40,7 +40,8 @@ export type AccessibleWorkspace = Workspace & {
 
 export type Device = Omit<Schema<"Device">, "device_type" | "serial_no"> & { device_type: string; source_workspace_name?: string; source_project_name?: string; source_site_name?: string };
 export type DemoAccount = { user_id: string; username: string; name: string; status: string; workspace_id: string; workspace_name: string; device_count: number; created_at: string };
-export type DemoAccountDevice = { id: string; name: string; asset_no: string; device_type: string; status: string; source_workspace_id?: string; source_workspace_name?: string; source_project_name?: string; source_site_name?: string; selected: boolean; added_at?: string };
+export type DemoPoolDevice = Schema<"DemoPoolDevice">;
+export type DemoAccountDevice = Pick<DemoPoolDevice, "id" | "name" | "asset_no" | "device_type" | "status" | "selected" | "from_pool" | "demo_name"> & { source_workspace_id?: string; source_workspace_name?: string; source_project_name?: string; source_site_name?: string; added_at?: string };
 export type LoginVisual = { id: string; url: string; original_filename: string; created_at: string };
 export type DeviceProfile = Schema<"DeviceProfile">;
 export type DeviceProfileImage = Schema<"DeviceProfileImage">;
@@ -915,6 +916,14 @@ export const api = {
   },
   permissions: {
     catalog: () => request<JsonRecord>("/api/v1/permissions/catalog"),
+  },
+  demoDevices: {
+    list: (workspaceId: string, scope: "selected" | "available" | "all", q = "", limit = 20, offset = 0) =>
+      request<Schema<"DemoDeviceCatalog">>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/demo-devices${queryString({ scope, q, limit, offset })}`),
+    select: (workspaceId: string, id: string) =>
+      request<void>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/demo-devices/${encodeURIComponent(id)}`, { method: "PUT" }),
+    remove: (workspaceId: string, id: string) =>
+      request<void>(`/api/v1/workspaces/${encodeURIComponent(workspaceId)}/demo-devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   },
   devices: {
     list: (
@@ -1955,6 +1964,12 @@ export const api = {
       sessions: (id: string) => request<ListResponse<JsonRecord>>(`/api/v1/admin/users/${encodeURIComponent(id)}/sessions`),
       activity: (id: string, filters: JsonRecord = {}) => request<ListResponse<JsonRecord>>(`/api/v1/admin/users/${encodeURIComponent(id)}/activity${queryString(filters as Record<string, string | number | boolean>)}`),
       remove: (id: string, payload: JsonRecord) => jsonRequest<void>(`/api/v1/admin/users/${encodeURIComponent(id)}`, "DELETE", payload),
+    },
+    demoPool: {
+      list: (scope: "all" | "pool", q = "", limit = 20, offset = 0) =>
+        request<Schema<"DemoDeviceCatalog">>(`/api/v1/admin/demo-device-pool${queryString({ scope, q, limit, offset })}`),
+      add: (id: string) => request<void>(`/api/v1/admin/demo-device-pool/${encodeURIComponent(id)}`, { method: "PUT" }),
+      withdraw: (id: string) => request<void>(`/api/v1/admin/demo-device-pool/${encodeURIComponent(id)}`, { method: "DELETE" }),
     },
     demoAccounts: {
       list: () => request<ListResponse<DemoAccount>>("/api/v1/admin/demo-accounts"),

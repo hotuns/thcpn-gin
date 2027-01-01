@@ -96,7 +96,7 @@ export function DeviceDataPage({
     enabled: Boolean(currentId),
   });
   const fixedDeviceQuery = useQuery({
-    queryKey: ["device", fixedDeviceId, "data-page"],
+    queryKey: ["device", fixedDeviceId, "data-page", currentId],
     queryFn: () => api.devices.get(fixedDeviceId!),
     enabled: Boolean(fixedDeviceId),
   });

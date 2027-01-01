@@ -376,10 +376,15 @@ const deviceMapQuery = `SELECT d.id,d.name,COALESCE(d.asset_no,''),d.device_type
  LEFT JOIN device_profiles dp ON dp.device_id=d.id
  LEFT JOIN device_workspace_tags wt ON wt.device_id=d.id AND wt.workspace_id=$1
  WHERE ($1::uuid IS NULL OR COALESCE(own.workspace_id,parent_assignment.workspace_id)=$1) AND ($2 OR d.device_type <> 'gateway_node')
+ AND ($3::uuid[] IS NULL OR d.id=ANY($3))
 	ORDER BY d.name,d.id`
 
 func (s *Service) Map(ctx context.Context, workspaceID *uuid.UUID, includeChildren bool) (MapResult, error) {
-	rows, err := s.db.Query(ctx, deviceMapQuery, workspaceID, includeChildren)
+	return s.mapDevices(ctx, workspaceID, includeChildren, nil)
+}
+
+func (s *Service) mapDevices(ctx context.Context, workspaceID *uuid.UUID, includeChildren bool, selectedIDs []uuid.UUID) (MapResult, error) {
+	rows, err := s.db.Query(ctx, deviceMapQuery, workspaceID, includeChildren, selectedIDs)
 	if err != nil {
 		return MapResult{}, apperr.Wrap(apperr.KindInternal, "list device map", err)
 	}
@@ -491,30 +496,48 @@ func (s *Service) appendIndexedNodeLocations(ctx context.Context, result *MapRes
 	return rows.Err()
 }
 
-func (s *Service) MapDemo(ctx context.Context, userID uuid.UUID, includeChildren bool) (MapResult, error) {
-	result, err := s.Map(ctx, nil, includeChildren)
-	if err != nil {
-		return MapResult{}, err
-	}
-	rows, err := s.db.Query(ctx, `SELECT dsd.device_id,dsd.site_id,st.latitude,st.longitude FROM demo_showcase_devices dsd LEFT JOIN sites st ON st.id=dsd.site_id WHERE dsd.user_id=$1`, userID)
+func (s *Service) MapDemo(ctx context.Context, userID, workspaceID uuid.UUID, includeChildren bool) (MapResult, error) {
+	// Resolve the selection before the location loader runs. A child selected
+	// in its own right has priority over its inherited gateway placement.
+	rows, err := s.db.Query(ctx, `WITH direct AS (
+	    SELECT device_id,site_id,demo_name FROM demo_showcase_devices WHERE user_id=$1 AND workspace_id=$2
+	), chosen AS (
+	    SELECT device_id,site_id,demo_name,true AS own FROM direct
+	    UNION ALL
+	    SELECT r.child_device_id,p.site_id,NULL,false FROM direct p JOIN device_relations r ON r.parent_device_id=p.device_id
+	        WHERE $3 AND r.status='active' AND r.relation_type='gateway_node'
+	)
+	SELECT DISTINCT ON (x.device_id) x.device_id,x.site_id,st.latitude,st.longitude,COALESCE(x.demo_name,'')
+	FROM chosen x LEFT JOIN sites st ON st.id=x.site_id AND st.workspace_id=$2
+	ORDER BY x.device_id,x.own DESC`, userID, workspaceID, includeChildren)
 	if err != nil {
 		return MapResult{}, apperr.Wrap(apperr.KindInternal, "list demo map devices", err)
 	}
 	defer rows.Close()
 	type placement struct {
+		name                string
 		siteID              *uuid.UUID
 		latitude, longitude *float64
 	}
 	selected := map[uuid.UUID]placement{}
+	ids := make([]uuid.UUID, 0)
 	for rows.Next() {
 		var deviceID uuid.UUID
 		var item placement
-		if err := rows.Scan(&deviceID, &item.siteID, &item.latitude, &item.longitude); err != nil {
+		if err := rows.Scan(&deviceID, &item.siteID, &item.latitude, &item.longitude, &item.name); err != nil {
 			return MapResult{}, err
 		}
 		selected[deviceID] = item
+		ids = append(ids, deviceID)
 	}
 	if err := rows.Err(); err != nil {
+		return MapResult{}, err
+	}
+	if len(ids) == 0 {
+		return MapResult{Items: []MapItem{}}, nil
+	}
+	result, err := s.mapDevices(ctx, nil, includeChildren, ids)
+	if err != nil {
 		return MapResult{}, err
 	}
 	items := make([]MapItem, 0, len(selected))
@@ -525,11 +548,19 @@ func (s *Service) MapDemo(ctx context.Context, userID uuid.UUID, includeChildren
 		}
 		placement, ok := selected[lookupID]
 		if ok {
+			if item.NodeIndex == nil && placement.name != "" {
+				item.Name = placement.name
+			}
+			item.WorkspaceID = &workspaceID
+			item.Tags = nil
 			item.SiteID = placement.siteID
 			if item.NodeIndex == nil && placement.latitude != nil && placement.longitude != nil {
 				item.Latitude = placement.latitude
 				item.Longitude = placement.longitude
 				item.LocationSource = "site"
+			} else if item.LocationSource == "site" {
+				item.Latitude, item.Longitude = nil, nil
+				item.LocationSource = "none"
 			}
 			items = append(items, item)
 		}

@@ -298,7 +298,7 @@ func (h *Handler) Map(c *gin.Context) {
 	}
 	var result MapResult
 	if actor.IsDemo {
-		result, err = h.service.MapDemo(c.Request.Context(), actor.UserID, c.Query("include_children") == "true")
+		result, err = h.service.MapDemo(c.Request.Context(), actor.UserID, workspaceID, c.Query("include_children") == "true")
 	} else {
 		result, err = h.service.Map(c.Request.Context(), &workspaceID, c.Query("include_children") == "true")
 	}
@@ -308,7 +308,12 @@ func (h *Handler) Map(c *gin.Context) {
 	}
 	filtered := make([]MapItem, 0, len(result.Items))
 	for _, item := range result.Items {
-		decision, checkErr := h.checker.Can(c.Request.Context(), permission.Actor{UserID: actor.UserID}, "device.view", permission.ResourceRef{Type: "device", ID: item.DeviceID})
+		targetID := item.DeviceID
+		// Indexed LoRa nodes have a synthetic map ID. Authorize their gateway.
+		if item.GatewayDeviceID != nil {
+			targetID = *item.GatewayDeviceID
+		}
+		decision, checkErr := h.checker.Can(c.Request.Context(), permission.Actor{UserID: actor.UserID}, "device.view", permission.ResourceRef{Type: "device", ID: targetID})
 		if checkErr != nil {
 			httpx.WriteAppError(c, checkErr)
 			return

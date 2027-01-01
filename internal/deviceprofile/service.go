@@ -167,14 +167,18 @@ func (s *Service) GetDemo(ctx context.Context, userID, deviceID uuid.UUID) (Prof
 	var siteID *uuid.UUID
 	var siteName string
 	var latitude, longitude *float64
-	err = s.db.QueryRow(ctx, `SELECT dsd.site_id,COALESCE(st.name,''),st.latitude,st.longitude FROM demo_showcase_devices dsd LEFT JOIN sites st ON st.id=dsd.site_id WHERE dsd.user_id=$1 AND dsd.device_id=$2`, userID, deviceID).Scan(&siteID, &siteName, &latitude, &longitude)
+	err = s.db.QueryRow(ctx, `SELECT dsd.site_id,COALESCE(st.name,''),st.latitude,st.longitude,dsd.device_id=$2
+	    FROM demo_showcase_devices dsd LEFT JOIN sites st ON st.id=dsd.site_id AND st.workspace_id=dsd.workspace_id
+	    WHERE dsd.user_id=$1 AND (dsd.device_id=$2 OR EXISTS(
+	        SELECT FROM device_relations r WHERE r.parent_device_id=dsd.device_id AND r.child_device_id=$2
+	        AND r.relation_type='gateway_node' AND r.status='active'))
+	    ORDER BY (dsd.device_id=$2) DESC LIMIT 1`, userID, deviceID).Scan(&siteID, &siteName, &latitude, &longitude, &result.CanManagePlacement)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Profile{}, apperr.New(apperr.KindNotFound, "demo device not found")
 	}
 	if err != nil {
 		return Profile{}, apperr.Wrap(apperr.KindInternal, "get demo device site", err)
 	}
-	result.CanManagePlacement = true
 	result.Site = nil
 	if siteID != nil {
 		result.Site = &SiteSummary{ID: *siteID, Name: siteName}

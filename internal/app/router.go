@@ -344,7 +344,10 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	}
 
 	authed := api.Group("")
-	authed.Use(authMiddleware)
+	authed.Use(authMiddleware, demoDeviceAccess)
+	authed.GET("/workspaces/:workspace_id/demo-devices", liteGate(lite, demoShowcaseHandler.MyDevices))
+	authed.PUT("/workspaces/:workspace_id/demo-devices/:device_id", liteGate(lite, demoShowcaseHandler.MyDevices))
+	authed.DELETE("/workspaces/:workspace_id/demo-devices/:device_id", liteGate(lite, demoShowcaseHandler.MyDevices))
 	authed.POST("/auth/logout", authHandler.Logout)
 	authed.GET("/notifications", notificationHandler.List)
 	authed.POST("/notifications/read-all", notificationHandler.ReadAll)
@@ -417,6 +420,9 @@ func registerAPIV1(router *gin.Engine, deps Dependencies, cfg config.Config) err
 	admin.GET("/users", adminUserHandler.List)
 	admin.POST("/login-visuals", liteGate(lite, loginVisualHandler.Upload))
 	admin.DELETE("/login-visuals/:visual_id", liteGate(lite, loginVisualHandler.Delete))
+	admin.GET("/demo-device-pool", liteGate(lite, demoShowcaseHandler.AdminPool))
+	admin.PUT("/demo-device-pool/:device_id", liteGate(lite, demoShowcaseHandler.AdminPool))
+	admin.DELETE("/demo-device-pool/:device_id", liteGate(lite, demoShowcaseHandler.AdminPool))
 	admin.GET("/demo-accounts", liteGate(lite, demoShowcaseHandler.List))
 	admin.POST("/demo-accounts", liteGate(lite, demoShowcaseHandler.Create))
 	admin.GET("/demo-accounts/:user_id", liteGate(lite, demoShowcaseHandler.Get))
